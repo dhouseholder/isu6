@@ -14,6 +14,7 @@ func _ready() -> void:
 	else:
 		push_error("Please assign a ShaderMaterial to this TileMapLayer node!")
 
+
 func _process(_delta: float) -> void:
 	if not shader_material:
 		return
@@ -25,7 +26,7 @@ func _process(_delta: float) -> void:
 	if current_tile != last_hovered_tile:
 		# Get the exact center coordinate of the tile in world space
 		var tile_world_center: Vector2 = map_to_local(current_tile)
-		print("Current tile", current_tile)
+		#DEBUG: print("Current tile", current_tile)
 		# Send the updated world position vector straight into the shader
 		shader_material.set_shader_parameter("hovered_tile_world_pos", tile_world_center)
 		

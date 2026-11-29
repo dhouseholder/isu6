@@ -6,6 +6,8 @@ extends Node2D
 
 var current_hex:= Vector2i(10, 5)
 var fuel:= 200
+# From anywhere, call:
+
 
 func _ready() -> void:
 	#current_hex = Vector2i(10, 5)
@@ -57,3 +59,10 @@ func _update_player_position() -> void:
 func _hex_exists(hex_coord: Vector2i) -> bool:
 	var source_id := hex_map_layer.get_cell_source_id(hex_coord)
 	return source_id != -1
+
+# In your input handling script or hex_map_layer.gd
+func _on_tile_clicked(pos: Vector2i) -> void:
+	var system = $GalaxyManager.get_system_at(pos)
+	if system != null:
+		print("Clicked:", system.name, "Type:", system.type)
+		# Show UI panel with system details
