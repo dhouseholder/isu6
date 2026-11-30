@@ -58,6 +58,8 @@ func _initialize() -> void:
 	await _run("mark_visited sets flags and signals once", _test_mark_visited)
 	await _run("world: start and moves mark hexes visited", _test_world_marks_visited)
 	await _run("world: open panel updates when its hex is visited", _test_panel_updates_on_visit)
+	await _run("visited texture marks exactly the visited cells", _test_visited_texture)
+	await _run("world: map shader gets the visited texture", _test_world_visited_outline_synced)
 
 	print("\n%d passed, %d failed" % [_passed, _failed])
 	quit(1 if _failed > 0 else 0)
@@ -705,5 +707,47 @@ func _test_panel_updates_on_visit() -> void:
 	await _press_move("move_south")
 	_check(world.current_hex == target, "move_south went to %s, expected %s" % [world.current_hex, target])
 	_check(panel.status_label.text == "Explored, visited", "after visiting: '%s'" % panel.status_label.text)
+	world.queue_free()
+	await process_frame
+
+
+func _test_visited_texture() -> void:
+	var applier := _make_applier()
+	var tile := HexCoords.axial_to_tile(Vector2i(-7, 3))  # odd, negative column
+	_check(not applier.is_marked_on_map(tile), "%s marked before any visit" % [tile])
+	applier.mark_visited(tile)
+	_check(applier.is_marked_on_map(tile), "%s not marked after visiting" % [tile])
+	# Every galaxy cell fits in the texture, and only the visited one is marked.
+	var marked := 0
+	for axial in applier.galaxy_data["systems"]:
+		if applier.is_marked_on_map(HexCoords.axial_to_tile(axial)):
+			marked += 1
+	_check(marked == 1, "%d cells marked, expected 1" % marked)
+	var size := Vector2i(applier.visited_image.get_width(), applier.visited_image.get_height())
+	for axial in applier.galaxy_data["systems"]:
+		var p: Vector2i = HexCoords.axial_to_tile(axial) - applier.visited_origin
+		if not _check(p.x >= 0 and p.y >= 0 and p.x < size.x and p.y < size.y, "cell %s outside the %s texture" % [HexCoords.axial_to_tile(axial), size]):
+			break
+	# The texture the shader samples matches the image. (Headless runs keep no
+	# texture data, so its contents are checked by rendering instead.)
+	_check(Vector2i(applier.visited_texture.get_size()) == size, "visited_texture is %s, image is %s" % [applier.visited_texture.get_size(), size])
+	applier.hex_map_layer.free()
+	applier.free()
+
+
+func _test_world_visited_outline_synced() -> void:
+	var world: Node = load("res://src/world.tscn").instantiate()
+	root.add_child(world)
+	await process_frame
+	var gm = world.get_node("GalaxyManager")
+	var layer: TileMapLayer = world.get_node("hex_map_layer")
+	var mat := layer.material as ShaderMaterial
+	if _check(mat != null, "map layer has no ShaderMaterial"):
+		_check(mat.get_shader_parameter("visited_tiles") == gm.visited_texture, "map shader is not using the visited texture")
+		_check(mat.get_shader_parameter("visited_tiles_origin") == gm.visited_origin, "visited_tiles_origin %s != %s" % [mat.get_shader_parameter("visited_tiles_origin"), gm.visited_origin])
+		_check(mat.get_shader_parameter("layer_origin") == layer.global_position, "layer_origin %s != %s" % [mat.get_shader_parameter("layer_origin"), layer.global_position])
+	_check(gm.is_marked_on_map(world.current_hex), "starting hex not marked on the map")
+	await _press_move("move_north")
+	_check(gm.is_marked_on_map(world.current_hex), "hex %s not marked on the map after moving there" % [world.current_hex])
 	world.queue_free()
 	await process_frame

@@ -25,6 +25,12 @@ const TILE_FOR_TYPE := {
 var generator := GalaxyGenerator.new()
 var galaxy_data: Dictionary = {}
 
+## Visited state for the map shader: one R8 pixel per map cell, 1.0 where the
+## player has visited. Pixel (0, 0) is map cell visited_origin.
+var visited_image: Image
+var visited_texture: ImageTexture
+var visited_origin := Vector2i.ZERO
+
 
 func _ready() -> void:
 	if not hex_map_layer:
@@ -32,6 +38,7 @@ func _ready() -> void:
 		return
 	generate_and_apply(galaxy_seed)
 	sync_background_clip()
+	sync_visited_outline()
 
 
 ## Points the background shader's galaxy clip at the real tile layer, so the
@@ -47,11 +54,52 @@ func sync_background_clip() -> void:
 	mat.set_shader_parameter("galaxy_radius", float(GalaxyGenerator.HEX_RADIUS))
 
 
+## Gives the map shader (world.gdshader) the visited texture, so visited
+## tiles get a green outline.
+func sync_visited_outline() -> void:
+	var mat := hex_map_layer.material as ShaderMaterial
+	if mat == null:
+		return
+	mat.set_shader_parameter("visited_tiles", visited_texture)
+	mat.set_shader_parameter("visited_tiles_origin", visited_origin)
+	mat.set_shader_parameter("layer_origin", hex_map_layer.global_position)
+
+
 func generate_and_apply(seed_value: int) -> void:
 	galaxy_data = generator.generate_galaxy(seed_value)
 	var systems: Dictionary = galaxy_data["systems"]
 	for axial in systems:
 		apply_system_to_tile(HexCoords.axial_to_tile(axial), systems[axial])
+	_build_visited_map()
+
+
+func _build_visited_map() -> void:
+	var systems: Dictionary = galaxy_data["systems"]
+	var lo := Vector2i(1 << 30, 1 << 30)
+	var hi := -lo
+	for axial in systems:
+		var tile := HexCoords.axial_to_tile(axial)
+		lo = Vector2i(mini(lo.x, tile.x), mini(lo.y, tile.y))
+		hi = Vector2i(maxi(hi.x, tile.x), maxi(hi.y, tile.y))
+	visited_origin = lo
+	var size := hi - lo + Vector2i.ONE
+	visited_image = Image.create_empty(size.x, size.y, false, Image.FORMAT_R8)
+	for axial in systems:
+		if systems[axial].visited:
+			_set_visited_pixel(HexCoords.axial_to_tile(axial))
+	visited_texture = ImageTexture.create_from_image(visited_image)
+
+
+func _set_visited_pixel(tile: Vector2i) -> void:
+	visited_image.set_pixelv(tile - visited_origin, Color(1, 0, 0))
+
+
+## True if the visited texture marks this map cell (what the shader sees).
+func is_marked_on_map(tile: Vector2i) -> bool:
+	var p := tile - visited_origin
+	if p.x < 0 or p.y < 0 or p.x >= visited_image.get_width() or p.y >= visited_image.get_height():
+		return false
+	return visited_image.get_pixelv(p).r > 0.5
 
 
 func apply_system_to_tile(tile: Vector2i, system_data: Dictionary) -> void:
@@ -78,5 +126,7 @@ func mark_visited(tile: Vector2i):
 	if not system.visited:
 		system.visited = true
 		system.explored = true
+		_set_visited_pixel(tile)
+		visited_texture.update(visited_image)
 		system_visited.emit(system)
 	return system
