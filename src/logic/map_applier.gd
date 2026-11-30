@@ -35,18 +35,37 @@ func _ready() -> void:
 func generate_and_apply(seed_value: int) -> void:
 	galaxy_data = generator.generate_galaxy(seed_value)
 	var systems: Dictionary = galaxy_data["systems"]
-	for pos in systems:
-		apply_system_to_tile(pos, systems[pos])
+	for axial in systems:
+		apply_system_to_tile(axial_to_tile(axial), systems[axial])
 
 
-func apply_system_to_tile(pos: Vector2i, system_data: Dictionary) -> void:
-	hex_map_layer.set_cell(pos, SOURCE_ICONS, get_tile_for_type(system_data.get("type")))
+func apply_system_to_tile(tile: Vector2i, system_data: Dictionary) -> void:
+	hex_map_layer.set_cell(tile, SOURCE_ICONS, get_tile_for_type(system_data.get("type")))
 
 
 func get_tile_for_type(type) -> Vector2i:
 	return TILE_FOR_TYPE.get(type, TILE_EMPTY)
 
 
-func get_system_at(pos):
+## Looks up a system by TileMapLayer cell (as clicked or walked on).
+func get_system_at(tile: Vector2i):
 	var systems: Dictionary = galaxy_data.get("systems", {})
-	return systems.get(pos)
+	return systems.get(tile_to_axial(tile))
+
+
+# Coordinate conversion. The generator works in axial hex coordinates (q, r).
+# The TileSet is flat-top hexagons with vertical offset and stacked layout,
+# where Godot shifts odd columns down half a cell: "odd-q" offset coordinates.
+# (q - (q & 1)) is always even, so the integer division below is exact,
+# including for negative columns.
+
+@warning_ignore("integer_division")
+static func axial_to_tile(axial: Vector2i) -> Vector2i:
+	var q := axial.x
+	return Vector2i(q, axial.y + (q - (q & 1)) / 2)
+
+
+@warning_ignore("integer_division")
+static func tile_to_axial(tile: Vector2i) -> Vector2i:
+	var col := tile.x
+	return Vector2i(col, tile.y - (col - (col & 1)) / 2)
