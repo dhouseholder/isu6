@@ -55,6 +55,9 @@ func _initialize() -> void:
 	await _run("info panel: non-star system", _test_panel_non_star)
 	await _run("info panel: closes with button and Esc", _test_panel_closes)
 	await _run("world: clicking a tile opens the info panel", _test_world_click_opens_panel)
+	await _run("mark_visited sets flags and signals once", _test_mark_visited)
+	await _run("world: start and moves mark hexes visited", _test_world_marks_visited)
+	await _run("world: open panel updates when its hex is visited", _test_panel_updates_on_visit)
 
 	print("\n%d passed, %d failed" % [_passed, _failed])
 	quit(1 if _failed > 0 else 0)
@@ -632,5 +635,75 @@ func _test_world_click_opens_panel() -> void:
 	world._on_tile_clicked(star_tile)
 	var star = world.get_node("GalaxyManager").get_system_at(star_tile)
 	_check(panel.title_label.text == star.name, "star title '%s', expected '%s'" % [panel.title_label.text, star.name])
+	world.queue_free()
+	await process_frame
+
+
+# ---------------------------------------------------------------- visiting
+
+func _count_visited(galaxy_data: Dictionary) -> int:
+	var n := 0
+	for axial in galaxy_data["systems"]:
+		if galaxy_data["systems"][axial].visited:
+			n += 1
+	return n
+
+
+## Presses a movement action for one frame in a running world scene.
+func _press_move(action: String) -> void:
+	await process_frame  # resumes before world._process runs this frame
+	Input.action_press(action)
+	await process_frame
+	Input.action_release(action)
+
+
+func _test_mark_visited() -> void:
+	var applier := _make_applier()
+	var visits := []
+	applier.system_visited.connect(func(s): visits.append(s))
+	var tile := HexCoords.axial_to_tile(Vector2i(2, -1))
+
+	var s = applier.mark_visited(tile)
+	_check(s != null and s.position == Vector2i(2, -1), "mark_visited returned %s" % [s])
+	_check(s.visited and s.explored, "flags after visit: visited=%s explored=%s" % [s.visited, s.explored])
+	_check(visits.size() == 1 and is_same(visits[0], s), "system_visited emitted %d times" % visits.size())
+	applier.mark_visited(tile)
+	_check(visits.size() == 1, "second visit emitted again (%d)" % visits.size())
+	_check(_count_visited(applier.galaxy_data) == 1, "%d systems visited, expected 1" % _count_visited(applier.galaxy_data))
+	_check(applier.mark_visited(Vector2i(100, 0)) == null and visits.size() == 1, "off-galaxy tile should return null and not signal")
+	applier.hex_map_layer.free()
+	applier.free()
+
+
+func _test_world_marks_visited() -> void:
+	var world: Node = load("res://src/world.tscn").instantiate()
+	root.add_child(world)
+	await process_frame
+	var gm = world.get_node("GalaxyManager")
+	var start: Vector2i = world.current_hex
+	_check(gm.get_system_at(start).visited, "starting hex %s not visited" % [start])
+	_check(_count_visited(gm.galaxy_data) == 1, "%d visited at start, expected 1" % _count_visited(gm.galaxy_data))
+
+	await _press_move("move_north")
+	var moved_to: Vector2i = world.current_hex
+	if _check(moved_to == start + Vector2i(0, -1), "move_north went from %s to %s" % [start, moved_to]):
+		_check(gm.get_system_at(moved_to).visited and gm.get_system_at(moved_to).explored, "hex %s not marked after moving there" % [moved_to])
+		_check(_count_visited(gm.galaxy_data) == 2, "%d visited after one move, expected 2" % _count_visited(gm.galaxy_data))
+	world.queue_free()
+	await process_frame
+
+
+func _test_panel_updates_on_visit() -> void:
+	var world: Node = load("res://src/world.tscn").instantiate()
+	root.add_child(world)
+	await process_frame
+	var panel: Control = world.get_node("hud_CanvasLayer/SystemInfoPanel")
+	var target: Vector2i = world.current_hex + Vector2i(0, 1)  # the hex to the south
+
+	world._on_tile_clicked(target)
+	_check(panel.visible and panel.status_label.text == "Unexplored, not visited", "before visiting: '%s'" % panel.status_label.text)
+	await _press_move("move_south")
+	_check(world.current_hex == target, "move_south went to %s, expected %s" % [world.current_hex, target])
+	_check(panel.status_label.text == "Explored, visited", "after visiting: '%s'" % panel.status_label.text)
 	world.queue_free()
 	await process_frame

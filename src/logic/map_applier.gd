@@ -2,6 +2,9 @@
 # Generates the galaxy and paints one tile per system onto hex_map_layer.
 extends Node  # Must extend Node for @export
 
+## Emitted the first time the player enters a system's hex.
+signal system_visited(system: Dictionary)
+
 const TILE_EMPTY = Vector2i(5, 0)
 const TILE_STAR_SYSTEM = Vector2i(3, 0)
 const TILE_NEBULA = Vector2i(0, 0)
@@ -63,3 +66,17 @@ func get_tile_for_type(type) -> Vector2i:
 func get_system_at(tile: Vector2i):
 	var systems: Dictionary = galaxy_data.get("systems", {})
 	return systems.get(HexCoords.tile_to_axial(tile))
+
+
+## Marks the system at a tile as visited (and explored: being there explores
+## it). Emits system_visited the first time. Returns the system, or null if
+## the tile has none.
+func mark_visited(tile: Vector2i):
+	var system = get_system_at(tile)
+	if system == null:
+		return null
+	if not system.visited:
+		system.visited = true
+		system.explored = true
+		system_visited.emit(system)
+	return system
