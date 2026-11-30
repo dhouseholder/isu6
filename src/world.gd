@@ -23,7 +23,9 @@ func _ready() -> void:
 	hex_map_layer.tile_clicked.connect(_on_tile_clicked)
 	system_selected.connect(info_panel.show_system)
 	$GalaxyManager.system_visited.connect(info_panel.refresh_if_showing)
+	$GalaxyManager.sight_changed.connect(_on_sight_changed)
 	$GalaxyManager.mark_visited(current_hex)  # the starting hex counts as visited
+	$GalaxyManager.update_sight(current_hex)
 
 
 			
@@ -58,6 +60,7 @@ func _process(_delta: float) -> void:
 			_update_player_position()
 			_spend_jump_fuel()
 			$GalaxyManager.mark_visited(current_hex)
+			$GalaxyManager.update_sight(current_hex)
 
 func _update_player_position() -> void:
 	var local_pos: Vector2 = hex_map_layer.map_to_local(current_hex)
@@ -81,8 +84,21 @@ func _hex_exists(hex_coord: Vector2i) -> bool:
 	var source_id := hex_map_layer.get_cell_source_id(hex_coord)
 	return source_id != -1
 
+## Only systems in the player's sight can be selected; remembered (seen) and
+## unseen hexes ignore clicks.
 func _on_tile_clicked(pos: Vector2i) -> void:
+	if not $GalaxyManager.is_in_sight(pos):
+		return
 	var system = $GalaxyManager.get_system_at(pos)
 	if system != null:
 		print("Clicked:", system.name, "Type:", system.type)
 		system_selected.emit(system)
+
+
+## The info panel only shows systems in sight: close it when its system
+## drops out of view.
+func _on_sight_changed() -> void:
+	var info_panel = $hud_CanvasLayer/SystemInfoPanel
+	if info_panel.visible and not info_panel.system.is_empty():
+		if $GalaxyManager.fog_at_axial(info_panel.system.position) != $GalaxyManager.Fog.VISIBLE:
+			info_panel.close()
