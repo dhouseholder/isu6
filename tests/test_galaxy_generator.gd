@@ -39,7 +39,8 @@ func _init() -> void:
 	_run("applier enum matches generator enum", _test_enum_sync)
 	_run("applier tile mapping", _test_tile_mapping)
 	_run("applier places every hex", _test_applier_places_tiles)
-	_run("KNOWN BUG: applier never stores galaxy_data", _test_known_bug_galaxy_data_empty)
+	_run("applier stores generated galaxy", _test_applier_stores_galaxy)
+	_run("get_system_at lookups", _test_get_system_at)
 
 	print("\n%d passed, %d failed" % [_passed, _failed])
 	quit(1 if _failed > 0 else 0)
@@ -292,10 +293,31 @@ func _test_applier_places_tiles() -> void:
 	applier.free()
 
 
-func _test_known_bug_galaxy_data_empty() -> void:
-	# generate_and_apply() never assigns galaxy_data, so get_system_at()
-	# (called by world.gd _on_tile_clicked) would crash on the missing key.
+func _test_applier_stores_galaxy() -> void:
+	# get_system_at() (used by world.gd _on_tile_clicked) needs galaxy_data.
 	var applier := _make_applier()
-	_check(applier.galaxy_data.is_empty(), "galaxy_data is now populated: bug appears fixed, update this test")
+	var expected := _make_galaxy()
+	_check(_serialize(applier.galaxy_data) == _serialize(expected), "galaxy_data differs from generator output")
+	applier.hex_map_layer.free()
+	applier.free()
+
+
+func _test_get_system_at() -> void:
+	# Before any generation: no crash, just null.
+	var empty = Applier.new()
+	_check(empty.get_system_at(Vector2i.ZERO) == null, "lookup before generation should return null")
+	empty.free()
+
+	var applier := _make_applier()
+	var systems: Dictionary = _make_galaxy()["systems"]
+	for pos in [Vector2i(0, 0), Vector2i(-15, 0), Vector2i(15, -15), Vector2i(3, -7)]:
+		var got = applier.get_system_at(pos)
+		if not _check(got != null and got.position == pos, "%s lookup returned %s" % [pos, got]):
+			break
+		if not _check(got == systems[pos], "%s lookup differs from generated system" % [pos]):
+			break
+	# Outside the galaxy radius: null.
+	_check(applier.get_system_at(Vector2i(8, 8)) == null, "(8, 8) is outside the radius and should be null")
+	_check(applier.get_system_at(Vector2i(100, 0)) == null, "(100, 0) should be null")
 	applier.hex_map_layer.free()
 	applier.free()
