@@ -36,7 +36,7 @@ func _initialize() -> void:
 	await _run("system schema", _test_system_schema)
 	await _run("non-star systems are blank", _test_non_star_systems)
 	await _run("star system contents", _test_star_systems)
-	await _run("type distribution sanity", _test_type_distribution)
+	await _run("galaxy is 95% empty, mix kept", _test_type_distribution)
 	await _run("galaxy seed determines output", _test_seed_determines_output)
 	await _run("same seed reproduces across instances and calls", _test_seed_reproducible)
 	await _run("golden snapshot (seed 42)", _test_golden.bind(update_golden))
@@ -193,19 +193,24 @@ func _test_star_systems() -> void:
 
 
 func _test_type_distribution() -> void:
-	# Loose bounds over several seeds: catches a refactor that breaks the
-	# thresholds without pinning exact numbers (the golden test does that).
+	# Over many seeds the galaxy is 95% empty space (GalaxyGenerator.OCCUPIED_SHARE),
+	# and the occupied hexes keep the 2:1:1 mix of star systems, nebulae and
+	# asteroid fields. Loose bounds; the golden test pins exact output.
 	var counts := {}
 	for t in Gen.SystemType.values():
 		counts[t] = 0
-	for i in 5:
+	var seeds := 40
+	for i in seeds:
 		var systems: Dictionary = _make_galaxy(100 + i)["systems"]
 		for pos in systems:
 			counts[systems[pos].type] += 1
-	var total := EXPECTED_HEX_COUNT * 5
-	for t in counts:
-		var frac: float = float(counts[t]) / total
-		_check(frac > 0.05 and frac < 0.7, "type %s fraction %.3f out of loose bounds" % [t, frac])
+	var total := float(EXPECTED_HEX_COUNT * seeds)
+	var empty_share: float = counts[Gen.SystemType.EMPTY] / total
+	_check(empty_share > 0.94 and empty_share < 0.96, "empty share %.4f, expected about 0.95" % empty_share)
+	for t in [Gen.SystemType.STAR_SYSTEM, Gen.SystemType.NEBULA, Gen.SystemType.ASTEROID_FIELD]:
+		_check(counts[t] > 0, "no %s in %d galaxies" % [Gen.SystemType.keys()[t], seeds])
+	var stars_per_nebula: float = float(counts[Gen.SystemType.STAR_SYSTEM]) / max(1, counts[Gen.SystemType.NEBULA])
+	_check(stars_per_nebula > 1.5 and stars_per_nebula < 2.5, "%.2f star systems per nebula, expected about 2" % stars_per_nebula)
 
 
 func _test_seed_determines_output() -> void:
