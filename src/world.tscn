@@ -578,7 +578,6 @@ texture_repeat = 1
 material = SubResource("ShaderMaterial_pkg7o")
 use_parent_material = true
 position = Vector2(0, -1)
-tile_map_data = PackedByteArray("AAAWAAMAAQAAAAMAAAAUAAkAAQADAAEAAAA=")
 tile_set = SubResource("TileSet_2o6r5")
 script = ExtResource("9_eemcn")
 
