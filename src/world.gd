@@ -15,8 +15,11 @@ var fuel:= 200
 func _ready() -> void:
 	#current_hex = Vector2i(10, 5)
 	_update_player_position()
+	var info_panel = $hud_CanvasLayer/SystemInfoPanel
 	hex_map_layer.tile_clicked.connect(_on_tile_clicked)
-	system_selected.connect($hud_CanvasLayer/SystemInfoPanel.show_system)
+	system_selected.connect(info_panel.show_system)
+	$GalaxyManager.system_visited.connect(info_panel.refresh_if_showing)
+	$GalaxyManager.mark_visited(current_hex)  # the starting hex counts as visited
 
 
 			
@@ -49,6 +52,7 @@ func _process(_delta: float) -> void:
 		if _hex_exists(target_hex):
 			current_hex = target_hex
 			_update_player_position()
+			$GalaxyManager.mark_visited(current_hex)
 
 func _update_player_position() -> void:
 	var local_pos: Vector2 = hex_map_layer.map_to_local(current_hex)

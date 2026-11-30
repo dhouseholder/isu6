@@ -39,6 +39,35 @@ uniform bool overlay = true;
 // Debug modes: 0 = atlas gradient, 1 = tile index blocks, -1 = final border-only rendering
 uniform int debug_mode = -1;
 
+// --- Visited tiles ---
+// One texel per map cell, red > 0.5 where the player has visited. Texel (0, 0)
+// is map cell visited_tiles_origin. Kept up to date by map_applier.gd.
+uniform sampler2D visited_tiles : filter_nearest, repeat_disable;
+uniform ivec2 visited_tiles_origin = ivec2(0, 0);
+uniform vec4 visited_outline_color : source_color = vec4(0.25, 1.0, 0.35, 1.0);
+uniform float visited_outline_thickness = 2.0;
+// World position of the TileMapLayer (map_applier.gd sets it from the node).
+uniform vec2 layer_origin = vec2(0.0, -1.0);
+
+// Map cell (flat-top hexes, vertical offset, stacked layout: odd columns are
+// shifted down half a tile) whose center is at the given world position.
+ivec2 cell_at_center(vec2 center_world) {
+    vec2 c = center_world - layer_origin - tile_size * 0.5;
+    int col = int(round(c.x / (tile_size.x * 0.75)));
+    float odd_shift = (abs(col) % 2 == 1) ? 0.5 : 0.0;
+    int row = int(round(c.y / tile_size.y - odd_shift));
+    return ivec2(col, row);
+}
+
+bool is_visited(ivec2 cell) {
+    ivec2 texel = cell - visited_tiles_origin;
+    ivec2 size = textureSize(visited_tiles, 0);
+    if (texel.x < 0 || texel.y < 0 || texel.x >= size.x || texel.y >= size.y) {
+        return false;
+    }
+    return texelFetch(visited_tiles, texel, 0).r > 0.5;
+}
+
 float sdHexagon(vec2 p, float r) {
     const vec3 k = vec3(-0.866025404, 0.5, 0.577350269);
     p = abs(p);
@@ -138,14 +167,36 @@ void fragment() {
 
             // mask == 1 where dist_to_edge is small (near the hex edge), 0 elsewhere.
             // Use decreasing smoothstep so small distances map to 1.
-            float raw = 1.0 - smoothstep(outline_thickness, outline_thickness, dist_to_edge);
+            // Visited tiles get a thicker green outline. This fragment's tile
+            // center in world space is its world position minus its offset
+            // from the center inside the tile.
+            vec2 tile_center = world_position - p;
+            bool visited = is_visited(cell_at_center(tile_center));
+            // Each tile draws only its own side of a shared edge, so also draw
+            // green along an edge shared with a visited neighbour; otherwise
+            // this tile's red half would sit next to the neighbour's green.
+            // The neighbour is picked with the same edge test as q above.
+            if (!visited) {
+                vec2 to_neighbor;
+                if (ap.y >= ap.x + ap.y * 0.5) {
+                    to_neighbor = vec2(0.0, sign(p.y) * tile_size.y);  // top or bottom edge
+                } else {
+                    float sy = (p.y < 0.0) ? -1.0 : 1.0;
+                    to_neighbor = vec2(sign(p.x) * tile_size.x * 0.75, sy * tile_size.y * 0.5);  // slanted edge
+                }
+                visited = is_visited(cell_at_center(tile_center + to_neighbor));
+            }
+            float thickness = visited ? visited_outline_thickness : outline_thickness;
+            vec4 edge_color = visited ? visited_outline_color : outline_color;
+
+            float raw = 1.0 - smoothstep(thickness, thickness, dist_to_edge);
             float mask = clamp(raw, 0.0, 1.0);
 
             // Compose final color:
             // - If overlay is true, blend outline over the sampled base color.
             // - If overlay is false, output only the outline (transparent elsewhere).
             if (overlay) {
-                final_color = mix(base, outline_color, mask);
+                final_color = mix(base, edge_color, mask);
 				vec2 diff = abs(world_position - hovered_tile_world_pos);
 				
 				if ( sdHexagon(diff, 24.0) < 0.0 ) {
@@ -153,7 +204,7 @@ void fragment() {
 					final_color = vec4(mix(final_color.rgb, highlight_color.rgb, highlight_color.a), base.a + 0.5);
 	        }
             } else {
-                final_color = vec4(outline_color.rgb, outline_color.a * mask);
+                final_color = vec4(edge_color.rgb, edge_color.a * mask);
             }
 			
 			

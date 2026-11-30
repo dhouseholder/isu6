@@ -1,6 +1,7 @@
 # system_info_panel.gd
 # HUD panel showing the details of the system the player clicked.
-# world.gd connects its system_selected signal to show_system().
+# world.gd connects its system_selected signal to show_system(), and the
+# galaxy manager's system_visited signal to refresh_if_showing().
 extends PanelContainer
 
 const TYPE_NAMES := {
@@ -71,6 +72,12 @@ func show_system(new_system: Dictionary) -> void:
 
 	status_label.text = format_status(system)
 	show()
+
+
+## Re-shows a system if it is the one on display, e.g. after it was visited.
+func refresh_if_showing(changed: Dictionary) -> void:
+	if visible and is_same(changed, system):
+		show_system(changed)
 
 
 func close() -> void:
