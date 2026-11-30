@@ -56,18 +56,20 @@ func _process(_delta: float) -> void:
 		if _hex_exists(target_hex):
 			current_hex = target_hex
 			_update_player_position()
+			_spend_jump_fuel()
 			$GalaxyManager.mark_visited(current_hex)
 
 func _update_player_position() -> void:
 	var local_pos: Vector2 = hex_map_layer.map_to_local(current_hex)
 	var global_pos: Vector2 = hex_map_layer.to_global(local_pos)
+	player.global_position = global_pos
 
-## fuel costs
+## Each jump to a neighbouring hex costs two dice minus one (1 to 11) fuel.
+## Placing the player at the start is free.
+func _spend_jump_fuel() -> void:
 	var dice1 = fuel_rng.randi_range(1,6)
 	var dice2 = fuel_rng.randi_range(1,6)
 	fuel -= dice1 + dice2 - 1
-
-	player.global_position = global_pos
 
 ## Seed for the fuel dice: derived from the galaxy seed, but a different
 ## stream from the generator's, so fuel rolls never repeat galaxy rolls.
