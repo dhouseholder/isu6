@@ -783,9 +783,10 @@ func _test_fuel_repeats_for_seed() -> void:
 	randomize()  # the global generator used to drive the dice; it must not matter now
 	var b: Array = await _fuel_history(GALAXY_SEED)
 	_check(a == b, "same seed, different fuel: %s vs %s" % [a, b])
-	# Placement and each move cost two dice minus one: 1 to 11.
-	var prev := 200
-	for f in a:
+	# Placement is free; each move costs two dice minus one: 1 to 11.
+	_check(a[0] == 200, "fuel after placement is %d, expected the full 200" % a[0])
+	var prev: int = a[0]
+	for f in a.slice(1):
 		var cost: int = prev - f
 		if not _check(cost >= 1 and cost <= 11, "fuel step cost %d in %s" % [cost, a]):
 			break
