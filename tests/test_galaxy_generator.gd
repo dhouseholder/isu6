@@ -37,7 +37,7 @@ func _initialize() -> void:
 	await _run("galaxy seed determines output", _test_seed_determines_output)
 	await _run("same seed reproduces across instances and calls", _test_seed_reproducible)
 	await _run("golden snapshot (seed 42)", _test_golden.bind(update_golden))
-	await _run("applier enum matches generator enum", _test_enum_sync)
+	await _run("applier has a tile for every system type", _test_tile_for_every_type)
 	await _run("applier tile mapping", _test_tile_mapping)
 	await _run("applier places every hex", _test_applier_places_tiles)
 	await _run("applier stores generated galaxy", _test_applier_stores_galaxy)
@@ -253,9 +253,16 @@ func _serialize(result: Dictionary) -> String:
 
 # ---------------------------------------------------------------- map applier
 
-func _test_enum_sync() -> void:
-	# map_applier.gd duplicates the SystemType enum; they must stay in step.
-	_check(Applier.SystemType == Gen.SystemType, "applier %s != generator %s" % [Applier.SystemType, Gen.SystemType])
+func _test_tile_for_every_type() -> void:
+	# Every generator type needs its own tile; catches a new type added to the
+	# generator but not to map_applier.TILE_FOR_TYPE.
+	var applier = Applier.new()
+	var tiles := {}
+	for t in Gen.SystemType.values():
+		_check(Applier.TILE_FOR_TYPE.has(t), "no tile for SystemType %s" % [t])
+		tiles[applier.get_tile_for_type(t)] = true
+	_check(tiles.size() == Gen.SystemType.size(), "SystemTypes share tiles: %s" % [tiles.keys()])
+	applier.free()
 
 
 func _test_tile_mapping() -> void:
