@@ -1,6 +1,6 @@
 extends Node2D
 
-## Emitted when a clicked tile has a system; hook the system info panel here.
+## Emitted when a clicked tile has a system. The HUD's SystemInfoPanel shows it.
 signal system_selected(system: Dictionary)
 
 ## @onready var hex_map: TileMap = $HexMap
@@ -16,6 +16,7 @@ func _ready() -> void:
 	#current_hex = Vector2i(10, 5)
 	_update_player_position()
 	hex_map_layer.tile_clicked.connect(_on_tile_clicked)
+	system_selected.connect($hud_CanvasLayer/SystemInfoPanel.show_system)
 
 
 			

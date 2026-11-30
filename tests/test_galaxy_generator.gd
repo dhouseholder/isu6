@@ -51,6 +51,10 @@ func _initialize() -> void:
 	await _run("world: map cells are exactly the galaxy", _test_world_cells_match_galaxy)
 	await _run("world: background clip matches the galaxy", _test_background_clip_synced)
 	await _run("world: clicking a tile selects its system", _test_world_click_selects_system)
+	await _run("info panel: star system details", _test_panel_star_system)
+	await _run("info panel: non-star system", _test_panel_non_star)
+	await _run("info panel: closes with button and Esc", _test_panel_closes)
+	await _run("world: clicking a tile opens the info panel", _test_world_click_opens_panel)
 
 	print("\n%d passed, %d failed" % [_passed, _failed])
 	quit(1 if _failed > 0 else 0)
@@ -343,6 +347,23 @@ func _test_get_system_at() -> void:
 
 # ---------------------------------------------------------------- world scene
 
+## Clicks the middle of a map tile in a running world scene.
+## Headless runs use a 64x64 window and clicks outside it are not reliably
+## delivered (they were dropped on the Linux CI runner), so stop the camera
+## following the player, center it on the tile, and click there.
+func _click_tile(world: Node, tile: Vector2i) -> void:
+	var layer: TileMapLayer = world.get_node("hex_map_layer")
+	var cam: Camera2D = world.get_node("Camera2D")
+	cam.set_process(false)
+	cam.global_position = layer.to_global(layer.map_to_local(tile))
+	await process_frame
+	await process_frame
+	var screen_pos: Vector2 = layer.get_global_transform_with_canvas() * layer.map_to_local(tile)
+	_check(root.get_visible_rect().has_point(screen_pos), "click on %s at %s is outside the window %s" % [tile, screen_pos, root.get_visible_rect()])
+	_click_at(screen_pos)
+	await process_frame
+
+
 func _click_at(viewport_pos: Vector2) -> void:
 	for pressed in [true, false]:
 		var ev := InputEventMouseButton.new()
@@ -369,13 +390,10 @@ func _test_world_click_selects_system() -> void:
 	layer.tile_clicked.connect(func(t): clicked_tiles.append(t))
 	world.system_selected.connect(func(s): selected.append(s))
 
-	# The player's hex is under the camera, so it is on screen.
 	var tile: Vector2i = world.current_hex
-	var screen_pos: Vector2 = layer.get_global_transform_with_canvas() * layer.map_to_local(tile)
-	_click_at(screen_pos)
-	await process_frame
+	await _click_tile(world, tile)
 
-	if _check(clicked_tiles == [tile], "tile_clicked got %s, expected [%s] (click at %s)" % [clicked_tiles, tile, screen_pos]):
+	if _check(clicked_tiles == [tile], "tile_clicked got %s, expected [%s]" % [clicked_tiles, tile]):
 		var expected = world.get_node("GalaxyManager").get_system_at(tile)
 		_check(selected.size() == 1 and selected[0] == expected, "system_selected got %s" % [selected])
 
@@ -384,8 +402,7 @@ func _test_world_click_selects_system() -> void:
 	selected.clear()
 	var empty_tile := Vector2i(40, 40)
 	_check(layer.get_cell_source_id(empty_tile) == -1, "%s unexpectedly has a tile" % [empty_tile])
-	_click_at(layer.get_global_transform_with_canvas() * layer.map_to_local(empty_tile))
-	await process_frame
+	await _click_tile(world, empty_tile)
 	_check(clicked_tiles.is_empty() and selected.is_empty(), "click on empty cell emitted %s / %s" % [clicked_tiles, selected])
 
 	world.queue_free()
@@ -516,3 +533,104 @@ func _test_cells_in_radius() -> void:
 	_check(HexCoords.cells_in_radius(1) == expected, "radius 1 gave %s" % [HexCoords.cells_in_radius(1)])
 	_check(HexCoords.cells_in_radius(0) == [Vector2i.ZERO], "radius 0 gave %s" % [HexCoords.cells_in_radius(0)])
 	_check(HexCoords.cells_in_radius(Gen.HEX_RADIUS).size() == EXPECTED_HEX_COUNT, "radius %d gave %d cells" % [Gen.HEX_RADIUS, HexCoords.cells_in_radius(Gen.HEX_RADIUS).size()])
+
+
+# ---------------------------------------------------------------- info panel
+
+const PANEL_SCENE := "res://src/ui/system_info_panel.tscn"
+
+const STAR_SYSTEM_FIXTURE := {
+	"position": Vector2i(3, -2),
+	"type": GalaxyGenerator.SystemType.STAR_SYSTEM,
+	"name": "Gamma Secundus",
+	"planet_type": GalaxyGenerator.PlanetType.GAS_GIANT,
+	"resources": [{"type": "helium_3", "amount": 42}, {"type": "fuel", "amount": 7}],
+	"danger_level": 3,
+	"explored": false,
+	"visited": false,
+}
+
+
+func _make_panel() -> Control:
+	var panel: Control = load(PANEL_SCENE).instantiate()
+	root.add_child(panel)
+	await process_frame
+	return panel
+
+
+func _test_panel_star_system() -> void:
+	var panel := await _make_panel()
+	_check(not panel.visible, "panel should start hidden")
+	panel.show_system(STAR_SYSTEM_FIXTURE)
+	_check(panel.visible, "panel not shown")
+	_check(panel.title_label.text == "Gamma Secundus", "title '%s'" % panel.title_label.text)
+	_check(panel.type_label.visible and panel.type_label.text == "Star system", "type '%s' visible=%s" % [panel.type_label.text, panel.type_label.visible])
+	_check(panel.details.visible, "details hidden for a star system")
+	_check(panel.planet_label.text == "Planet: Gas giant", "planet '%s'" % panel.planet_label.text)
+	_check(panel.danger_label.text == "Danger: 3 / 5", "danger '%s'" % panel.danger_label.text)
+	_check(panel.resources_label.text == "Resources: Helium-3 42, Fuel 7", "resources '%s'" % panel.resources_label.text)
+	_check(panel.status_label.text == "Unexplored, not visited", "status '%s'" % panel.status_label.text)
+	_check(panel.format_resources([]) == "None", "empty resources should read None")
+	panel.queue_free()
+	await process_frame
+
+
+func _test_panel_non_star() -> void:
+	var panel := await _make_panel()
+	panel.show_system(STAR_SYSTEM_FIXTURE)  # then switch: nothing may linger
+	var nebula := {"position": Vector2i(0, 1), "type": GalaxyGenerator.SystemType.NEBULA, "name": "",
+		"planet_type": GalaxyGenerator.PlanetType.MOON, "resources": [], "danger_level": 0,
+		"explored": true, "visited": false}
+	panel.show_system(nebula)
+	_check(panel.title_label.text == "Nebula", "title '%s'" % panel.title_label.text)
+	_check(not panel.type_label.visible, "type line should be hidden when the title is the type")
+	_check(not panel.details.visible, "details should be hidden for a non-star system")
+	_check(panel.status_label.text == "Explored, not visited", "status '%s'" % panel.status_label.text)
+	_check(panel.system == nebula, "panel.system not updated")
+	panel.queue_free()
+	await process_frame
+
+
+func _test_panel_closes() -> void:
+	var panel := await _make_panel()
+	panel.show_system(STAR_SYSTEM_FIXTURE)
+	panel.close_button.pressed.emit()
+	_check(not panel.visible and panel.system.is_empty(), "close button did not close the panel")
+
+	panel.show_system(STAR_SYSTEM_FIXTURE)
+	var esc := InputEventKey.new()
+	esc.keycode = KEY_ESCAPE
+	esc.physical_keycode = KEY_ESCAPE
+	esc.pressed = true
+	root.push_input(esc)
+	await process_frame
+	_check(not panel.visible, "Esc did not close the panel")
+	panel.queue_free()
+	await process_frame
+
+
+func _test_world_click_opens_panel() -> void:
+	var world: Node = load("res://src/world.tscn").instantiate()
+	root.add_child(world)
+	await process_frame
+	await process_frame
+	var panel: Control = world.get_node("hud_CanvasLayer/SystemInfoPanel")
+	_check(not panel.visible, "panel should start hidden")
+
+	# A real click on the player's hex.
+	var tile: Vector2i = world.current_hex
+	await _click_tile(world, tile)
+	var expected = world.get_node("GalaxyManager").get_system_at(tile)
+	_check(panel.visible and panel.system == expected, "click on %s: panel visible=%s system=%s" % [tile, panel.visible, panel.system])
+
+	# Selecting a star system shows its name.
+	var star_tile := Vector2i(-999, -999)
+	for axial in world.get_node("GalaxyManager").galaxy_data["systems"]:
+		if world.get_node("GalaxyManager").galaxy_data["systems"][axial].type == GalaxyGenerator.SystemType.STAR_SYSTEM:
+			star_tile = HexCoords.axial_to_tile(axial)
+			break
+	world._on_tile_clicked(star_tile)
+	var star = world.get_node("GalaxyManager").get_system_at(star_tile)
+	_check(panel.title_label.text == star.name, "star title '%s', expected '%s'" % [panel.title_label.text, star.name])
+	world.queue_free()
+	await process_frame
