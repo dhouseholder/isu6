@@ -10,6 +10,12 @@ extends RefCounted
 
 const HEX_RADIUS := 15
 
+## Share of hexes that hold a star system, nebula or asteroid field; the rest
+## (95%) are empty space. Applies to mixed regions, where nearly every hex is.
+const OCCUPIED_SHARE := 0.05
+## The mixed-region thresholds in _roll_system_type() add up to this.
+const _MIXED_REGION_THRESHOLD_TOTAL := 0.6
+
 enum SystemType { EMPTY, STAR_SYSTEM, NEBULA, ASTEROID_FIELD }
 enum PlanetType { HABITABLE, DESERT, GAS_GIANT, ICE_WORLD, MOON }
 
@@ -63,8 +69,10 @@ func generate_system(pos: Vector2i) -> Dictionary:
 func _roll_system_type(pos: Vector2i) -> SystemType:
 	# Low-frequency noise sets the region's character...
 	var region_bias := noise.get_noise_2d(pos.x * 0.1, pos.y * 0.1)
-	# ...and a per-hex roll picks within it.
-	var local_roll := rng.randf()
+	# ...and a per-hex roll picks within it. The roll is stretched so the
+	# thresholds below cover only OCCUPIED_SHARE of hexes in a mixed region;
+	# the mix of types, and each region's relative density, stay the same.
+	var local_roll := rng.randf() * (_MIXED_REGION_THRESHOLD_TOTAL / OCCUPIED_SHARE)
 
 	if region_bias > 0.3:
 		# Star-rich region: higher chance of star systems.
