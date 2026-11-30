@@ -24,23 +24,25 @@ var _failed := 0
 var _current := ""
 
 
-func _init() -> void:
+# _initialize (not _init) so the scene tree is running and tests can await frames.
+func _initialize() -> void:
 	var update_golden := "--update-golden" in OS.get_cmdline_user_args()
 
-	_run("hex_distance", _test_hex_distance)
-	_run("galaxy shape", _test_galaxy_shape)
-	_run("system schema", _test_system_schema)
-	_run("non-star systems are blank", _test_non_star_systems)
-	_run("star system contents", _test_star_systems)
-	_run("type distribution sanity", _test_type_distribution)
-	_run("galaxy seed determines output", _test_seed_determines_output)
-	_run("same seed reproduces across instances and calls", _test_seed_reproducible)
-	_run("golden snapshot (seed 42)", _test_golden.bind(update_golden))
-	_run("applier enum matches generator enum", _test_enum_sync)
-	_run("applier tile mapping", _test_tile_mapping)
-	_run("applier places every hex", _test_applier_places_tiles)
-	_run("applier stores generated galaxy", _test_applier_stores_galaxy)
-	_run("get_system_at lookups", _test_get_system_at)
+	await _run("hex_distance", _test_hex_distance)
+	await _run("galaxy shape", _test_galaxy_shape)
+	await _run("system schema", _test_system_schema)
+	await _run("non-star systems are blank", _test_non_star_systems)
+	await _run("star system contents", _test_star_systems)
+	await _run("type distribution sanity", _test_type_distribution)
+	await _run("galaxy seed determines output", _test_seed_determines_output)
+	await _run("same seed reproduces across instances and calls", _test_seed_reproducible)
+	await _run("golden snapshot (seed 42)", _test_golden.bind(update_golden))
+	await _run("applier enum matches generator enum", _test_enum_sync)
+	await _run("applier tile mapping", _test_tile_mapping)
+	await _run("applier places every hex", _test_applier_places_tiles)
+	await _run("applier stores generated galaxy", _test_applier_stores_galaxy)
+	await _run("get_system_at lookups", _test_get_system_at)
+	await _run("world: clicking a tile selects its system", _test_world_click_selects_system)
 
 	print("\n%d passed, %d failed" % [_passed, _failed])
 	quit(1 if _failed > 0 else 0)
@@ -51,7 +53,7 @@ func _init() -> void:
 func _run(name: String, fn: Callable) -> void:
 	_current = name
 	var before := _failed
-	fn.call()
+	await fn.call()
 	if _failed == before:
 		_passed += 1
 		print("PASS  ", name)
@@ -321,3 +323,54 @@ func _test_get_system_at() -> void:
 	_check(applier.get_system_at(Vector2i(100, 0)) == null, "(100, 0) should be null")
 	applier.hex_map_layer.free()
 	applier.free()
+
+
+# ---------------------------------------------------------------- world scene
+
+func _click_at(viewport_pos: Vector2) -> void:
+	for pressed in [true, false]:
+		var ev := InputEventMouseButton.new()
+		ev.button_index = MOUSE_BUTTON_LEFT
+		ev.pressed = pressed
+		ev.position = viewport_pos
+		ev.global_position = viewport_pos
+		root.push_input(ev)
+
+
+func _test_world_click_selects_system() -> void:
+	# End to end: real world.tscn, a real mouse event pushed into the viewport,
+	# through the GUI (background TextureRect, HUD) to hex_map_layer -> world.
+	var world: Node = load("res://src/world.tscn").instantiate()
+	root.add_child(world)
+	await process_frame
+	await process_frame
+
+	var layer: TileMapLayer = world.get_node("hex_map_layer")
+	_check(layer.tile_clicked.is_connected(world._on_tile_clicked), "world is not connected to tile_clicked")
+
+	var clicked_tiles := []
+	var selected := []
+	layer.tile_clicked.connect(func(t): clicked_tiles.append(t))
+	world.system_selected.connect(func(s): selected.append(s))
+
+	# The player's hex is under the camera, so it is on screen.
+	var tile: Vector2i = world.current_hex
+	var screen_pos: Vector2 = layer.get_global_transform_with_canvas() * layer.map_to_local(tile)
+	_click_at(screen_pos)
+	await process_frame
+
+	if _check(clicked_tiles == [tile], "tile_clicked got %s, expected [%s] (click at %s)" % [clicked_tiles, tile, screen_pos]):
+		var expected = world.get_node("GalaxyManager").get_system_at(tile)
+		_check(selected.size() == 1 and selected[0] == expected, "system_selected got %s" % [selected])
+
+	# A click on a cell with no tile emits nothing.
+	clicked_tiles.clear()
+	selected.clear()
+	var empty_tile := Vector2i(40, 40)
+	_check(layer.get_cell_source_id(empty_tile) == -1, "%s unexpectedly has a tile" % [empty_tile])
+	_click_at(layer.get_global_transform_with_canvas() * layer.map_to_local(empty_tile))
+	await process_frame
+	_check(clicked_tiles.is_empty() and selected.is_empty(), "click on empty cell emitted %s / %s" % [clicked_tiles, selected])
+
+	world.queue_free()
+	await process_frame
