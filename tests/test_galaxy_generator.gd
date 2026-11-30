@@ -45,6 +45,7 @@ func _initialize() -> void:
 	await _run("axial/tile conversion round-trips", _test_coord_round_trip)
 	await _run("axial neighbors are Godot tile neighbors", _test_axial_neighbors_match_tileset)
 	await _run("world.gd movement matches tileset neighbors", _test_movement_matches_tileset)
+	await _run("world: icon cells are exactly the galaxy", _test_world_icon_cells_match_galaxy)
 	await _run("world: clicking a tile selects its system", _test_world_click_selects_system)
 
 	print("\n%d passed, %d failed" % [_passed, _failed])
@@ -463,5 +464,24 @@ func _test_movement_matches_tileset() -> void:
 			Input.action_release(action)
 			if not _check(world.current_hex == want, "%s from %s went to %s, expected %s" % [action, start, world.current_hex, want]):
 				break
+	world.queue_free()
+	await process_frame
+
+
+func _test_world_icon_cells_match_galaxy() -> void:
+	# In the real scene, every icon-sheet cell must be a galaxy hex: no stray
+	# hand-painted tiles the player could walk onto outside the galaxy.
+	var world: Node = load("res://src/world.tscn").instantiate()
+	root.add_child(world)
+	await process_frame
+	var layer: TileMapLayer = world.get_node("hex_map_layer")
+	var galaxy := {}
+	for axial in world.get_node("GalaxyManager").galaxy_data["systems"]:
+		galaxy[Applier.axial_to_tile(axial)] = true
+	var icon_cells := layer.get_used_cells_by_id(Applier.SOURCE_ICONS)
+	_check(icon_cells.size() == EXPECTED_HEX_COUNT, "%d icon cells, expected %d" % [icon_cells.size(), EXPECTED_HEX_COUNT])
+	for c in icon_cells:
+		if not _check(galaxy.has(c), "icon cell %s is outside the galaxy" % [c]):
+			break
 	world.queue_free()
 	await process_frame
