@@ -1,4 +1,4 @@
-[gd_scene load_steps=23 format=4 uid="uid://cxv07utupg6q2"]
+[gd_scene load_steps=24 format=4 uid="uid://cxv07utupg6q2"]
 
 [ext_resource type="Script" uid="uid://cnh1eqjr2yp3w" path="res://src/world.gd" id="1_036b0"]
 [ext_resource type="Texture2D" uid="uid://dw2j8wycmxv1a" path="res://gfx/stars.png" id="2_dwbse"]
@@ -13,6 +13,7 @@
 [ext_resource type="Script" uid="uid://c74wfbdvnudg6" path="res://src/hex_map_layer.gd" id="9_eemcn"]
 [ext_resource type="AudioStream" uid="uid://cae2rag4l0scc" path="res://audio/mmaudio-the-chase-begins-512528.mp3" id="11_ic0uy"]
 [ext_resource type="Script" uid="uid://dj02ayxrha62n" path="res://src/fuel_bar.gd" id="11_k3n1d"]
+[ext_resource type="PackedScene" path="res://src/ui/system_info_panel.tscn" id="12_sysinfo"]
 
 [sub_resource type="FastNoiseLite" id="FastNoiseLite_wse8f"]
 seed = 11
@@ -594,6 +595,8 @@ theme_override_styles/fill = SubResource("StyleBoxFlat_wse8f")
 max_value = 200.0
 fill_mode = 1
 script = ExtResource("11_k3n1d")
+
+[node name="SystemInfoPanel" parent="hud_CanvasLayer" instance=ExtResource("12_sysinfo")]
 
 [node name="Camera2D" type="Camera2D" parent="."]
 zoom = Vector2(2, 2)
