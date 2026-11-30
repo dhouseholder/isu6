@@ -9,11 +9,15 @@ signal system_selected(system: Dictionary)
 
 var current_hex:= Vector2i(10, 5)
 var fuel:= 200
+## Rolls the fuel-cost dice. Seeded from the galaxy seed in _ready, so the same
+## galaxy and the same moves always cost the same fuel.
+var fuel_rng := RandomNumberGenerator.new()
 # From anywhere, call:
 
 
 func _ready() -> void:
 	#current_hex = Vector2i(10, 5)
+	fuel_rng.seed = fuel_seed_for($GalaxyManager.galaxy_seed)
 	_update_player_position()
 	var info_panel = $hud_CanvasLayer/SystemInfoPanel
 	hex_map_layer.tile_clicked.connect(_on_tile_clicked)
@@ -59,11 +63,17 @@ func _update_player_position() -> void:
 	var global_pos: Vector2 = hex_map_layer.to_global(local_pos)
 
 ## fuel costs
-	var dice1 = randi_range(1,6)
-	var dice2 = randi_range(1,6)
+	var dice1 = fuel_rng.randi_range(1,6)
+	var dice2 = fuel_rng.randi_range(1,6)
 	fuel -= dice1 + dice2 - 1
 
 	player.global_position = global_pos
+
+## Seed for the fuel dice: derived from the galaxy seed, but a different
+## stream from the generator's, so fuel rolls never repeat galaxy rolls.
+static func fuel_seed_for(galaxy_seed: int) -> int:
+	return hash("fuel:%d" % galaxy_seed)
+
 
 func _hex_exists(hex_coord: Vector2i) -> bool:
 	var source_id := hex_map_layer.get_cell_source_id(hex_coord)
