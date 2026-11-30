@@ -10,6 +10,7 @@ var noise: FastNoiseLite = FastNoiseLite.new()
 
 func generate_galaxy(seed: int) -> Dictionary:
 	noise.set_seed(seed)
+	rng.seed = seed
 	
 	var systems: Dictionary = {}
 	

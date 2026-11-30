@@ -1,5 +1,8 @@
 extends TileMapLayer
 
+## Emitted when the player left-clicks a map cell that has a tile.
+signal tile_clicked(tile: Vector2i)
+
 var shader_material: ShaderMaterial
 var last_hovered_tile: Vector2i = Vector2i(-1, -1)
 
@@ -31,3 +34,15 @@ func _process(_delta: float) -> void:
 		shader_material.set_shader_parameter("hovered_tile_world_pos", tile_world_center)
 		
 		last_hovered_tile = current_tile
+
+
+# _unhandled_input so HUD controls get the click first.
+func _unhandled_input(event: InputEvent) -> void:
+	if not (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT):
+		return
+	var local_event := make_input_local(event) as InputEventMouseButton
+	var tile: Vector2i = local_to_map(local_event.position)
+	if get_cell_source_id(tile) == -1:
+		return
+	get_viewport().set_input_as_handled()
+	tile_clicked.emit(tile)

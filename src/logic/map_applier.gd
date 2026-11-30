@@ -45,6 +45,7 @@ func generate_and_apply(seed: int) -> void:
 	print("=== Galaxy Generation Starting ===")
 	
 	var result = generator.generate_galaxy(seed)
+	galaxy_data = result
 	var systems_dict = result["systems"]
 	print("Systems dictionary has ", systems_dict.size(), " entries")
 	
@@ -132,6 +133,6 @@ func get_tile_for_type(type) -> Vector2i :
 	return TILE_EMPTY;
 
 func get_system_at(pos) :
-	var systems = galaxy_data["systems"];
+	var systems = galaxy_data.get("systems", {});
 	if (systems.has(pos)) : return systems[pos];
 	return null;

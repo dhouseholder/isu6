@@ -1,5 +1,8 @@
 extends Node2D
 
+## Emitted when a clicked tile has a system; hook the system info panel here.
+signal system_selected(system: Dictionary)
+
 ## @onready var hex_map: TileMap = $HexMap
 @onready var player: Node2D = $Player
 @onready var hex_map_layer: TileMapLayer = $hex_map_layer
@@ -12,6 +15,7 @@ var fuel:= 200
 func _ready() -> void:
 	#current_hex = Vector2i(10, 5)
 	_update_player_position()
+	hex_map_layer.tile_clicked.connect(_on_tile_clicked)
 
 
 			
@@ -60,9 +64,8 @@ func _hex_exists(hex_coord: Vector2i) -> bool:
 	var source_id := hex_map_layer.get_cell_source_id(hex_coord)
 	return source_id != -1
 
-# In your input handling script or hex_map_layer.gd
 func _on_tile_clicked(pos: Vector2i) -> void:
 	var system = $GalaxyManager.get_system_at(pos)
 	if system != null:
 		print("Clicked:", system.name, "Type:", system.type)
-		# Show UI panel with system details
+		system_selected.emit(system)
