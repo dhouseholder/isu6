@@ -30,6 +30,20 @@ func _ready() -> void:
 		push_error("hex_map_layer not assigned in inspector!")
 		return
 	generate_and_apply(galaxy_seed)
+	sync_background_clip()
+
+
+## Points the background shader's galaxy clip at the real tile layer, so the
+## background only shows inside the galaxy hexes.
+func sync_background_clip() -> void:
+	var background := get_node_or_null("background") as CanvasItem
+	if background == null or not (background.material is ShaderMaterial):
+		return
+	var mat := background.material as ShaderMaterial
+	mat.set_shader_parameter("clip_to_galaxy", true)
+	mat.set_shader_parameter("layer_origin", hex_map_layer.global_position)
+	mat.set_shader_parameter("tile_size", Vector2(hex_map_layer.tile_set.tile_size))
+	mat.set_shader_parameter("galaxy_radius", float(Gen.HEX_RADIUS))
 
 
 func generate_and_apply(seed_value: int) -> void:

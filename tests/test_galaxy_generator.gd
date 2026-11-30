@@ -46,6 +46,7 @@ func _initialize() -> void:
 	await _run("axial neighbors are Godot tile neighbors", _test_axial_neighbors_match_tileset)
 	await _run("world.gd movement matches tileset neighbors", _test_movement_matches_tileset)
 	await _run("world: map cells are exactly the galaxy", _test_world_cells_match_galaxy)
+	await _run("world: background clip matches the galaxy", _test_background_clip_synced)
 	await _run("world: clicking a tile selects its system", _test_world_click_selects_system)
 
 	print("\n%d passed, %d failed" % [_passed, _failed])
@@ -483,5 +484,26 @@ func _test_world_cells_match_galaxy() -> void:
 	for c in cells:
 		if not _check(galaxy.has(c), "map cell %s is outside the galaxy" % [c]):
 			break
+	world.queue_free()
+	await process_frame
+
+
+func _test_background_clip_synced() -> void:
+	# The background shader clips to the galaxy using these values; they must
+	# match the real tile layer and generator, or the clip drifts off the hexes.
+	# (Headless runs can't execute the shader itself; it is checked by rendering.)
+	var world: Node = load("res://src/world.tscn").instantiate()
+	root.add_child(world)
+	await process_frame
+	var layer: TileMapLayer = world.get_node("hex_map_layer")
+	var bg: CanvasItem = world.get_node("GalaxyManager/background")
+	var mat := bg.material as ShaderMaterial
+	if _check(mat != null, "background has no ShaderMaterial"):
+		_check(mat.get_shader_parameter("clip_to_galaxy") == true, "clip_to_galaxy is off")
+		_check(mat.get_shader_parameter("layer_origin") == layer.global_position, "layer_origin %s != layer %s" % [mat.get_shader_parameter("layer_origin"), layer.global_position])
+		_check(mat.get_shader_parameter("tile_size") == Vector2(layer.tile_set.tile_size), "tile_size %s != %s" % [mat.get_shader_parameter("tile_size"), layer.tile_set.tile_size])
+		_check(is_equal_approx(mat.get_shader_parameter("galaxy_radius"), Gen.HEX_RADIUS), "galaxy_radius %s != %s" % [mat.get_shader_parameter("galaxy_radius"), Gen.HEX_RADIUS])
+		# The shader's clip assumes this tile layout.
+		_check(layer.tile_set.tile_shape == TileSet.TILE_SHAPE_HEXAGON and layer.tile_set.tile_offset_axis == TileSet.TILE_OFFSET_AXIS_VERTICAL and layer.tile_set.tile_layout == TileSet.TILE_LAYOUT_STACKED, "tile layout changed; update background.gdshader")
 	world.queue_free()
 	await process_frame
