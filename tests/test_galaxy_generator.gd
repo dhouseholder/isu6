@@ -58,10 +58,15 @@ func _initialize() -> void:
 	await _run("mark_visited sets flags and signals once", _test_mark_visited)
 	await _run("world: start and moves mark hexes visited", _test_world_marks_visited)
 	await _run("world: open panel updates when its hex is visited", _test_panel_updates_on_visit)
-	await _run("visited texture marks exactly the visited cells", _test_visited_texture)
+	await _run("cell state texture marks exactly the visited cells", _test_visited_texture)
 	await _run("world: map shader gets the visited texture", _test_world_visited_outline_synced)
 	await _run("world: fuel costs repeat for the same seed", _test_fuel_repeats_for_seed)
 	await _run("world: fuel costs differ for another seed", _test_fuel_differs_by_seed)
+	await _run("sight: radius 3 is visible, the rest unseen", _test_sight_initial)
+	await _run("sight: hexes left behind stay seen", _test_sight_remembers)
+	await _run("sight: only visible systems can be selected", _test_sight_gates_clicks)
+	await _run("sight: panel closes when its system leaves sight", _test_sight_closes_panel)
+	await _run("sight: map shader gets the fog state", _test_sight_fog_on_map)
 
 	print("\n%d passed, %d failed" % [_passed, _failed])
 	quit(1 if _failed > 0 else 0)
@@ -641,6 +646,11 @@ func _test_world_click_opens_panel() -> void:
 		if world.get_node("GalaxyManager").galaxy_data["systems"][axial].type == GalaxyGenerator.SystemType.STAR_SYSTEM:
 			star_tile = HexCoords.axial_to_tile(axial)
 			break
+	# Out of sight it can't be selected; once in sight (looking from it) it can.
+	var shown_before: Dictionary = panel.system
+	world._on_tile_clicked(star_tile)
+	_check(is_same(panel.system, shown_before), "a star out of sight opened the panel")
+	world.get_node("GalaxyManager").update_sight(star_tile)
 	world._on_tile_clicked(star_tile)
 	var star = world.get_node("GalaxyManager").get_system_at(star_tile)
 	_check(panel.title_label.text == star.name, "star title '%s', expected '%s'" % [panel.title_label.text, star.name])
@@ -710,7 +720,7 @@ func _test_panel_updates_on_visit() -> void:
 	var target: Vector2i = world.current_hex + Vector2i(0, 1)  # the hex to the south
 
 	world._on_tile_clicked(target)
-	_check(panel.visible and panel.status_label.text == "Unexplored, not visited", "before visiting: '%s'" % panel.status_label.text)
+	_check(panel.visible and panel.status_label.text == "Explored, not visited", "before visiting (in sight, so explored): '%s'" % panel.status_label.text)
 	await _press_move("move_south")
 	_check(world.current_hex == target, "move_south went to %s, expected %s" % [world.current_hex, target])
 	_check(panel.status_label.text == "Explored, visited", "after visiting: '%s'" % panel.status_label.text)
@@ -721,23 +731,23 @@ func _test_panel_updates_on_visit() -> void:
 func _test_visited_texture() -> void:
 	var applier := _make_applier()
 	var tile := HexCoords.axial_to_tile(Vector2i(-7, 3))  # odd, negative column
-	_check(not applier.is_marked_on_map(tile), "%s marked before any visit" % [tile])
+	_check(not applier.cell_state_on_map(tile)[0], "%s marked before any visit" % [tile])
 	applier.mark_visited(tile)
-	_check(applier.is_marked_on_map(tile), "%s not marked after visiting" % [tile])
+	_check(applier.cell_state_on_map(tile)[0], "%s not marked after visiting" % [tile])
 	# Every galaxy cell fits in the texture, and only the visited one is marked.
 	var marked := 0
 	for axial in applier.galaxy_data["systems"]:
-		if applier.is_marked_on_map(HexCoords.axial_to_tile(axial)):
+		if applier.cell_state_on_map(HexCoords.axial_to_tile(axial))[0]:
 			marked += 1
 	_check(marked == 1, "%d cells marked, expected 1" % marked)
-	var size := Vector2i(applier.visited_image.get_width(), applier.visited_image.get_height())
+	var size := Vector2i(applier.cell_state_image.get_width(), applier.cell_state_image.get_height())
 	for axial in applier.galaxy_data["systems"]:
-		var p: Vector2i = HexCoords.axial_to_tile(axial) - applier.visited_origin
+		var p: Vector2i = HexCoords.axial_to_tile(axial) - applier.cell_state_origin
 		if not _check(p.x >= 0 and p.y >= 0 and p.x < size.x and p.y < size.y, "cell %s outside the %s texture" % [HexCoords.axial_to_tile(axial), size]):
 			break
 	# The texture the shader samples matches the image. (Headless runs keep no
 	# texture data, so its contents are checked by rendering instead.)
-	_check(Vector2i(applier.visited_texture.get_size()) == size, "visited_texture is %s, image is %s" % [applier.visited_texture.get_size(), size])
+	_check(Vector2i(applier.cell_state_texture.get_size()) == size, "cell_state_texture is %s, image is %s" % [applier.cell_state_texture.get_size(), size])
 	applier.hex_map_layer.free()
 	applier.free()
 
@@ -750,12 +760,12 @@ func _test_world_visited_outline_synced() -> void:
 	var layer: TileMapLayer = world.get_node("hex_map_layer")
 	var mat := layer.material as ShaderMaterial
 	if _check(mat != null, "map layer has no ShaderMaterial"):
-		_check(mat.get_shader_parameter("visited_tiles") == gm.visited_texture, "map shader is not using the visited texture")
-		_check(mat.get_shader_parameter("visited_tiles_origin") == gm.visited_origin, "visited_tiles_origin %s != %s" % [mat.get_shader_parameter("visited_tiles_origin"), gm.visited_origin])
+		_check(mat.get_shader_parameter("cell_state") == gm.cell_state_texture, "map shader is not using the cell state texture")
+		_check(mat.get_shader_parameter("cell_state_origin") == gm.cell_state_origin, "cell_state_origin %s != %s" % [mat.get_shader_parameter("cell_state_origin"), gm.cell_state_origin])
 		_check(mat.get_shader_parameter("layer_origin") == layer.global_position, "layer_origin %s != %s" % [mat.get_shader_parameter("layer_origin"), layer.global_position])
-	_check(gm.is_marked_on_map(world.current_hex), "starting hex not marked on the map")
+	_check(gm.cell_state_on_map(world.current_hex)[0], "starting hex not marked on the map")
 	await _press_move("move_north")
-	_check(gm.is_marked_on_map(world.current_hex), "hex %s not marked on the map after moving there" % [world.current_hex])
+	_check(gm.cell_state_on_map(world.current_hex)[0], "hex %s not marked on the map after moving there" % [world.current_hex])
 	world.queue_free()
 	await process_frame
 
@@ -802,3 +812,119 @@ func _test_fuel_differs_by_seed() -> void:
 	var a: Array = await _fuel_history(GALAXY_SEED)
 	var b: Array = await _fuel_history(GALAXY_SEED + 1)
 	_check(a != b, "seeds %d and %d gave the same fuel: %s" % [GALAXY_SEED, GALAXY_SEED + 1, a])
+
+
+# ---------------------------------------------------------------- fog of war
+
+func _make_world() -> Node:
+	var world: Node = load("res://src/world.tscn").instantiate()
+	root.add_child(world)
+	await process_frame
+	return world
+
+
+func _test_sight_initial() -> void:
+	var world: Node = await _make_world()
+	var gm = world.get_node("GalaxyManager")
+	var center := HexCoords.tile_to_axial(world.current_hex)
+	var visible := 0
+	var bad := []
+	for axial in gm.galaxy_data["systems"]:
+		var d: int = HexCoords.distance(center, axial)
+		var fog: int = gm.fog_at_axial(axial)
+		var want: int = gm.Fog.VISIBLE if d <= gm.SIGHT_RADIUS else gm.Fog.UNSEEN
+		if fog != want:
+			bad.append([axial, d, fog])
+		if fog == gm.Fog.VISIBLE:
+			visible += 1
+			if not gm.galaxy_data["systems"][axial].explored:
+				bad.append([axial, "visible but not explored"])
+	_check(bad.is_empty(), "wrong fog for %d hexes, first %s" % [bad.size(), bad.slice(0, 3)])
+	_check(visible == 37, "%d hexes visible, expected 37 (radius 3)" % visible)
+	world.queue_free()
+	await process_frame
+
+
+func _test_sight_remembers() -> void:
+	var world: Node = await _make_world()
+	var gm = world.get_node("GalaxyManager")
+	var start := HexCoords.tile_to_axial(world.current_hex)
+	await _press_move("move_north")
+	await _press_move("move_north")
+	var now := HexCoords.tile_to_axial(world.current_hex)
+	_check(HexCoords.distance(start, now) == 2, "expected to be 2 hexes from the start, at %s" % [now])
+	var counts := {gm.Fog.UNSEEN: 0, gm.Fog.SEEN: 0, gm.Fog.VISIBLE: 0}
+	var bad := []
+	for axial in gm.galaxy_data["systems"]:
+		var near_now: bool = HexCoords.distance(now, axial) <= gm.SIGHT_RADIUS
+		var seen_before: bool = HexCoords.distance(start, axial) <= gm.SIGHT_RADIUS
+		var mid: bool = HexCoords.distance(start + (now - start) / 2, axial) <= gm.SIGHT_RADIUS
+		var want: int = gm.Fog.VISIBLE if near_now else (gm.Fog.SEEN if (seen_before or mid) else gm.Fog.UNSEEN)
+		var fog: int = gm.fog_at_axial(axial)
+		counts[fog] += 1
+		if fog != want:
+			bad.append([axial, want, fog])
+	_check(bad.is_empty(), "wrong fog for %d hexes, first %s" % [bad.size(), bad.slice(0, 3)])
+	_check(counts[gm.Fog.SEEN] > 0, "nothing remembered after moving: %s" % [counts])
+	world.queue_free()
+	await process_frame
+
+
+func _test_sight_gates_clicks() -> void:
+	var world: Node = await _make_world()
+	var gm = world.get_node("GalaxyManager")
+	var selected := []
+	world.system_selected.connect(func(s): selected.append(s))
+	var start: Vector2i = world.current_hex
+	var in_sight := HexCoords.axial_to_tile(HexCoords.tile_to_axial(start) + Vector2i(0, 3))  # distance 3
+	var unseen := HexCoords.axial_to_tile(HexCoords.tile_to_axial(start) + Vector2i(-8, 0))  # distance 8
+
+	world._on_tile_clicked(in_sight)
+	_check(selected.size() == 1, "click on a hex in sight (distance 3) selected %d" % selected.size())
+	world._on_tile_clicked(unseen)
+	_check(selected.size() == 1 and gm.fog_at(unseen) == gm.Fog.UNSEEN, "click on an unseen hex selected something")
+
+	# Walk north 2: the start's southern edge (distance 3 from start, 5 from here) is now only remembered.
+	await _press_move("move_north")
+	await _press_move("move_north")
+	_check(gm.fog_at(in_sight) == gm.Fog.SEEN, "%s should be seen, is %s" % [in_sight, gm.fog_at(in_sight)])
+	world._on_tile_clicked(in_sight)
+	_check(selected.size() == 1, "click on a remembered (seen) hex selected something")
+	world.queue_free()
+	await process_frame
+
+
+func _test_sight_closes_panel() -> void:
+	var world: Node = await _make_world()
+	var panel: Control = world.get_node("hud_CanvasLayer/SystemInfoPanel")
+	var edge := HexCoords.axial_to_tile(HexCoords.tile_to_axial(world.current_hex) + Vector2i(0, 3))  # 3 south
+	world._on_tile_clicked(edge)
+	_check(panel.visible, "panel did not open for a hex in sight")
+	await _press_move("move_north")  # now 4 away
+	_check(not panel.visible, "panel still open after its system left sight")
+
+	# A panel on a hex that stays in sight stays open.
+	var near := HexCoords.axial_to_tile(HexCoords.tile_to_axial(world.current_hex) + Vector2i(0, -1))
+	world._on_tile_clicked(near)
+	await _press_move("move_north")  # player now on that hex
+	_check(panel.visible, "panel closed although its system is still in sight")
+	world.queue_free()
+	await process_frame
+
+
+func _test_sight_fog_on_map() -> void:
+	var world: Node = await _make_world()
+	var gm = world.get_node("GalaxyManager")
+	var mat := (world.get_node("hex_map_layer") as TileMapLayer).material as ShaderMaterial
+	_check(mat.get_shader_parameter("cell_state") == gm.cell_state_texture, "map shader is not using the cell state texture")
+	await _press_move("move_north")
+	await _press_move("move_north")
+	var bad := []
+	for axial in gm.galaxy_data["systems"]:
+		var tile := HexCoords.axial_to_tile(axial)
+		var on_map: Array = gm.cell_state_on_map(tile)
+		if on_map[1] != gm.fog_at_axial(axial) or on_map[0] != gm.galaxy_data["systems"][axial].visited:
+			bad.append([tile, on_map, gm.fog_at_axial(axial)])
+	_check(bad.is_empty(), "texture disagrees for %d cells, first %s" % [bad.size(), bad.slice(0, 3)])
+	world.queue_free()
+	await process_frame

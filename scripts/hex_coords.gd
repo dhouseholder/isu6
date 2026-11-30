@@ -29,6 +29,15 @@ static func cells_in_radius(radius: int) -> Array[Vector2i]:
 	return cells
 
 
+## Every axial position within radius of center, in the same order as
+## cells_in_radius().
+static func cells_around(center: Vector2i, radius: int) -> Array[Vector2i]:
+	var cells: Array[Vector2i] = []
+	for offset in cells_in_radius(radius):
+		cells.append(center + offset)
+	return cells
+
+
 # (q - (q & 1)) is always even, so the integer division below is exact,
 # including for negative columns.
 

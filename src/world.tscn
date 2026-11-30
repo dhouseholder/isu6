@@ -1,4 +1,4 @@
-[gd_scene load_steps=24 format=4 uid="uid://cxv07utupg6q2"]
+[gd_scene load_steps=24 format=3 uid="uid://cxv07utupg6q2"]
 
 [ext_resource type="Script" uid="uid://cnh1eqjr2yp3w" path="res://src/world.gd" id="1_036b0"]
 [ext_resource type="Texture2D" uid="uid://dw2j8wycmxv1a" path="res://gfx/stars.png" id="2_dwbse"]
@@ -27,6 +27,10 @@ shader = ExtResource("2_ioo17")
 shader_parameter/blend_noise = SubResource("NoiseTexture2D_ic0uy")
 shader_parameter/tiling_scale = 4.0
 shader_parameter/blend_intensity = 0.3
+shader_parameter/clip_to_galaxy = true
+shader_parameter/layer_origin = Vector2(0, -1)
+shader_parameter/tile_size = Vector2(48, 48)
+shader_parameter/galaxy_radius = 15.0
 
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_pkg7o"]
 shader = ExtResource("8_ioo17")
@@ -42,6 +46,10 @@ shader_parameter/outline_thickness = 1.0
 shader_parameter/aa = 0.5
 shader_parameter/overlay = true
 shader_parameter/debug_mode = -1
+shader_parameter/cell_state_origin = Vector2i(0, 0)
+shader_parameter/visited_outline_color = Color(0.25, 1, 0.35, 1)
+shader_parameter/visited_outline_thickness = 2.0
+shader_parameter/layer_origin = Vector2(0, -1)
 
 [sub_resource type="TileSetAtlasSource" id="TileSetAtlasSource_wse8f"]
 texture = ExtResource("2_dwbse")
@@ -564,8 +572,6 @@ hex_map_layer = NodePath("../hex_map_layer")
 material = SubResource("ShaderMaterial_k3n1d")
 offset_left = -1000.0
 offset_top = -1100.0
-offset_right = 0.0
-offset_bottom = 0.0
 scale = Vector2(2, 2)
 texture = ExtResource("2_pkg7o")
 stretch_mode = 1

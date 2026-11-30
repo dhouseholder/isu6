@@ -1,9 +1,13 @@
 # map_applier.gd
-# Generates the galaxy and paints one tile per system onto hex_map_layer.
+# Generates the galaxy, paints one tile per system onto hex_map_layer, and
+# tracks what the player has visited and can see (fog of war).
 extends Node  # Must extend Node for @export
 
 ## Emitted the first time the player enters a system's hex.
 signal system_visited(system: Dictionary)
+
+## Emitted after the player's sight changes (update_sight()).
+signal sight_changed
 
 const TILE_EMPTY = Vector2i(5, 0)
 const TILE_STAR_SYSTEM = Vector2i(3, 0)
@@ -11,6 +15,12 @@ const TILE_NEBULA = Vector2i(0, 0)
 const TILE_ASTEROID_FIELD = Vector2i(4, 0)
 
 const SOURCE_ICONS = 0  # Source ID for the icon sprite sheet
+
+## How far the player can see, in hexes.
+const SIGHT_RADIUS := 3
+
+## Fog of war for one hex: never seen, seen before (remembered), or in sight now.
+enum Fog { UNSEEN, SEEN, VISIBLE }
 
 const TILE_FOR_TYPE := {
 	GalaxyGenerator.SystemType.EMPTY: TILE_EMPTY,
@@ -25,11 +35,15 @@ const TILE_FOR_TYPE := {
 var generator := GalaxyGenerator.new()
 var galaxy_data: Dictionary = {}
 
-## Visited state for the map shader: one R8 pixel per map cell, 1.0 where the
-## player has visited. Pixel (0, 0) is map cell visited_origin.
-var visited_image: Image
-var visited_texture: ImageTexture
-var visited_origin := Vector2i.ZERO
+## Per-cell state for the map shader (world.gdshader): one RGBA8 pixel per
+## map cell. R = 1.0 where visited; G = fog (0 unseen, 0.5 seen, 1 visible).
+## Pixel (0, 0) is map cell cell_state_origin.
+var cell_state_image: Image
+var cell_state_texture: ImageTexture
+var cell_state_origin := Vector2i.ZERO
+
+## Axial positions currently in the player's sight.
+var _visible_axials := {}
 
 
 func _ready() -> void:
@@ -38,7 +52,7 @@ func _ready() -> void:
 		return
 	generate_and_apply(galaxy_seed)
 	sync_background_clip()
-	sync_visited_outline()
+	sync_map_shader()
 
 
 ## Points the background shader's galaxy clip at the real tile layer, so the
@@ -54,14 +68,14 @@ func sync_background_clip() -> void:
 	mat.set_shader_parameter("galaxy_radius", float(GalaxyGenerator.HEX_RADIUS))
 
 
-## Gives the map shader (world.gdshader) the visited texture, so visited
-## tiles get a green outline.
-func sync_visited_outline() -> void:
+## Gives the map shader (world.gdshader) the per-cell state texture, so it can
+## draw fog of war and green outlines on visited tiles.
+func sync_map_shader() -> void:
 	var mat := hex_map_layer.material as ShaderMaterial
 	if mat == null:
 		return
-	mat.set_shader_parameter("visited_tiles", visited_texture)
-	mat.set_shader_parameter("visited_tiles_origin", visited_origin)
+	mat.set_shader_parameter("cell_state", cell_state_texture)
+	mat.set_shader_parameter("cell_state_origin", cell_state_origin)
 	mat.set_shader_parameter("layer_origin", hex_map_layer.global_position)
 
 
@@ -70,10 +84,10 @@ func generate_and_apply(seed_value: int) -> void:
 	var systems: Dictionary = galaxy_data["systems"]
 	for axial in systems:
 		apply_system_to_tile(HexCoords.axial_to_tile(axial), systems[axial])
-	_build_visited_map()
+	_build_cell_state()
 
 
-func _build_visited_map() -> void:
+func _build_cell_state() -> void:
 	var systems: Dictionary = galaxy_data["systems"]
 	var lo := Vector2i(1 << 30, 1 << 30)
 	var hi := -lo
@@ -81,25 +95,77 @@ func _build_visited_map() -> void:
 		var tile := HexCoords.axial_to_tile(axial)
 		lo = Vector2i(mini(lo.x, tile.x), mini(lo.y, tile.y))
 		hi = Vector2i(maxi(hi.x, tile.x), maxi(hi.y, tile.y))
-	visited_origin = lo
+	cell_state_origin = lo
 	var size := hi - lo + Vector2i.ONE
-	visited_image = Image.create_empty(size.x, size.y, false, Image.FORMAT_R8)
+	cell_state_image = Image.create_empty(size.x, size.y, false, Image.FORMAT_RGBA8)
+	_visible_axials = {}
 	for axial in systems:
-		if systems[axial].visited:
-			_set_visited_pixel(HexCoords.axial_to_tile(axial))
-	visited_texture = ImageTexture.create_from_image(visited_image)
+		_write_cell_state(axial)
+	cell_state_texture = ImageTexture.create_from_image(cell_state_image)
 
 
-func _set_visited_pixel(tile: Vector2i) -> void:
-	visited_image.set_pixelv(tile - visited_origin, Color(1, 0, 0))
+## Fog of war for an axial position, from the system's flags and current sight.
+func fog_at_axial(axial: Vector2i) -> Fog:
+	if _visible_axials.has(axial):
+		return Fog.VISIBLE
+	var system = galaxy_data.get("systems", {}).get(axial)
+	if system != null and system.explored:
+		return Fog.SEEN
+	return Fog.UNSEEN
 
 
-## True if the visited texture marks this map cell (what the shader sees).
-func is_marked_on_map(tile: Vector2i) -> bool:
-	var p := tile - visited_origin
-	if p.x < 0 or p.y < 0 or p.x >= visited_image.get_width() or p.y >= visited_image.get_height():
-		return false
-	return visited_image.get_pixelv(p).r > 0.5
+## Fog of war for a map cell (as clicked or walked on).
+func fog_at(tile: Vector2i) -> Fog:
+	return fog_at_axial(HexCoords.tile_to_axial(tile))
+
+
+## True if the map cell is in the player's sight right now.
+func is_in_sight(tile: Vector2i) -> bool:
+	return fog_at(tile) == Fog.VISIBLE
+
+
+## Recomputes what the player can see from a map cell: hexes within
+## SIGHT_RADIUS become visible and explored (remembered from then on); hexes
+## that drop out of range stay seen. Emits sight_changed.
+func update_sight(center_tile: Vector2i) -> void:
+	var systems: Dictionary = galaxy_data["systems"]
+	var changed := _visible_axials.keys()
+	_visible_axials = {}
+	for axial in HexCoords.cells_around(HexCoords.tile_to_axial(center_tile), SIGHT_RADIUS):
+		if systems.has(axial):
+			_visible_axials[axial] = true
+			systems[axial].explored = true
+			changed.append(axial)
+	for axial in changed:
+		_write_cell_state(axial)
+	cell_state_texture.update(cell_state_image)
+	sight_changed.emit()
+
+
+func _write_cell_state(axial: Vector2i) -> void:
+	var system: Dictionary = galaxy_data["systems"][axial]
+	var fog := 0.0
+	match fog_at_axial(axial):
+		Fog.SEEN:
+			fog = 0.5
+		Fog.VISIBLE:
+			fog = 1.0
+	var visited := 1.0 if system.visited else 0.0
+	cell_state_image.set_pixelv(HexCoords.axial_to_tile(axial) - cell_state_origin, Color(visited, fog, 0.0, 1.0))
+
+
+## The state the map shader sees for a cell: [visited, fog]. For tests.
+func cell_state_on_map(tile: Vector2i) -> Array:
+	var p := tile - cell_state_origin
+	if p.x < 0 or p.y < 0 or p.x >= cell_state_image.get_width() or p.y >= cell_state_image.get_height():
+		return [false, Fog.UNSEEN]
+	var c := cell_state_image.get_pixelv(p)
+	var fog: Fog = Fog.UNSEEN
+	if c.g > 0.75:
+		fog = Fog.VISIBLE
+	elif c.g > 0.25:
+		fog = Fog.SEEN
+	return [c.r > 0.5, fog]
 
 
 func apply_system_to_tile(tile: Vector2i, system_data: Dictionary) -> void:
@@ -126,7 +192,7 @@ func mark_visited(tile: Vector2i):
 	if not system.visited:
 		system.visited = true
 		system.explored = true
-		_set_visited_pixel(tile)
-		visited_texture.update(visited_image)
+		_write_cell_state(HexCoords.tile_to_axial(tile))
+		cell_state_texture.update(cell_state_image)
 		system_visited.emit(system)
 	return system

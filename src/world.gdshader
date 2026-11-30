@@ -39,13 +39,21 @@ uniform bool overlay = true;
 // Debug modes: 0 = atlas gradient, 1 = tile index blocks, -1 = final border-only rendering
 uniform int debug_mode = -1;
 
-// --- Visited tiles ---
-// One texel per map cell, red > 0.5 where the player has visited. Texel (0, 0)
-// is map cell visited_tiles_origin. Kept up to date by map_applier.gd.
-uniform sampler2D visited_tiles : filter_nearest, repeat_disable;
-uniform ivec2 visited_tiles_origin = ivec2(0, 0);
+// --- Per-cell state: visited and fog of war ---
+// One texel per map cell (texel (0, 0) is map cell cell_state_origin), kept
+// up to date by map_applier.gd. R > 0.5: visited. G: fog (0 unseen, 0.5 seen,
+// 1 visible). A: 1 where there is data; without it (e.g. in the editor, where
+// the texture is unset) every cell is drawn as visible and not visited.
+uniform sampler2D cell_state : filter_nearest, repeat_disable, hint_default_transparent;
+uniform ivec2 cell_state_origin = ivec2(0, 0);
 uniform vec4 visited_outline_color : source_color = vec4(0.25, 1.0, 0.35, 1.0);
 uniform float visited_outline_thickness = 2.0;
+// Fog of war: unseen hexes are covered by fog_color; seen (remembered) hexes
+// are dimmed towards it by seen_dim. unseen_outline_strength is how much of
+// the grid outline still shows through unseen fog, so the galaxy shape shows.
+uniform vec4 fog_color : source_color = vec4(0.02, 0.03, 0.06, 1.0);
+uniform float seen_dim : hint_range(0.0, 1.0) = 0.55;
+uniform float unseen_outline_strength : hint_range(0.0, 1.0) = 0.35;
 // World position of the TileMapLayer (map_applier.gd sets it from the node).
 uniform vec2 layer_origin = vec2(0.0, -1.0);
 
@@ -59,13 +67,27 @@ ivec2 cell_at_center(vec2 center_world) {
     return ivec2(col, row);
 }
 
-bool is_visited(ivec2 cell) {
-    ivec2 texel = cell - visited_tiles_origin;
-    ivec2 size = textureSize(visited_tiles, 0);
+vec4 cell_state_at(ivec2 cell) {
+    ivec2 texel = cell - cell_state_origin;
+    ivec2 size = textureSize(cell_state, 0);
     if (texel.x < 0 || texel.y < 0 || texel.x >= size.x || texel.y >= size.y) {
-        return false;
+        return vec4(0.0);
     }
-    return texelFetch(visited_tiles, texel, 0).r > 0.5;
+    return texelFetch(cell_state, texel, 0);
+}
+
+bool is_visited(ivec2 cell) {
+    vec4 s = cell_state_at(cell);
+    return s.a > 0.5 && s.r > 0.5;
+}
+
+// How much fog covers a cell: 0 visible, seen_dim seen, 1 unseen.
+float fog_amount(ivec2 cell) {
+    vec4 s = cell_state_at(cell);
+    if (s.a < 0.5 || s.g > 0.75) {
+        return 0.0;
+    }
+    return (s.g > 0.25) ? seen_dim : 1.0;
 }
 
 float sdHexagon(vec2 p, float r) {
@@ -171,7 +193,21 @@ void fragment() {
             // center in world space is its world position minus its offset
             // from the center inside the tile.
             vec2 tile_center = world_position - p;
-            bool visited = is_visited(cell_at_center(tile_center));
+            ivec2 cell = cell_at_center(tile_center);
+
+            // --- Fog of war over this tile's own hex ---
+            // Composite fog_color, weighted by the fog amount, over the tile
+            // and whatever is behind it (the background), without being able
+            // to read the background: solve for the color and alpha that,
+            // blended over it, give (base over background) mixed towards fog.
+            float fog = fog_amount(cell);
+            vec4 fogged = base;
+            if (fog > 0.0 && edge_dist >= 0.0) {
+                float a = 1.0 - (1.0 - base.a) * (1.0 - fog);
+                fogged = vec4((base.rgb * base.a * (1.0 - fog) + fog_color.rgb * fog) / max(a, 0.0001), a);
+            }
+
+            bool visited = is_visited(cell);
             // Each tile draws only its own side of a shared edge, so also draw
             // green along an edge shared with a visited neighbour; otherwise
             // this tile's red half would sit next to the neighbour's green.
@@ -188,6 +224,10 @@ void fragment() {
             }
             float thickness = visited ? visited_outline_thickness : outline_thickness;
             vec4 edge_color = visited ? visited_outline_color : outline_color;
+            // Under unseen fog only a faint grid line shows.
+            if (!visited && fog >= 1.0) {
+                edge_color.rgb = mix(fog_color.rgb, edge_color.rgb, unseen_outline_strength);
+            }
 
             float raw = 1.0 - smoothstep(thickness, thickness, dist_to_edge);
             float mask = clamp(raw, 0.0, 1.0);
@@ -196,7 +236,7 @@ void fragment() {
             // - If overlay is true, blend outline over the sampled base color.
             // - If overlay is false, output only the outline (transparent elsewhere).
             if (overlay) {
-                final_color = mix(base, edge_color, mask);
+                final_color = mix(fogged, edge_color, mask);
 				vec2 diff = abs(world_position - hovered_tile_world_pos);
 				
 				if ( sdHexagon(diff, 24.0) < 0.0 ) {
