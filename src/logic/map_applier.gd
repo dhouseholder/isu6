@@ -2,8 +2,6 @@
 # Generates the galaxy and paints one tile per system onto hex_map_layer.
 extends Node  # Must extend Node for @export
 
-const Gen := preload("res://scripts/galaxy_generator.gd")
-
 const TILE_EMPTY = Vector2i(5, 0)
 const TILE_STAR_SYSTEM = Vector2i(3, 0)
 const TILE_NEBULA = Vector2i(0, 0)
@@ -12,16 +10,16 @@ const TILE_ASTEROID_FIELD = Vector2i(4, 0)
 const SOURCE_ICONS = 0  # Source ID for the icon sprite sheet
 
 const TILE_FOR_TYPE := {
-	Gen.SystemType.EMPTY: TILE_EMPTY,
-	Gen.SystemType.STAR_SYSTEM: TILE_STAR_SYSTEM,
-	Gen.SystemType.NEBULA: TILE_NEBULA,
-	Gen.SystemType.ASTEROID_FIELD: TILE_ASTEROID_FIELD,
+	GalaxyGenerator.SystemType.EMPTY: TILE_EMPTY,
+	GalaxyGenerator.SystemType.STAR_SYSTEM: TILE_STAR_SYSTEM,
+	GalaxyGenerator.SystemType.NEBULA: TILE_NEBULA,
+	GalaxyGenerator.SystemType.ASTEROID_FIELD: TILE_ASTEROID_FIELD,
 }
 
 @export var hex_map_layer: TileMapLayer
 @export var galaxy_seed: int = 42
 
-var generator = Gen.new()
+var generator := GalaxyGenerator.new()
 var galaxy_data: Dictionary = {}
 
 
@@ -43,14 +41,14 @@ func sync_background_clip() -> void:
 	mat.set_shader_parameter("clip_to_galaxy", true)
 	mat.set_shader_parameter("layer_origin", hex_map_layer.global_position)
 	mat.set_shader_parameter("tile_size", Vector2(hex_map_layer.tile_set.tile_size))
-	mat.set_shader_parameter("galaxy_radius", float(Gen.HEX_RADIUS))
+	mat.set_shader_parameter("galaxy_radius", float(GalaxyGenerator.HEX_RADIUS))
 
 
 func generate_and_apply(seed_value: int) -> void:
 	galaxy_data = generator.generate_galaxy(seed_value)
 	var systems: Dictionary = galaxy_data["systems"]
 	for axial in systems:
-		apply_system_to_tile(axial_to_tile(axial), systems[axial])
+		apply_system_to_tile(HexCoords.axial_to_tile(axial), systems[axial])
 
 
 func apply_system_to_tile(tile: Vector2i, system_data: Dictionary) -> void:
@@ -64,22 +62,4 @@ func get_tile_for_type(type) -> Vector2i:
 ## Looks up a system by TileMapLayer cell (as clicked or walked on).
 func get_system_at(tile: Vector2i):
 	var systems: Dictionary = galaxy_data.get("systems", {})
-	return systems.get(tile_to_axial(tile))
-
-
-# Coordinate conversion. The generator works in axial hex coordinates (q, r).
-# The TileSet is flat-top hexagons with vertical offset and stacked layout,
-# where Godot shifts odd columns down half a cell: "odd-q" offset coordinates.
-# (q - (q & 1)) is always even, so the integer division below is exact,
-# including for negative columns.
-
-@warning_ignore("integer_division")
-static func axial_to_tile(axial: Vector2i) -> Vector2i:
-	var q := axial.x
-	return Vector2i(q, axial.y + (q - (q & 1)) / 2)
-
-
-@warning_ignore("integer_division")
-static func tile_to_axial(tile: Vector2i) -> Vector2i:
-	var col := tile.x
-	return Vector2i(col, tile.y - (col - (col & 1)) / 2)
+	return systems.get(HexCoords.tile_to_axial(tile))

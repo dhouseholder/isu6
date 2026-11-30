@@ -1,8 +1,10 @@
-# Characterization tests for the galaxy procgen (Phase 2 of the refactor).
-# They pin what the code does TODAY, including known bugs, so later
-# refactor steps can prove they changed nothing.
+# Tests for the galaxy procgen, the map applier and the world scene. They
+# started as characterization tests pinning existing behavior; the golden
+# snapshot still proves refactors leave the generated galaxy unchanged.
 #
-# Run (from the project folder):
+# Run with Godot 4.4 (from the project folder). Import first so new
+# class_name scripts are registered (opening the editor does the same):
+#   <godot_console.exe> --headless --path . --import
 #   <godot_console.exe> --headless --path . -s res://tests/test_galaxy_generator.gd
 # Regenerate the golden snapshot (only when a change is intentional):
 #   <godot_console.exe> --headless --path . -s res://tests/test_galaxy_generator.gd -- --update-golden
@@ -28,7 +30,8 @@ var _current := ""
 func _initialize() -> void:
 	var update_golden := "--update-golden" in OS.get_cmdline_user_args()
 
-	await _run("hex_distance", _test_hex_distance)
+	await _run("hex distance", _test_hex_distance)
+	await _run("cells_in_radius order and count", _test_cells_in_radius)
 	await _run("galaxy shape", _test_galaxy_shape)
 	await _run("system schema", _test_system_schema)
 	await _run("non-star systems are blank", _test_non_star_systems)
@@ -78,7 +81,6 @@ func _make_galaxy(galaxy_seed: int = GALAXY_SEED) -> Dictionary:
 # ---------------------------------------------------------------- generator
 
 func _test_hex_distance() -> void:
-	var gen = Gen.new()
 	var cases := [
 		[0, 0, 0, 0, 0],
 		[0, 0, 1, 0, 1],
@@ -91,8 +93,8 @@ func _test_hex_distance() -> void:
 		[3, -2, -1, 4, 6],
 	]
 	for c in cases:
-		var d: int = gen.hex_distance(c[0], c[1], c[2], c[3])
-		if not _check(d == c[4], "hex_distance(%d,%d,%d,%d) = %d, expected %d" % [c[0], c[1], c[2], c[3], d, c[4]]):
+		var d := HexCoords.distance(Vector2i(c[0], c[1]), Vector2i(c[2], c[3]))
+		if not _check(d == c[4], "distance((%d,%d), (%d,%d)) = %d, expected %d" % [c[0], c[1], c[2], c[3], d, c[4]]):
 			return
 
 
@@ -102,11 +104,10 @@ func _test_galaxy_shape() -> void:
 	_check(result["seed"] == GALAXY_SEED, "seed echoed back as %s" % [result["seed"]])
 	var systems: Dictionary = result["systems"]
 	_check(systems.size() == EXPECTED_HEX_COUNT, "hex count %d, expected %d" % [systems.size(), EXPECTED_HEX_COUNT])
-	var gen = Gen.new()
 	for pos in systems.keys():
 		if not _check(pos is Vector2i, "key %s is not Vector2i" % [pos]):
 			return
-		if not _check(gen.hex_distance(0, 0, pos.x, pos.y) <= Gen.HEX_RADIUS, "key %s outside radius" % [pos]):
+		if not _check(HexCoords.distance(Vector2i.ZERO, pos) <= Gen.HEX_RADIUS, "key %s outside radius" % [pos]):
 			return
 
 
@@ -208,7 +209,7 @@ func _test_seed_reproducible() -> void:
 	var b := _serialize(Gen.new().generate_galaxy(GALAXY_SEED))
 	_check(a == b, "two fresh generators with the same seed differ")
 	# Reusing one instance must also match: generate_galaxy reseeds every call,
-	# so earlier calls (e.g. map_applier's debug call in _ready) can't shift it.
+	# so earlier calls on the same generator can't shift it.
 	var gen = Gen.new()
 	gen.generate_galaxy(99)
 	var c := _serialize(gen.generate_galaxy(GALAXY_SEED))
@@ -297,7 +298,7 @@ func _test_applier_places_tiles() -> void:
 	# Each axial system lands on its converted odd-q tile.
 	var systems: Dictionary = _make_galaxy()["systems"]
 	for pos in systems:
-		var tile := Applier.axial_to_tile(pos)
+		var tile := HexCoords.axial_to_tile(pos)
 		var coords := layer.get_cell_atlas_coords(tile)
 		var want: Vector2i = applier.get_tile_for_type(systems[pos].type)
 		if not _check(coords == want, "axial %s (tile %s) has tile %s, expected %s" % [pos, tile, coords, want]):
@@ -327,7 +328,7 @@ func _test_get_system_at() -> void:
 	var systems: Dictionary = _make_galaxy()["systems"]
 	# get_system_at takes tile coordinates; systems are keyed by axial.
 	for pos in [Vector2i(0, 0), Vector2i(-15, 0), Vector2i(15, -15), Vector2i(3, -7), Vector2i(-7, 15)]:
-		var tile := Applier.axial_to_tile(pos)
+		var tile := HexCoords.axial_to_tile(pos)
 		var got = applier.get_system_at(tile)
 		if not _check(got != null and got.position == pos, "tile %s (axial %s) lookup returned %s" % [tile, pos, got]):
 			break
@@ -405,20 +406,19 @@ func _world_tile_set() -> TileSet:
 
 
 func _test_coord_round_trip() -> void:
-	var gen = Gen.new()
 	var seen := {}
 	for q in range(-Gen.HEX_RADIUS, Gen.HEX_RADIUS + 1):
 		for r in range(-Gen.HEX_RADIUS, Gen.HEX_RADIUS + 1):
-			if gen.hex_distance(0, 0, q, r) > Gen.HEX_RADIUS:
+			if HexCoords.distance(Vector2i.ZERO, Vector2i(q, r)) > Gen.HEX_RADIUS:
 				continue
 			var a := Vector2i(q, r)
-			var t := Applier.axial_to_tile(a)
-			if not _check(Applier.tile_to_axial(t) == a, "axial %s -> tile %s -> %s" % [a, t, Applier.tile_to_axial(t)]):
+			var t := HexCoords.axial_to_tile(a)
+			if not _check(HexCoords.tile_to_axial(t) == a, "axial %s -> tile %s -> %s" % [a, t, HexCoords.tile_to_axial(t)]):
 				return
 			if not _check(not seen.has(t), "axial %s and %s both map to tile %s" % [seen.get(t), a, t]):
 				return
 			seen[t] = a
-	_check(Applier.axial_to_tile(Vector2i.ZERO) == Vector2i.ZERO, "galaxy center should stay at tile (0, 0)")
+	_check(HexCoords.axial_to_tile(Vector2i.ZERO) == Vector2i.ZERO, "galaxy center should stay at tile (0, 0)")
 
 
 func _test_axial_neighbors_match_tileset() -> void:
@@ -426,13 +426,13 @@ func _test_axial_neighbors_match_tileset() -> void:
 	layer.tile_set = _world_tile_set()
 	# Even, odd and negative columns, including the galaxy edge.
 	for a in [Vector2i(0, 0), Vector2i(1, 0), Vector2i(-1, 0), Vector2i(4, -3), Vector2i(-5, 2), Vector2i(-15, 7), Vector2i(15, -15), Vector2i(-6, 15)]:
-		var tile := Applier.axial_to_tile(a)
+		var tile := HexCoords.axial_to_tile(a)
 		var godot_neighbors := {}
 		for c in layer.get_surrounding_cells(tile):
 			godot_neighbors[c] = true
 		var ours := {}
 		for d in AXIAL_DIRS:
-			ours[Applier.axial_to_tile(a + d)] = true
+			ours[HexCoords.axial_to_tile(a + d)] = true
 		if not _check(ours == godot_neighbors, "axial %s (tile %s): axial neighbors %s, Godot neighbors %s" % [a, tile, ours.keys(), godot_neighbors.keys()]):
 			break
 	layer.free()
@@ -478,7 +478,7 @@ func _test_world_cells_match_galaxy() -> void:
 	var layer: TileMapLayer = world.get_node("hex_map_layer")
 	var galaxy := {}
 	for axial in world.get_node("GalaxyManager").galaxy_data["systems"]:
-		galaxy[Applier.axial_to_tile(axial)] = true
+		galaxy[HexCoords.axial_to_tile(axial)] = true
 	var cells := layer.get_used_cells()
 	_check(cells.size() == EXPECTED_HEX_COUNT, "%d map cells, expected %d" % [cells.size(), EXPECTED_HEX_COUNT])
 	for c in cells:
@@ -507,3 +507,12 @@ func _test_background_clip_synced() -> void:
 		_check(layer.tile_set.tile_shape == TileSet.TILE_SHAPE_HEXAGON and layer.tile_set.tile_offset_axis == TileSet.TILE_OFFSET_AXIS_VERTICAL and layer.tile_set.tile_layout == TileSet.TILE_LAYOUT_STACKED, "tile layout changed; update background.gdshader")
 	world.queue_free()
 	await process_frame
+
+
+func _test_cells_in_radius() -> void:
+	# The generator rolls random numbers in this order, so it is part of the
+	# galaxy's output; the golden snapshot also depends on it.
+	var expected: Array[Vector2i] = [Vector2i(-1, 0), Vector2i(-1, 1), Vector2i(0, -1), Vector2i(0, 0), Vector2i(0, 1), Vector2i(1, -1), Vector2i(1, 0)]
+	_check(HexCoords.cells_in_radius(1) == expected, "radius 1 gave %s" % [HexCoords.cells_in_radius(1)])
+	_check(HexCoords.cells_in_radius(0) == [Vector2i.ZERO], "radius 0 gave %s" % [HexCoords.cells_in_radius(0)])
+	_check(HexCoords.cells_in_radius(Gen.HEX_RADIUS).size() == EXPECTED_HEX_COUNT, "radius %d gave %d cells" % [Gen.HEX_RADIUS, HexCoords.cells_in_radius(Gen.HEX_RADIUS).size()])
