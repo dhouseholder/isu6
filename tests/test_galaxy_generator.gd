@@ -347,6 +347,23 @@ func _test_get_system_at() -> void:
 
 # ---------------------------------------------------------------- world scene
 
+## Clicks the middle of a map tile in a running world scene.
+## Headless runs use a 64x64 window and clicks outside it are not reliably
+## delivered (they were dropped on the Linux CI runner), so stop the camera
+## following the player, center it on the tile, and click there.
+func _click_tile(world: Node, tile: Vector2i) -> void:
+	var layer: TileMapLayer = world.get_node("hex_map_layer")
+	var cam: Camera2D = world.get_node("Camera2D")
+	cam.set_process(false)
+	cam.global_position = layer.to_global(layer.map_to_local(tile))
+	await process_frame
+	await process_frame
+	var screen_pos: Vector2 = layer.get_global_transform_with_canvas() * layer.map_to_local(tile)
+	_check(root.get_visible_rect().has_point(screen_pos), "click on %s at %s is outside the window %s" % [tile, screen_pos, root.get_visible_rect()])
+	_click_at(screen_pos)
+	await process_frame
+
+
 func _click_at(viewport_pos: Vector2) -> void:
 	for pressed in [true, false]:
 		var ev := InputEventMouseButton.new()
@@ -373,13 +390,10 @@ func _test_world_click_selects_system() -> void:
 	layer.tile_clicked.connect(func(t): clicked_tiles.append(t))
 	world.system_selected.connect(func(s): selected.append(s))
 
-	# The player's hex is under the camera, so it is on screen.
 	var tile: Vector2i = world.current_hex
-	var screen_pos: Vector2 = layer.get_global_transform_with_canvas() * layer.map_to_local(tile)
-	_click_at(screen_pos)
-	await process_frame
+	await _click_tile(world, tile)
 
-	if _check(clicked_tiles == [tile], "tile_clicked got %s, expected [%s] (click at %s)" % [clicked_tiles, tile, screen_pos]):
+	if _check(clicked_tiles == [tile], "tile_clicked got %s, expected [%s]" % [clicked_tiles, tile]):
 		var expected = world.get_node("GalaxyManager").get_system_at(tile)
 		_check(selected.size() == 1 and selected[0] == expected, "system_selected got %s" % [selected])
 
@@ -388,8 +402,7 @@ func _test_world_click_selects_system() -> void:
 	selected.clear()
 	var empty_tile := Vector2i(40, 40)
 	_check(layer.get_cell_source_id(empty_tile) == -1, "%s unexpectedly has a tile" % [empty_tile])
-	_click_at(layer.get_global_transform_with_canvas() * layer.map_to_local(empty_tile))
-	await process_frame
+	await _click_tile(world, empty_tile)
 	_check(clicked_tiles.is_empty() and selected.is_empty(), "click on empty cell emitted %s / %s" % [clicked_tiles, selected])
 
 	world.queue_free()
@@ -601,14 +614,12 @@ func _test_world_click_opens_panel() -> void:
 	root.add_child(world)
 	await process_frame
 	await process_frame
-	var layer: TileMapLayer = world.get_node("hex_map_layer")
 	var panel: Control = world.get_node("hud_CanvasLayer/SystemInfoPanel")
 	_check(not panel.visible, "panel should start hidden")
 
-	# A real click on the player's hex, which is on screen.
+	# A real click on the player's hex.
 	var tile: Vector2i = world.current_hex
-	_click_at(layer.get_global_transform_with_canvas() * layer.map_to_local(tile))
-	await process_frame
+	await _click_tile(world, tile)
 	var expected = world.get_node("GalaxyManager").get_system_at(tile)
 	_check(panel.visible and panel.system == expected, "click on %s: panel visible=%s system=%s" % [tile, panel.visible, panel.system])
 
