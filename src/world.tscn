@@ -49,6 +49,9 @@ shader_parameter/debug_mode = -1
 shader_parameter/cell_state_origin = Vector2i(0, 0)
 shader_parameter/visited_outline_color = Color(0.25, 1, 0.35, 1)
 shader_parameter/visited_outline_thickness = 2.0
+shader_parameter/fog_color = Color(0.02, 0.03, 0.06, 1)
+shader_parameter/seen_dim = 0.55
+shader_parameter/unseen_outline_strength = 0.35
 shader_parameter/layer_origin = Vector2(0, -1)
 
 [sub_resource type="TileSetAtlasSource" id="TileSetAtlasSource_wse8f"]
