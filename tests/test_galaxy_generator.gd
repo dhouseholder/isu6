@@ -11,9 +11,8 @@ extends SceneTree
 const Gen := preload("res://scripts/galaxy_generator.gd")
 const Applier := preload("res://src/logic/map_applier.gd")
 
-const GOLDEN_PATH := "res://tests/golden/galaxy_seed42_rng12345.txt"
+const GOLDEN_PATH := "res://tests/golden/galaxy_seed42.txt"
 const GALAXY_SEED := 42
-const RNG_SEED := 12345
 const EXPECTED_HEX_COUNT := 721  # 3*R*(R+1)+1 for R = 15
 
 const PREFIXES := ["Alpha", "Beta", "Gamma", "Delta", "Epsilon", "Zeta", "Eta", "Theta", "Iota", "Kappa"]
@@ -34,9 +33,9 @@ func _init() -> void:
 	_run("non-star systems are blank", _test_non_star_systems)
 	_run("star system contents", _test_star_systems)
 	_run("type distribution sanity", _test_type_distribution)
-	_run("noise is seeded by galaxy seed", _test_noise_seeded)
-	_run("KNOWN BUG: galaxy seed does not seed rng", _test_known_bug_rng_unseeded)
-	_run("golden snapshot (seed 42, rng 12345)", _test_golden.bind(update_golden))
+	_run("galaxy seed determines output", _test_seed_determines_output)
+	_run("same seed reproduces across instances and calls", _test_seed_reproducible)
+	_run("golden snapshot (seed 42)", _test_golden.bind(update_golden))
 	_run("applier enum matches generator enum", _test_enum_sync)
 	_run("applier tile mapping", _test_tile_mapping)
 	_run("applier places every hex", _test_applier_places_tiles)
@@ -64,10 +63,8 @@ func _check(cond: bool, msg: String) -> bool:
 	return cond
 
 
-func _make_galaxy(galaxy_seed: int = GALAXY_SEED, rng_seed: int = RNG_SEED) -> Dictionary:
-	var gen = Gen.new()
-	gen.rng.seed = rng_seed  # test-only: the generator never seeds its rng itself
-	return gen.generate_galaxy(galaxy_seed)
+func _make_galaxy(galaxy_seed: int = GALAXY_SEED) -> Dictionary:
+	return Gen.new().generate_galaxy(galaxy_seed)
 
 
 # ---------------------------------------------------------------- generator
@@ -182,7 +179,7 @@ func _test_type_distribution() -> void:
 	for t in Gen.SystemType.values():
 		counts[t] = 0
 	for i in 5:
-		var systems: Dictionary = _make_galaxy(100 + i, 900 + i)["systems"]
+		var systems: Dictionary = _make_galaxy(100 + i)["systems"]
 		for pos in systems:
 			counts[systems[pos].type] += 1
 	var total := EXPECTED_HEX_COUNT * 5
@@ -191,24 +188,23 @@ func _test_type_distribution() -> void:
 		_check(frac > 0.05 and frac < 0.7, "type %s fraction %.3f out of loose bounds" % [t, frac])
 
 
-func _test_noise_seeded() -> void:
-	# Same galaxy seed + same rng seed -> identical galaxy.
-	var a := _serialize(_make_galaxy(7, 1))
-	var b := _serialize(_make_galaxy(7, 1))
-	_check(a == b, "same seeds produced different galaxies")
-	# Different galaxy seed, same rng seed -> different galaxy (noise differs).
-	var c := _serialize(_make_galaxy(8, 1))
-	_check(a != c, "galaxy seed has no effect on output")
+func _test_seed_determines_output() -> void:
+	var a := _serialize(_make_galaxy(7))
+	var c := _serialize(_make_galaxy(8))
+	_check(a != c, "different galaxy seeds produced the same galaxy")
 
 
-func _test_known_bug_rng_unseeded() -> void:
-	# generate_galaxy(seed) seeds only the noise, never `rng`, and a new
-	# RandomNumberGenerator starts from a random seed. So the same galaxy seed
-	# gives a different galaxy every run. When this is fixed, this test
-	# will FAIL. Then flip it to assert equality.
+func _test_seed_reproducible() -> void:
+	# Fresh instances with the same seed must match (was broken: rng unseeded).
 	var a := _serialize(Gen.new().generate_galaxy(GALAXY_SEED))
 	var b := _serialize(Gen.new().generate_galaxy(GALAXY_SEED))
-	_check(a != b, "fresh generators with the same seed now match: rng bug appears fixed, update this test")
+	_check(a == b, "two fresh generators with the same seed differ")
+	# Reusing one instance must also match: generate_galaxy reseeds every call,
+	# so earlier calls (e.g. map_applier's debug call in _ready) can't shift it.
+	var gen = Gen.new()
+	gen.generate_galaxy(99)
+	var c := _serialize(gen.generate_galaxy(GALAXY_SEED))
+	_check(a == c, "a reused generator gave a different galaxy for the same seed")
 
 
 func _test_golden(update: bool) -> void:
@@ -274,7 +270,6 @@ func _make_applier() -> Node:
 	var applier = Applier.new()
 	applier.hex_map_layer = layer
 	applier.generator = Gen.new()
-	applier.generator.rng.seed = RNG_SEED
 	applier.generate_and_apply(GALAXY_SEED)  # called directly; _ready() is not run
 	return applier
 
