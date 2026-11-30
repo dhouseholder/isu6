@@ -37,11 +37,16 @@ func _initialize() -> void:
 	await _run("galaxy seed determines output", _test_seed_determines_output)
 	await _run("same seed reproduces across instances and calls", _test_seed_reproducible)
 	await _run("golden snapshot (seed 42)", _test_golden.bind(update_golden))
-	await _run("applier enum matches generator enum", _test_enum_sync)
+	await _run("applier has a tile for every system type", _test_tile_for_every_type)
 	await _run("applier tile mapping", _test_tile_mapping)
 	await _run("applier places every hex", _test_applier_places_tiles)
 	await _run("applier stores generated galaxy", _test_applier_stores_galaxy)
 	await _run("get_system_at lookups", _test_get_system_at)
+	await _run("axial/tile conversion round-trips", _test_coord_round_trip)
+	await _run("axial neighbors are Godot tile neighbors", _test_axial_neighbors_match_tileset)
+	await _run("world.gd movement matches tileset neighbors", _test_movement_matches_tileset)
+	await _run("world: map cells are exactly the galaxy", _test_world_cells_match_galaxy)
+	await _run("world: background clip matches the galaxy", _test_background_clip_synced)
 	await _run("world: clicking a tile selects its system", _test_world_click_selects_system)
 
 	print("\n%d passed, %d failed" % [_passed, _failed])
@@ -253,9 +258,16 @@ func _serialize(result: Dictionary) -> String:
 
 # ---------------------------------------------------------------- map applier
 
-func _test_enum_sync() -> void:
-	# map_applier.gd duplicates the SystemType enum; they must stay in step.
-	_check(Applier.SystemType == Gen.SystemType, "applier %s != generator %s" % [Applier.SystemType, Gen.SystemType])
+func _test_tile_for_every_type() -> void:
+	# Every generator type needs its own tile; catches a new type added to the
+	# generator but not to map_applier.TILE_FOR_TYPE.
+	var applier = Applier.new()
+	var tiles := {}
+	for t in Gen.SystemType.values():
+		_check(Applier.TILE_FOR_TYPE.has(t), "no tile for SystemType %s" % [t])
+		tiles[applier.get_tile_for_type(t)] = true
+	_check(tiles.size() == Gen.SystemType.size(), "SystemTypes share tiles: %s" % [tiles.keys()])
+	applier.free()
 
 
 func _test_tile_mapping() -> void:
@@ -282,14 +294,15 @@ func _test_applier_places_tiles() -> void:
 	var layer: TileMapLayer = applier.hex_map_layer
 	var used := layer.get_used_cells()
 	_check(used.size() == EXPECTED_HEX_COUNT, "placed %d cells, expected %d" % [used.size(), EXPECTED_HEX_COUNT])
-	# Axial coordinates are written straight into the TileMapLayer, unconverted.
+	# Each axial system lands on its converted odd-q tile.
 	var systems: Dictionary = _make_galaxy()["systems"]
 	for pos in systems:
-		var coords := layer.get_cell_atlas_coords(pos)
+		var tile := Applier.axial_to_tile(pos)
+		var coords := layer.get_cell_atlas_coords(tile)
 		var want: Vector2i = applier.get_tile_for_type(systems[pos].type)
-		if not _check(coords == want, "%s has tile %s, expected %s" % [pos, coords, want]):
+		if not _check(coords == want, "axial %s (tile %s) has tile %s, expected %s" % [pos, tile, coords, want]):
 			break
-		if not _check(layer.get_cell_source_id(pos) == Applier.SOURCE_ICONS, "%s wrong source id" % [pos]):
+		if not _check(layer.get_cell_source_id(tile) == Applier.SOURCE_ICONS, "tile %s wrong source id" % [tile]):
 			break
 	layer.free()
 	applier.free()
@@ -312,15 +325,17 @@ func _test_get_system_at() -> void:
 
 	var applier := _make_applier()
 	var systems: Dictionary = _make_galaxy()["systems"]
-	for pos in [Vector2i(0, 0), Vector2i(-15, 0), Vector2i(15, -15), Vector2i(3, -7)]:
-		var got = applier.get_system_at(pos)
-		if not _check(got != null and got.position == pos, "%s lookup returned %s" % [pos, got]):
+	# get_system_at takes tile coordinates; systems are keyed by axial.
+	for pos in [Vector2i(0, 0), Vector2i(-15, 0), Vector2i(15, -15), Vector2i(3, -7), Vector2i(-7, 15)]:
+		var tile := Applier.axial_to_tile(pos)
+		var got = applier.get_system_at(tile)
+		if not _check(got != null and got.position == pos, "tile %s (axial %s) lookup returned %s" % [tile, pos, got]):
 			break
-		if not _check(got == systems[pos], "%s lookup differs from generated system" % [pos]):
+		if not _check(got == systems[pos], "tile %s lookup differs from generated system" % [tile]):
 			break
-	# Outside the galaxy radius: null.
-	_check(applier.get_system_at(Vector2i(8, 8)) == null, "(8, 8) is outside the radius and should be null")
-	_check(applier.get_system_at(Vector2i(100, 0)) == null, "(100, 0) should be null")
+	# Outside the galaxy: tile (20, 0) is axial (20, -10), distance 20.
+	_check(applier.get_system_at(Vector2i(20, 0)) == null, "tile (20, 0) is outside the radius and should be null")
+	_check(applier.get_system_at(Vector2i(100, 0)) == null, "tile (100, 0) should be null")
 	applier.hex_map_layer.free()
 	applier.free()
 
@@ -372,5 +387,123 @@ func _test_world_click_selects_system() -> void:
 	await process_frame
 	_check(clicked_tiles.is_empty() and selected.is_empty(), "click on empty cell emitted %s / %s" % [clicked_tiles, selected])
 
+	world.queue_free()
+	await process_frame
+
+
+# ---------------------------------------------------------------- coordinates
+
+const AXIAL_DIRS := [Vector2i(1, 0), Vector2i(1, -1), Vector2i(0, -1), Vector2i(-1, 0), Vector2i(-1, 1), Vector2i(0, 1)]
+
+
+func _world_tile_set() -> TileSet:
+	# The real TileSet from world.tscn, so a change to its layout breaks these tests.
+	var world: Node = load("res://src/world.tscn").instantiate()
+	var ts: TileSet = world.get_node("hex_map_layer").tile_set
+	world.free()
+	return ts
+
+
+func _test_coord_round_trip() -> void:
+	var gen = Gen.new()
+	var seen := {}
+	for q in range(-Gen.HEX_RADIUS, Gen.HEX_RADIUS + 1):
+		for r in range(-Gen.HEX_RADIUS, Gen.HEX_RADIUS + 1):
+			if gen.hex_distance(0, 0, q, r) > Gen.HEX_RADIUS:
+				continue
+			var a := Vector2i(q, r)
+			var t := Applier.axial_to_tile(a)
+			if not _check(Applier.tile_to_axial(t) == a, "axial %s -> tile %s -> %s" % [a, t, Applier.tile_to_axial(t)]):
+				return
+			if not _check(not seen.has(t), "axial %s and %s both map to tile %s" % [seen.get(t), a, t]):
+				return
+			seen[t] = a
+	_check(Applier.axial_to_tile(Vector2i.ZERO) == Vector2i.ZERO, "galaxy center should stay at tile (0, 0)")
+
+
+func _test_axial_neighbors_match_tileset() -> void:
+	var layer := TileMapLayer.new()
+	layer.tile_set = _world_tile_set()
+	# Even, odd and negative columns, including the galaxy edge.
+	for a in [Vector2i(0, 0), Vector2i(1, 0), Vector2i(-1, 0), Vector2i(4, -3), Vector2i(-5, 2), Vector2i(-15, 7), Vector2i(15, -15), Vector2i(-6, 15)]:
+		var tile := Applier.axial_to_tile(a)
+		var godot_neighbors := {}
+		for c in layer.get_surrounding_cells(tile):
+			godot_neighbors[c] = true
+		var ours := {}
+		for d in AXIAL_DIRS:
+			ours[Applier.axial_to_tile(a + d)] = true
+		if not _check(ours == godot_neighbors, "axial %s (tile %s): axial neighbors %s, Godot neighbors %s" % [a, tile, ours.keys(), godot_neighbors.keys()]):
+			break
+	layer.free()
+
+
+func _test_movement_matches_tileset() -> void:
+	# Press each movement action in the real world scene and check the player
+	# moves to the cell Godot's TileSet considers the neighbor on that side.
+	var world: Node = load("res://src/world.tscn").instantiate()
+	root.add_child(world)
+	await process_frame
+	var layer: TileMapLayer = world.get_node("hex_map_layer")
+	var sides := {
+		"move_north": TileSet.CELL_NEIGHBOR_TOP_SIDE,
+		"move_northeast": TileSet.CELL_NEIGHBOR_TOP_RIGHT_SIDE,
+		"move_southeast": TileSet.CELL_NEIGHBOR_BOTTOM_RIGHT_SIDE,
+		"move_south": TileSet.CELL_NEIGHBOR_BOTTOM_SIDE,
+		"move_southwest": TileSet.CELL_NEIGHBOR_BOTTOM_LEFT_SIDE,
+		"move_northwest": TileSet.CELL_NEIGHBOR_TOP_LEFT_SIDE,
+	}
+	for start in [Vector2i(2, 2), Vector2i(3, 2), Vector2i(-4, 3), Vector2i(-3, 3)]:
+		for action in sides:
+			world.current_hex = start
+			var want := layer.get_neighbor_cell(start, sides[action])
+			if not _check(layer.get_cell_source_id(want) != -1, "test setup: %s has no tile" % [want]):
+				continue
+			await process_frame  # resumes before world._process runs this frame
+			Input.action_press(action)
+			await process_frame
+			Input.action_release(action)
+			if not _check(world.current_hex == want, "%s from %s went to %s, expected %s" % [action, start, world.current_hex, want]):
+				break
+	world.queue_free()
+	await process_frame
+
+
+func _test_world_cells_match_galaxy() -> void:
+	# In the real scene, every map cell must be a galaxy hex: no stray
+	# hand-painted tiles the player could walk onto outside the galaxy.
+	var world: Node = load("res://src/world.tscn").instantiate()
+	root.add_child(world)
+	await process_frame
+	var layer: TileMapLayer = world.get_node("hex_map_layer")
+	var galaxy := {}
+	for axial in world.get_node("GalaxyManager").galaxy_data["systems"]:
+		galaxy[Applier.axial_to_tile(axial)] = true
+	var cells := layer.get_used_cells()
+	_check(cells.size() == EXPECTED_HEX_COUNT, "%d map cells, expected %d" % [cells.size(), EXPECTED_HEX_COUNT])
+	for c in cells:
+		if not _check(galaxy.has(c), "map cell %s is outside the galaxy" % [c]):
+			break
+	world.queue_free()
+	await process_frame
+
+
+func _test_background_clip_synced() -> void:
+	# The background shader clips to the galaxy using these values; they must
+	# match the real tile layer and generator, or the clip drifts off the hexes.
+	# (Headless runs can't execute the shader itself; it is checked by rendering.)
+	var world: Node = load("res://src/world.tscn").instantiate()
+	root.add_child(world)
+	await process_frame
+	var layer: TileMapLayer = world.get_node("hex_map_layer")
+	var bg: CanvasItem = world.get_node("GalaxyManager/background")
+	var mat := bg.material as ShaderMaterial
+	if _check(mat != null, "background has no ShaderMaterial"):
+		_check(mat.get_shader_parameter("clip_to_galaxy") == true, "clip_to_galaxy is off")
+		_check(mat.get_shader_parameter("layer_origin") == layer.global_position, "layer_origin %s != layer %s" % [mat.get_shader_parameter("layer_origin"), layer.global_position])
+		_check(mat.get_shader_parameter("tile_size") == Vector2(layer.tile_set.tile_size), "tile_size %s != %s" % [mat.get_shader_parameter("tile_size"), layer.tile_set.tile_size])
+		_check(is_equal_approx(mat.get_shader_parameter("galaxy_radius"), Gen.HEX_RADIUS), "galaxy_radius %s != %s" % [mat.get_shader_parameter("galaxy_radius"), Gen.HEX_RADIUS])
+		# The shader's clip assumes this tile layout.
+		_check(layer.tile_set.tile_shape == TileSet.TILE_SHAPE_HEXAGON and layer.tile_set.tile_offset_axis == TileSet.TILE_OFFSET_AXIS_VERTICAL and layer.tile_set.tile_layout == TileSet.TILE_LAYOUT_STACKED, "tile layout changed; update background.gdshader")
 	world.queue_free()
 	await process_frame
