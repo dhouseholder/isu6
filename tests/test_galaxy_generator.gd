@@ -60,6 +60,8 @@ func _initialize() -> void:
 	await _run("world: open panel updates when its hex is visited", _test_panel_updates_on_visit)
 	await _run("visited texture marks exactly the visited cells", _test_visited_texture)
 	await _run("world: map shader gets the visited texture", _test_world_visited_outline_synced)
+	await _run("world: fuel costs repeat for the same seed", _test_fuel_repeats_for_seed)
+	await _run("world: fuel costs differ for another seed", _test_fuel_differs_by_seed)
 
 	print("\n%d passed, %d failed" % [_passed, _failed])
 	quit(1 if _failed > 0 else 0)
@@ -751,3 +753,46 @@ func _test_world_visited_outline_synced() -> void:
 	_check(gm.is_marked_on_map(world.current_hex), "hex %s not marked on the map after moving there" % [world.current_hex])
 	world.queue_free()
 	await process_frame
+
+
+# ---------------------------------------------------------------- fuel
+
+const FUEL_MOVES := ["move_north", "move_north", "move_northeast", "move_southeast", "move_south", "move_southwest"]
+
+
+## Runs world.tscn with a galaxy seed and the FUEL_MOVES key presses.
+## Returns the fuel left after placement and after each move.
+func _fuel_history(galaxy_seed: int) -> Array:
+	var world: Node = load("res://src/world.tscn").instantiate()
+	world.get_node("GalaxyManager").galaxy_seed = galaxy_seed
+	root.add_child(world)
+	await process_frame
+	var history := [world.fuel]
+	for action in FUEL_MOVES:
+		var before: Vector2i = world.current_hex
+		await _press_move(action)
+		_check(world.current_hex != before, "%s from %s did not move (seed %d)" % [action, before, galaxy_seed])
+		history.append(world.fuel)
+	world.queue_free()
+	await process_frame
+	return history
+
+
+func _test_fuel_repeats_for_seed() -> void:
+	var a: Array = await _fuel_history(GALAXY_SEED)
+	randomize()  # the global generator used to drive the dice; it must not matter now
+	var b: Array = await _fuel_history(GALAXY_SEED)
+	_check(a == b, "same seed, different fuel: %s vs %s" % [a, b])
+	# Placement and each move cost two dice minus one: 1 to 11.
+	var prev := 200
+	for f in a:
+		var cost: int = prev - f
+		if not _check(cost >= 1 and cost <= 11, "fuel step cost %d in %s" % [cost, a]):
+			break
+		prev = f
+
+
+func _test_fuel_differs_by_seed() -> void:
+	var a: Array = await _fuel_history(GALAXY_SEED)
+	var b: Array = await _fuel_history(GALAXY_SEED + 1)
+	_check(a != b, "seeds %d and %d gave the same fuel: %s" % [GALAXY_SEED, GALAXY_SEED + 1, a])
