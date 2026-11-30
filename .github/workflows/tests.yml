@@ -1,0 +1,55 @@
+# Runs the headless GDScript tests with the project's Godot version (4.4).
+name: Tests
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+
+permissions:
+  contents: read
+
+jobs:
+  godot-tests:
+    name: Godot 4.4 tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GODOT_VERSION: 4.4-stable
+      GODOT: ${{ github.workspace }}/../godot/godot
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache Godot
+        id: cache-godot
+        uses: actions/cache@v4
+        with:
+          path: ${{ github.workspace }}/../godot
+          key: godot-${{ env.GODOT_VERSION }}-linux-x86_64
+
+      - name: Download Godot ${{ env.GODOT_VERSION }}
+        if: steps.cache-godot.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ../godot && cd ../godot
+          base="https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}"
+          zip="Godot_v${GODOT_VERSION}_linux.x86_64.zip"
+          curl -fsSLO "$base/$zip"
+          curl -fsSLO "$base/SHA512-SUMS.txt"
+          grep " $zip\$" SHA512-SUMS.txt | sha512sum -c -
+          unzip -q "$zip"
+          mv "Godot_v${GODOT_VERSION}_linux.x86_64" godot
+          chmod +x godot
+          rm "$zip" SHA512-SUMS.txt
+
+      - name: Import project
+        run: '"$GODOT" --headless --path . --import'
+
+      - name: Run tests
+        run: |
+          set -o pipefail
+          "$GODOT" --headless --path . -s res://tests/test_galaxy_generator.gd 2>&1 | tee test.log
+          # A script that fails to load can exit 0 without running any test,
+          # so also require the summary line and no runtime script errors.
+          grep -qE '^[0-9]+ passed, 0 failed$' test.log || { echo "::error::No passing test summary in output"; exit 1; }
+          if grep -q 'SCRIPT ERROR' test.log; then echo "::error::Script errors during tests"; exit 1; fi
