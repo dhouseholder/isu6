@@ -2,10 +2,13 @@ shader_type canvas_item;
 
 // Highlight Stuff
 uniform vec2 hovered_tile_world_pos;
+uniform vec2 move_target_world_pos;
+uniform bool has_move_target = false;
 // The half-extents of your tile size (e.g., if tiles are 16x16, half is 8x8)
 uniform vec2 tile_half_size = vec2(24.0, 24.0);
 // The color and opacity of the highlight effect
 uniform vec4 highlight_color : source_color = vec4(1.0, 1.0, 1.0, 0.4);
+uniform vec4 target_color : source_color = vec4(1.0, 0.9, 0.0, 0.7);
 
 varying vec2 world_position;
 //end Highlight
@@ -243,6 +246,13 @@ void fragment() {
 				// Mix the original color with the highlight color based on its alpha weight
 					final_color = vec4(mix(final_color.rgb, highlight_color.rgb, highlight_color.a), base.a + 0.5);
 	        }
+				// Move target highlight in yellow
+				if (has_move_target) {
+					vec2 target_diff = abs(world_position - move_target_world_pos);
+					if ( sdHexagon(target_diff, 24.0) < 0.0 ) {
+						final_color = vec4(mix(final_color.rgb, target_color.rgb, target_color.a), base.a + 0.5);
+					}
+				}
             } else {
                 final_color = vec4(edge_color.rgb, edge_color.a * mask);
             }

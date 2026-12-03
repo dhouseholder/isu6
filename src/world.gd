@@ -17,6 +17,13 @@ var fuel_rng := RandomNumberGenerator.new()
 var turn_manager: TurnManager
 var pending_move: Variant = null
 
+## Move selection state
+var awaiting_move_target := false
+var move_target_hex: Variant = null
+var move_button: Button = null
+var end_turn_button: Button = null
+var map_shader: ShaderMaterial = null
+
 func _ready() -> void:
 	turn_manager = TurnManager.new()
 	add_child(turn_manager)
@@ -35,47 +42,29 @@ func _ready() -> void:
 	$GalaxyManager.mark_visited(current_hex)  # the starting hex counts as visited
 	$GalaxyManager.update_sight(current_hex)
 	
+	# Set up map shader for move target highlighting
+	map_shader = $hex_map_layer.material as ShaderMaterial
+	
 	# Add End Turn button to HUD (bottom of screen, out of the way of clicks)
-	var end_turn_button = Button.new()
+	end_turn_button = Button.new()
 	end_turn_button.text = "End Turn"
 	end_turn_button.position = Vector2(10, 300)
 	end_turn_button.size = Vector2(100, 30)
 	end_turn_button.pressed.connect(_on_end_turn_pressed)
 	$hud_CanvasLayer.add_child(end_turn_button)
+	
+	# Add Move button next to End Turn
+	move_button = Button.new()
+	move_button.text = "Move"
+	move_button.position = Vector2(115, 300)
+	move_button.size = Vector2(60, 30)
+	move_button.pressed.connect(_on_move_pressed)
+	$hud_CanvasLayer.add_child(move_button)
 
 
 func _process(_delta: float) -> void:
-	# Only accept movement input during input phase
-	if not turn_manager.is_input_phase():
-		return
-	
-	var move = Vector2i.ZERO
-
-	# FLAT-TOP HEX MOVEMENT (axial q,r)
-	# odd col
-	if Input.is_action_just_pressed("move_northwest"):
-		if current_hex.x % 2 != 0: move = Vector2i(-1, 0)
-		else: move = Vector2i(-1, -1)
-	elif Input.is_action_just_pressed("move_southwest"):
-		if current_hex.x % 2 != 0: move = Vector2i(-1, 1)
-		else: move = Vector2i(-1, 0)
-	elif Input.is_action_just_pressed("move_northeast"):
-		if current_hex.x % 2 != 0: move = Vector2i(1, 0)
-		else: move = Vector2i(1, -1)
-	elif Input.is_action_just_pressed("move_north"):
-		move = Vector2i(0, -1)
-	elif Input.is_action_just_pressed("move_southeast"):
-		if current_hex.x % 2 != 0: move = Vector2i(1, 1)
-		else: move = Vector2i(1, 0)
-	elif Input.is_action_just_pressed("move_south"):
-		move = Vector2i(0, 1)
-
-	if move != Vector2i.ZERO:
-		var target_hex = current_hex + move
-		if _hex_exists(target_hex):
-			# Queue the move instead of executing immediately
-			pending_move = target_hex
-			print("Queued move to", target_hex)
+	# Keyboard movement removed; use Move button + tile click instead
+	pass
 
 
 func _execute_turn() -> void:
@@ -89,12 +78,27 @@ func _execute_turn() -> void:
 		print("Moved to", current_hex)
 		pending_move = null
 	
+	# Clear any move target highlight
+	_clear_move_target()
+	
 	# Reset for next turn
 	turn_manager.reset_for_turn()
 
 
 func _on_end_turn_pressed() -> void:
 	turn_manager.end_player_turn()
+
+
+func _on_move_pressed() -> void:
+	# If already in move selection, cancel and clear highlight
+	if awaiting_move_target:
+		_clear_move_target()
+		return
+	
+	# Enter move target selection mode
+	awaiting_move_target = true
+	move_button.text = "Cancel"
+	print("Select an adjacent hex as move destination")
 
 
 func _update_player_position() -> void:
@@ -125,6 +129,11 @@ func _hex_exists(hex_coord: Vector2i) -> bool:
 ## Only systems in the player's sight can be selected; remembered (seen) and
 ## unseen hexes ignore clicks.
 func _on_tile_clicked(pos: Vector2i) -> void:
+	# Check if we're selecting a move target
+	if awaiting_move_target:
+		_select_move_target(pos)
+		return
+	
 	if not $GalaxyManager.is_in_sight(pos):
 		return
 	var system = $GalaxyManager.get_system_at(pos)
@@ -140,3 +149,50 @@ func _on_sight_changed() -> void:
 	if info_panel.visible and not info_panel.system.is_empty():
 		if $GalaxyManager.fog_at_axial(info_panel.system.position) != $GalaxyManager.Fog.VISIBLE:
 			info_panel.close()
+
+
+## Check if the tile is adjacent to the current hex (flat-top hex grid)
+func _is_adjacent(to_hex: Vector2i) -> bool:
+	# Adjacent hexes differ by exactly 1 in hex distance
+	var distance := HexCoords.distance(HexCoords.tile_to_axial(current_hex), HexCoords.tile_to_axial(to_hex))
+	return distance == 1
+
+
+## Player clicked a hex while in move-target selection mode
+func _select_move_target(pos: Vector2i) -> void:
+	if not _hex_exists(pos):
+		print("Cannot move to empty space")
+		_clear_move_target()
+		return
+	
+	if not _is_adjacent(pos):
+		print("Cannot move there — too far; only adjacent hexes are allowed")
+		_clear_move_target()
+		return
+	
+	# Valid adjacent target — accept it
+	move_target_hex = pos
+	pending_move = pos
+	awaiting_move_target = false
+	move_button.text = "Move"
+	_highlight_move_target(pos)
+	print("Move target set to", pos)
+
+
+## Show yellow highlight on the move target hex
+func _highlight_move_target(pos: Vector2i) -> void:
+	if map_shader == null:
+		return
+	var local_pos: Vector2 = hex_map_layer.map_to_local(pos)
+	var global_pos: Vector2 = hex_map_layer.to_global(local_pos)
+	map_shader.set_shader_parameter("move_target_world_pos", global_pos)
+	map_shader.set_shader_parameter("has_move_target", true)
+
+
+## Clear the move target highlight
+func _clear_move_target() -> void:
+	awaiting_move_target = false
+	move_target_hex = null
+	move_button.text = "Move"
+	if map_shader != null:
+		map_shader.set_shader_parameter("has_move_target", false)

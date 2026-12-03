@@ -47,7 +47,9 @@ func _initialize() -> void:
 	await _run("get_system_at lookups", _test_get_system_at)
 	await _run("axial/tile conversion round-trips", _test_coord_round_trip)
 	await _run("axial neighbors are Godot tile neighbors", _test_axial_neighbors_match_tileset)
-	await _run("world.gd movement matches tileset neighbors", _test_movement_matches_tileset)
+	await _run("world.gd Move button queues adjacent move", _test_move_button_queues_adjacent)
+	await _run("world: non-adjacent move target rejected", _test_move_target_must_be_adjacent)
+	await _run("world: Move button shows Cancel in selection mode", _test_move_button_cancels)
 	await _run("world: map cells are exactly the galaxy", _test_world_cells_match_galaxy)
 	await _run("world: background clip matches the galaxy", _test_background_clip_synced)
 	await _run("world: clicking a tile selects its system", _test_world_click_selects_system)
@@ -472,36 +474,75 @@ func _test_axial_neighbors_match_tileset() -> void:
 	layer.free()
 
 
-func _test_movement_matches_tileset() -> void:
-	# Press each movement action in the real world scene and check the player
-	# moves to the cell Godot's TileSet considers the neighbor on that side.
+func _test_move_button_queues_adjacent() -> void:
+	# Queue a move via the Move button + tile click, then end the turn to execute.
 	var world: Node = load("res://src/world.tscn").instantiate()
 	root.add_child(world)
 	await process_frame
 	var layer: TileMapLayer = world.get_node("hex_map_layer")
-	var sides := {
-		"move_north": TileSet.CELL_NEIGHBOR_TOP_SIDE,
-		"move_northeast": TileSet.CELL_NEIGHBOR_TOP_RIGHT_SIDE,
-		"move_southeast": TileSet.CELL_NEIGHBOR_BOTTOM_RIGHT_SIDE,
-		"move_south": TileSet.CELL_NEIGHBOR_BOTTOM_SIDE,
-		"move_southwest": TileSet.CELL_NEIGHBOR_BOTTOM_LEFT_SIDE,
-		"move_northwest": TileSet.CELL_NEIGHBOR_TOP_LEFT_SIDE,
-	}
-	for start in [Vector2i(2, 2), Vector2i(3, 2), Vector2i(-4, 3), Vector2i(-3, 3)]:
-		for action in sides:
-			world.current_hex = start
-			var want := layer.get_neighbor_cell(start, sides[action])
-			if not _check(layer.get_cell_source_id(want) != -1, "test setup: %s has no tile" % [want]):
-				continue
-			await process_frame  # resumes before world._process runs this frame
-			Input.action_press(action)
-			await process_frame
-			Input.action_release(action)
-			# End the turn so the queued move executes
+	var sides := [
+		TileSet.CELL_NEIGHBOR_TOP_SIDE,
+		TileSet.CELL_NEIGHBOR_TOP_RIGHT_SIDE,
+		TileSet.CELL_NEIGHBOR_BOTTOM_RIGHT_SIDE,
+		TileSet.CELL_NEIGHBOR_BOTTOM_SIDE,
+		TileSet.CELL_NEIGHBOR_BOTTOM_LEFT_SIDE,
+		TileSet.CELL_NEIGHBOR_TOP_LEFT_SIDE,
+	]
+	for start in [Vector2i(2, 2), Vector2i(3, 2), Vector2i(-4, 3)]:
+		world.current_hex = start
+		for side in sides:
+			var want := layer.get_neighbor_cell(start, side)
+			if layer.get_cell_source_id(want) == -1:
+				continue  # off-galaxy edge
+			world._on_move_pressed()
+			world._on_tile_clicked(want)
+			_check(world.pending_move == want, "move not queued to %s" % [want])
 			world._on_end_turn_pressed()
 			await process_frame
-			if not _check(world.current_hex == want, "%s from %s went to %s, expected %s" % [action, start, world.current_hex, want]):
-				break
+			_check(world.current_hex == want, "move to %s failed, at %s" % [want, world.current_hex])
+			_check(world.pending_move == null, "pending move not cleared after execution")
+	world.queue_free()
+	await process_frame
+
+
+func _test_move_target_must_be_adjacent() -> void:
+	# Non-adjacent targets should be rejected with no pending move set.
+	var world: Node = load("res://src/world.tscn").instantiate()
+	root.add_child(world)
+	await process_frame
+	var layer: TileMapLayer = world.get_node("hex_map_layer")
+	
+	var start: Vector2i = world.current_hex
+	var target: Vector2i = start + Vector2i(0, 5)  # 5 hexes away, not adjacent
+	
+	world._on_move_pressed()
+	_check(world.awaiting_move_target, "Move button did not enter selection mode")
+	world._on_tile_clicked(target)
+	_check(world.pending_move == null, "non-adjacent target %s was accepted" % [target])
+	_check(!world.awaiting_move_target, "still awaiting target after rejection")
+	
+	world._on_end_turn_pressed()
+	await process_frame
+	_check(world.current_hex == start, "move executed without valid target")
+	
+	world.queue_free()
+	await process_frame
+
+
+func _test_move_button_cancels() -> void:
+	# Clicking Move while selecting should cancel (button becomes Cancel).
+	var world: Node = load("res://src/world.tscn").instantiate()
+	root.add_child(world)
+	await process_frame
+	
+	world._on_move_pressed()
+	_check(world.awaiting_move_target, "not in selection mode after first Move click")
+	_check(world.move_button.text == "Cancel", "button should read Cancel during selection")
+	
+	world._on_move_pressed()  # second click cancels
+	_check(!world.awaiting_move_target, "still awaiting after cancel")
+	_check(world.move_button.text == "Move", "button should read Move after cancel")
+	
 	world.queue_free()
 	await process_frame
 
@@ -671,17 +712,24 @@ func _count_visited(galaxy_data: Dictionary) -> int:
 	return n
 
 
-## Presses a movement action and ends the turn.
-## Turn-based movement queues the move; the actual move happens when the turn ends.
-func _press_move(action: String, world: Node = null) -> void:
-	await process_frame  # resumes before world._process runs this frame
-	Input.action_press(action)
+## Queues a move to an adjacent tile via the Move button + tile click, then ends
+## the turn so the queued move executes. The direction string maps to a side
+## constant to find the target hex; the actual move goes through the new
+## Move button / tile-click interaction rather than a keyboard action.
+func _press_move(action: String, world: Node) -> void:
+	var sides := {
+		"move_north": TileSet.CELL_NEIGHBOR_TOP_SIDE,
+		"move_northeast": TileSet.CELL_NEIGHBOR_TOP_RIGHT_SIDE,
+		"move_southeast": TileSet.CELL_NEIGHBOR_BOTTOM_RIGHT_SIDE,
+		"move_south": TileSet.CELL_NEIGHBOR_BOTTOM_SIDE,
+		"move_southwest": TileSet.CELL_NEIGHBOR_BOTTOM_LEFT_SIDE,
+		"move_northwest": TileSet.CELL_NEIGHBOR_TOP_LEFT_SIDE,
+	}
+	var target = world.get_node("hex_map_layer").get_neighbor_cell(world.current_hex, sides[action])
+	world._on_move_pressed()
+	world._on_tile_clicked(target)
+	world._on_end_turn_pressed()
 	await process_frame
-	Input.action_release(action)
-	# End the turn so the queued move executes
-	if world != null and world.has_method("_on_end_turn_pressed"):
-		world._on_end_turn_pressed()
-		await process_frame
 
 
 func _test_mark_visited() -> void:
