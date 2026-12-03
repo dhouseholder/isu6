@@ -6,4 +6,4 @@
 .vscode/
 
 # Android export output
-build/
+/build/

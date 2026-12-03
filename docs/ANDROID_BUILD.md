@@ -88,6 +88,8 @@ godot --headless --path . --export-release "Android" "build/Space Avatar.aab"
 
 The first Gradle run downloads the Gradle distribution and the Android Gradle Plugin (about 1.1 GB into `%USERPROFILE%\.gradle`); later builds are fast. `--export-release` is the release export — the "With Debug" checkbox in the editor is a separate preset option, not a CLI flag.
 
+**Before every upload, bump `version/code` and `version/name` in `export_presets.cfg`** — Play rejects an AAB whose versionCode is not higher than the current one on the track (see section 9).
+
 ## 6. Verifying the AAB
 
 1. **Signature.** `jarsigner -verify "build\Space Avatar.aab"` must end with `jar verified.` (the AAB-level signature covers `BundleConfig.pb`, the module set, and all bundle metadata).
