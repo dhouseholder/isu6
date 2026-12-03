@@ -4,3 +4,6 @@
 
 # Editor settings
 .vscode/
+
+# Android export output
+build/
