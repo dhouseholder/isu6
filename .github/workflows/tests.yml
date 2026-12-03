@@ -1,4 +1,4 @@
-# Runs the headless GDScript tests with the project's Godot version (4.4).
+# Runs the headless GDScript tests with the project's Godot version (4.7.2).
 name: Tests
 
 on:
@@ -11,11 +11,11 @@ permissions:
 
 jobs:
   godot-tests:
-    name: Godot 4.4 tests
+    name: Godot 4.7.2 tests
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
-      GODOT_VERSION: 4.4-stable
+      GODOT_VERSION: 4.7.2-stable
       GODOT: ${{ github.workspace }}/../godot/godot
 
     steps:
