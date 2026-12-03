@@ -5,7 +5,7 @@
 | **Working title** | ISU-6, also called *Space Shrimp* (from the title card) |
 | **Studio** | Vengde Soft |
 | **Status** | Tech demo: exploration prototype, not yet a full game loop |
-| **Engine** | Godot 4.4 (GL Compatibility renderer) |
+| **Engine** | Godot 4.7.2 (GL Compatibility renderer) |
 | **Platform** | PC (Windows configured) |
 | **Document date** | 2026-11-30 |
 
@@ -227,7 +227,7 @@ The title card currently reads *"Property of Vengde Soft — Not for Distributio
 
 ## 10. Technical design
 
-- **Engine:** Godot 4.4, GDScript, GL Compatibility renderer.
+- **Engine:** Godot 4.7.2, GDScript, GL Compatibility renderer.
 
 **Scripts:**
 
@@ -246,7 +246,7 @@ The title card currently reads *"Property of Vengde Soft — Not for Distributio
 
 **Tests:**
 - `tests/test_galaxy_generator.gd` runs headless. It covers generation (including a golden snapshot for seed 42), coordinates, the map, clicks, the info panel, fuel and fog of war.
-- GitHub Actions runs it with Godot 4.4 on every pull request and every push to `master`.
+- GitHub Actions runs it with Godot 4.7.2 on every pull request and every push to `master`.
 
 Code leftovers to clean up are listed in section 11.
 

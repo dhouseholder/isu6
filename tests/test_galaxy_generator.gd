@@ -2,7 +2,7 @@
 # started as characterization tests pinning existing behavior; the golden
 # snapshot still proves refactors leave the generated galaxy unchanged.
 #
-# Run with Godot 4.4 (from the project folder). Import first so new
+# Run with Godot 4.7.2 (from the project folder). Import first so new
 # class_name scripts are registered (opening the editor does the same):
 #   <godot_console.exe> --headless --path . --import
 #   <godot_console.exe> --headless --path . -s res://tests/test_galaxy_generator.gd
