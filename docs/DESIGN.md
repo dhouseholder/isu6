@@ -61,7 +61,7 @@ Title screen ──START──▶ World (exploration)
 
 1. **Look.** Everything within 3 hexes of the ship is visible.
 2. **Inspect.** Click a visible hex to see its system in the info panel.
-3. **Queue a move.** Press a movement key to queue a one-hex jump in one of six directions. Only one move can be queued per turn.
+3. **Queue a move.** Click the **Move** button, then click an adjacent hex as your destination. The destination is highlighted in yellow. Only one move can be queued per turn.
 4. **End turn.** Press the **End Turn** button to resolve your queued move.
 5. **Pay.** The jump costs 1–11 fuel.
 6. **Reveal.** The view moves with the ship; hexes left behind stay remembered on the map.
@@ -117,17 +117,8 @@ Resources are generated and shown in the info panel, but the player can't collec
 **Implemented** (`src/world.gd`, `scripts/turn_manager.gd`):
 - **Ship:** a shrimp sprite (`gfx/shrimp.png`, 32×32).
 - **Start:** the ship starts on map cell (10, 5), 10 hexes from the galaxy's centre, on its right-hand side.
-- **Turn-based movement:** the game is turn-based. On your turn you can queue one movement order; press the **End Turn** button to resolve it. Movement is not immediate — pressing a direction key queues the move, and it executes when you end your turn.
-- **Movement:** one hex per turn, in six directions:
-
-| Key | Direction |
-|---|---|
-| W | North |
-| E | North-east |
-| D | South-east |
-| S | South |
-| A | South-west |
-| Q | North-west |
+- **Turn-based movement:** the game is turn-based. On your turn you can queue one movement order; press the **End Turn** button to resolve it. Movement is not immediate — selecting a destination queues the move, and it executes when you end your turn.
+- **Movement:** one hex per turn, to an adjacent hex. Click the **Move** button, then click an adjacent hex as your destination. The destination is highlighted in yellow. Click **Cancel** (the Move button becomes Cancel while selecting) to abort. Press **End Turn** to execute the queued move.
 
 - **Limits:** the ship can only move onto galaxy hexes, so it can't leave the galaxy.
 - **Camera:** follows the ship smoothly. The mouse wheel zooms.
@@ -171,6 +162,7 @@ Resources are generated and shown in the info panel, but the player can't collec
 **Implemented:**
 - **Fuel bar** (top left): fuel as a percentage of 200.
 - **End Turn button** (bottom left): press to resolve the queued movement order and advance the turn.
+- **Move button** (bottom left, next to End Turn): click to enter move-target selection mode. The button becomes **Cancel** while selecting; click a hex to set it as your move destination (must be adjacent), or click Cancel to abort. The destination is highlighted in yellow while queued.
 - **System info panel** (top right, `src/ui/system_info_panel.tscn`):
   - Opens when the player clicks a hex **in sight**. Clicking a remembered or unseen hex does nothing.
   - A star system shows its name, type, planet, danger (out of 5), resources and status. Other types show only their type and status.
