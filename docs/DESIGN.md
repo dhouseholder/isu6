@@ -22,6 +22,7 @@ The player pilots a small ship, drawn as a space shrimp, across a procedurally g
 The demo supports:
 - starting a game from a title screen
 - moving around a 721-hex galaxy generated from a seed
+- **turn-based movement** — queue a move each turn, then press End Turn to resolve it
 - spending fuel on each jump
 - uncovering the map through fog of war
 - inspecting nearby systems in an info panel
@@ -60,9 +61,10 @@ Title screen ──START──▶ World (exploration)
 
 1. **Look.** Everything within 3 hexes of the ship is visible.
 2. **Inspect.** Click a visible hex to see its system in the info panel.
-3. **Jump.** Move one hex in one of six directions.
-4. **Pay.** The jump costs 1–11 fuel.
-5. **Reveal.** The view moves with the ship; hexes left behind stay remembered on the map.
+3. **Queue a move.** Press a movement key to queue a one-hex jump in one of six directions. Only one move can be queued per turn.
+4. **End turn.** Press the **End Turn** button to resolve your queued move.
+5. **Pay.** The jump costs 1–11 fuel.
+6. **Reveal.** The view moves with the ship; hexes left behind stay remembered on the map.
 
 **Proposed:** the loop needs a reason to jump and a way to recover fuel. For example, a star system's fuel resource could refill the tank when visited, which turns exploration into a route-planning puzzle between fuel stops. See section 13.
 
@@ -112,10 +114,11 @@ Resources are generated and shown in the info panel, but the player can't collec
 
 ## 5. Player and movement
 
-**Implemented** (`src/world.gd`):
+**Implemented** (`src/world.gd`, `scripts/turn_manager.gd`):
 - **Ship:** a shrimp sprite (`gfx/shrimp.png`, 32×32).
 - **Start:** the ship starts on map cell (10, 5), 10 hexes from the galaxy's centre, on its right-hand side.
-- **Movement:** one hex per key press, in six directions:
+- **Turn-based movement:** the game is turn-based. On your turn you can queue one movement order; press the **End Turn** button to resolve it. Movement is not immediate — pressing a direction key queues the move, and it executes when you end your turn.
+- **Movement:** one hex per turn, in six directions:
 
 | Key | Direction |
 |---|---|
@@ -167,6 +170,7 @@ Resources are generated and shown in the info panel, but the player can't collec
 
 **Implemented:**
 - **Fuel bar** (top left): fuel as a percentage of 200.
+- **End Turn button** (bottom left): press to resolve the queued movement order and advance the turn.
 - **System info panel** (top right, `src/ui/system_info_panel.tscn`):
   - Opens when the player clicks a hex **in sight**. Clicking a remembered or unseen hex does nothing.
   - A star system shows its name, type, planet, danger (out of 5), resources and status. Other types show only their type and status.
@@ -239,6 +243,7 @@ The title card currently reads *"Property of Vengde Soft — Not for Distributio
 |---|---|
 | `scripts/galaxy_generator.gd` | `GalaxyGenerator`: builds the galaxy data from a seed |
 | `scripts/hex_coords.gd` | `HexCoords`: hex distance, ranges, axial and tile conversion |
+| `scripts/turn_manager.gd` | `TurnManager`: tracks turn phase (input vs resolve), queues and resolves movement orders |
 | `src/logic/map_applier.gd` | `GalaxyManager`: paints tiles, tracks visited and sight, feeds the map shader |
 | `src/world.gd` | movement, fuel, clicks, wiring between parts |
 | `src/world.gdshader` | hex outlines, hover, visited outlines, fog of war |
