@@ -162,10 +162,12 @@ func _is_adjacent(to_hex: Vector2i) -> bool:
 func _select_move_target(pos: Vector2i) -> void:
 	if not _hex_exists(pos):
 		print("Cannot move to empty space")
+		_clear_move_target()
 		return
 	
 	if not _is_adjacent(pos):
 		print("Cannot move there — too far; only adjacent hexes are allowed")
+		_clear_move_target()
 		return
 	
 	# Valid adjacent target — accept it
