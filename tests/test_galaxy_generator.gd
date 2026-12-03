@@ -497,6 +497,9 @@ func _test_movement_matches_tileset() -> void:
 			Input.action_press(action)
 			await process_frame
 			Input.action_release(action)
+			# End the turn so the queued move executes
+			world._on_end_turn_pressed()
+			await process_frame
 			if not _check(world.current_hex == want, "%s from %s went to %s, expected %s" % [action, start, world.current_hex, want]):
 				break
 	world.queue_free()
@@ -668,12 +671,17 @@ func _count_visited(galaxy_data: Dictionary) -> int:
 	return n
 
 
-## Presses a movement action for one frame in a running world scene.
-func _press_move(action: String) -> void:
+## Presses a movement action and ends the turn.
+## Turn-based movement queues the move; the actual move happens when the turn ends.
+func _press_move(action: String, world: Node = null) -> void:
 	await process_frame  # resumes before world._process runs this frame
 	Input.action_press(action)
 	await process_frame
 	Input.action_release(action)
+	# End the turn so the queued move executes
+	if world != null and world.has_method("_on_end_turn_pressed"):
+		world._on_end_turn_pressed()
+		await process_frame
 
 
 func _test_mark_visited() -> void:
@@ -703,7 +711,7 @@ func _test_world_marks_visited() -> void:
 	_check(gm.get_system_at(start).visited, "starting hex %s not visited" % [start])
 	_check(_count_visited(gm.galaxy_data) == 1, "%d visited at start, expected 1" % _count_visited(gm.galaxy_data))
 
-	await _press_move("move_north")
+	await _press_move("move_north", world)
 	var moved_to: Vector2i = world.current_hex
 	if _check(moved_to == start + Vector2i(0, -1), "move_north went from %s to %s" % [start, moved_to]):
 		_check(gm.get_system_at(moved_to).visited and gm.get_system_at(moved_to).explored, "hex %s not marked after moving there" % [moved_to])
@@ -721,7 +729,7 @@ func _test_panel_updates_on_visit() -> void:
 
 	world._on_tile_clicked(target)
 	_check(panel.visible and panel.status_label.text == "Explored, not visited", "before visiting (in sight, so explored): '%s'" % panel.status_label.text)
-	await _press_move("move_south")
+	await _press_move("move_south", world)
 	_check(world.current_hex == target, "move_south went to %s, expected %s" % [world.current_hex, target])
 	_check(panel.status_label.text == "Explored, visited", "after visiting: '%s'" % panel.status_label.text)
 	world.queue_free()
@@ -764,7 +772,7 @@ func _test_world_visited_outline_synced() -> void:
 		_check(mat.get_shader_parameter("cell_state_origin") == gm.cell_state_origin, "cell_state_origin %s != %s" % [mat.get_shader_parameter("cell_state_origin"), gm.cell_state_origin])
 		_check(mat.get_shader_parameter("layer_origin") == layer.global_position, "layer_origin %s != %s" % [mat.get_shader_parameter("layer_origin"), layer.global_position])
 	_check(gm.cell_state_on_map(world.current_hex)[0], "starting hex not marked on the map")
-	await _press_move("move_north")
+	await _press_move("move_north", world)
 	_check(gm.cell_state_on_map(world.current_hex)[0], "hex %s not marked on the map after moving there" % [world.current_hex])
 	world.queue_free()
 	await process_frame
@@ -785,7 +793,7 @@ func _fuel_history(galaxy_seed: int) -> Array:
 	var history := [world.fuel]
 	for action in FUEL_MOVES:
 		var before: Vector2i = world.current_hex
-		await _press_move(action)
+		await _press_move(action, world)
 		_check(world.current_hex != before, "%s from %s did not move (seed %d)" % [action, before, galaxy_seed])
 		history.append(world.fuel)
 	world.queue_free()
@@ -849,8 +857,8 @@ func _test_sight_remembers() -> void:
 	var world: Node = await _make_world()
 	var gm = world.get_node("GalaxyManager")
 	var start := HexCoords.tile_to_axial(world.current_hex)
-	await _press_move("move_north")
-	await _press_move("move_north")
+	await _press_move("move_north", world)
+	await _press_move("move_north", world)
 	var now := HexCoords.tile_to_axial(world.current_hex)
 	_check(HexCoords.distance(start, now) == 2, "expected to be 2 hexes from the start, at %s" % [now])
 	var counts := {gm.Fog.UNSEEN: 0, gm.Fog.SEEN: 0, gm.Fog.VISIBLE: 0}
@@ -885,8 +893,8 @@ func _test_sight_gates_clicks() -> void:
 	_check(selected.size() == 1 and gm.fog_at(unseen) == gm.Fog.UNSEEN, "click on an unseen hex selected something")
 
 	# Walk north 2: the start's southern edge (distance 3 from start, 5 from here) is now only remembered.
-	await _press_move("move_north")
-	await _press_move("move_north")
+	await _press_move("move_north", world)
+	await _press_move("move_north", world)
 	_check(gm.fog_at(in_sight) == gm.Fog.SEEN, "%s should be seen, is %s" % [in_sight, gm.fog_at(in_sight)])
 	world._on_tile_clicked(in_sight)
 	_check(selected.size() == 1, "click on a remembered (seen) hex selected something")
@@ -900,13 +908,13 @@ func _test_sight_closes_panel() -> void:
 	var edge := HexCoords.axial_to_tile(HexCoords.tile_to_axial(world.current_hex) + Vector2i(0, 3))  # 3 south
 	world._on_tile_clicked(edge)
 	_check(panel.visible, "panel did not open for a hex in sight")
-	await _press_move("move_north")  # now 4 away
+	await _press_move("move_north", world)  # now 4 away
 	_check(not panel.visible, "panel still open after its system left sight")
 
 	# A panel on a hex that stays in sight stays open.
 	var near := HexCoords.axial_to_tile(HexCoords.tile_to_axial(world.current_hex) + Vector2i(0, -1))
 	world._on_tile_clicked(near)
-	await _press_move("move_north")  # player now on that hex
+	await _press_move("move_north", world)  # player now on that hex
 	_check(panel.visible, "panel closed although its system is still in sight")
 	world.queue_free()
 	await process_frame
@@ -917,8 +925,8 @@ func _test_sight_fog_on_map() -> void:
 	var gm = world.get_node("GalaxyManager")
 	var mat := (world.get_node("hex_map_layer") as TileMapLayer).material as ShaderMaterial
 	_check(mat.get_shader_parameter("cell_state") == gm.cell_state_texture, "map shader is not using the cell state texture")
-	await _press_move("move_north")
-	await _press_move("move_north")
+	await _press_move("move_north", world)
+	await _press_move("move_north", world)
 	var bad := []
 	for axial in gm.galaxy_data["systems"]:
 		var tile := HexCoords.axial_to_tile(axial)
