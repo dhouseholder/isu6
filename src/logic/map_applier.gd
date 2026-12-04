@@ -124,18 +124,24 @@ func is_in_sight(tile: Vector2i) -> bool:
 	return fog_at(tile) == Fog.VISIBLE
 
 
-## Recomputes what the player can see from a map cell: hexes within
-## SIGHT_RADIUS become visible and explored (remembered from then on); hexes
-## that drop out of range stay seen. Emits sight_changed.
+## One-center sight, as before: delegates to the fleet version.
 func update_sight(center_tile: Vector2i) -> void:
+	update_fleet_sight([center_tile])
+
+
+## Recomputes what the fleet can see: hexes within SIGHT_RADIUS of any of the
+## given map cells become visible and explored (remembered from then on);
+## hexes that drop out of range stay seen. Emits sight_changed once.
+func update_fleet_sight(center_tiles: Array) -> void:
 	var systems: Dictionary = galaxy_data["systems"]
 	var changed := _visible_axials.keys()
 	_visible_axials = {}
-	for axial in HexCoords.cells_around(HexCoords.tile_to_axial(center_tile), SIGHT_RADIUS):
-		if systems.has(axial):
-			_visible_axials[axial] = true
-			systems[axial].explored = true
-			changed.append(axial)
+	for tile in center_tiles:
+		for axial in HexCoords.cells_around(HexCoords.tile_to_axial(tile), SIGHT_RADIUS):
+			if systems.has(axial):
+				_visible_axials[axial] = true
+				systems[axial].explored = true
+				changed.append(axial)
 	for axial in changed:
 		_write_cell_state(axial)
 	cell_state_texture.update(cell_state_image)

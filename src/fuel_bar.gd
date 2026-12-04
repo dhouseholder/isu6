@@ -1,12 +1,12 @@
 extends ProgressBar
 
 
-
-# Called when the node enters the scene tree for the first time.
-func _ready() -> void:
-	pass # Replace with function body.
-
-
-# Called every frame. 'delta' is the elapsed time since the previous frame.
-func _process(delta):
-	value = get_node("/root/World").fuel
+## Shows the selected ship's tank; hidden when nothing is selected.
+func _process(_delta):
+	var world = get_node("/root/World")
+	if world.selected_ship != null:
+		visible = true
+		max_value = 200.0
+		value = world.selected_ship.fuel
+	else:
+		visible = false

@@ -1,16 +1,29 @@
 extends Camera2D
 
+## Follows the fleet's focus ship (World.get_focus_ship_node): the selected
+## ship, or the first ship when nothing is selected.
+
 
 # Called when the node enters the scene tree for the first time.
+@export var camera_speed := 8.0
+var _target: Node2D
 func _ready() -> void:
-	global_position = get_parent().get_node("Player").global_position
+	var world := get_parent()
+	world.ship_selection_changed.connect(_on_selection_changed)
+	_target = world.get_focus_ship_node()
 
+func _on_selection_changed() -> void:
+	_target = get_parent().get_focus_ship_node()
 
 # Called every frame. 'delta' is the elapsed time since the previous frame.
-@export var camera_speed := 8.0
 func _process(delta):
+	# World's _ready runs after the camera's, so re-fetch until we have a target.
+	if _target == null or not is_instance_valid(_target):
+		_target = get_parent().get_focus_ship_node()
+		if _target == null:
+			return
 	global_position = global_position.lerp(
-		get_parent().get_node("Player").global_position,
+		_target.global_position,
 		delta * camera_speed
 	)
 func _input(event):
