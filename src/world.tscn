@@ -3,7 +3,7 @@
 [ext_resource type="Script" uid="uid://cnh1eqjr2yp3w" path="res://src/world.gd" id="1_036b0"]
 [ext_resource type="Shader" uid="uid://bo7mv2r1ctbog" path="res://src/background.gdshader" id="2_ioo17"]
 [ext_resource type="Script" uid="uid://wckc0ls8crdx" path="res://src/logic/map_applier.gd" id="2_njovb"]
-[ext_resource type="Texture2D" uid="uid://pmxt8w2fu7od" path="res://gfx/background2.jpg" id="2_pkg7o"]
+[ext_resource type="Script" path="res://src/starfield_background.gd" id="14_starbg"]
 [ext_resource type="Script" uid="uid://cwdebc7i8155" path="res://src/camera_2d.gd" id="8_gbfbk"]
 [ext_resource type="Script" path="res://src/hex_map.gd" id="9_eemcn"]
 [ext_resource type="AudioStream" uid="uid://cae2rag4l0scc" path="res://audio/mmaudio-the-chase-begins-512528.mp3" id="11_ic0uy"]
@@ -43,8 +43,8 @@ material = SubResource("ShaderMaterial_k3n1d")
 offset_left = -1000.0
 offset_top = -1100.0
 scale = Vector2(2, 2)
-texture = ExtResource("2_pkg7o")
 stretch_mode = 1
+script = ExtResource("14_starbg")
 
 [node name="hex_map" type="Node2D" parent="."]
 position = Vector2(0, -1)
