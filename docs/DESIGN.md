@@ -125,7 +125,7 @@ Resources are generated and shown in the info panel, but the player can't collec
 - **Rejected orders:** a destination that is off the galaxy, an asteroid field, occupied by another ship, or has no route is rejected at order time with a message, and the selection exits. The galaxy is static, so "no route" is permanent.
 - **Fuel:** each one-hex jump still costs 2d6−1 (1–11) from the seeded dice, out of that ship's own tank (section 6).
 - **Limits:** a ship can only move onto passable galaxy hexes, so it can't leave the galaxy.
-- **Camera:** follows the selected ship smoothly (the first ship when nothing is selected). The mouse wheel zooms.
+- **Camera:** follows the last selected ship smoothly (the first ship before any selection). Deselecting a ship does not move the camera; it keeps the focus until a different ship is selected in the fleet menu. The mouse wheel zooms.
 
 ---
 
@@ -164,17 +164,17 @@ Resources are generated and shown in the info panel, but the player can't collec
 ## 8. Interface
 
 **Implemented:**
-- **Fuel bar** (top left, 240×100): the selected ship's fuel as a percentage of 200; hidden while no ship is selected.
+- **Fuel bar** (top left, 240×100): the last selected ship's fuel as a percentage of 200. It stays visible after a ship is deselected; it is hidden only before any ship has been selected.
 - **End Turn button** (bottom left): press to advance the turn; each ship with an active standing order moves one hex along it.
 - **Move To / Cancel button** (bottom left, next to End Turn): drives the standing-order state machine for the selected ship, and is disabled until a ship is selected.
   - No order, not selecting: the label is **Move To**. Press to enter destination selection; the label becomes **Cancel**.
   - Selecting: the label is **Cancel**. Click any galaxy hex to set it as the ordered destination, or press the button to abort the selection.
   - Order active, not selecting: the label is **Cancel**. Press to clear the order and its highlight.
   - The ordered destination is highlighted in yellow for the life of the order.
-- **Fleet button** (bottom left, third in the row after End Turn and Move To) and the **Fleet menu** (`src/ui/fleet_menu.tscn`): the menu lists one row per ship with its name, tile position and current order, each with a **Select** button; the selected ship's row is marked. Selecting a row makes that ship the one the player orders and closes the menu; it also closes with its × button or Esc. The **Fleet** button reopens it.
-- **HUD layout:** the End Turn (200×60), Move To (120×60) and Fleet (120×60) buttons are scene nodes in `src/world.tscn`, anchored to the bottom-left corner so they stay pinned to the corner at any window size. The fuel bar sits 240×100 in the top left, and the system info panel is 560px wide in the top right.
+- **Fleet button** (bottom left, above the End Turn button) and the **Fleet menu** (`src/ui/fleet_menu.tscn`): the menu lists one row per ship with its name, tile position and current order, each with a **Select** button; the selected ship's row is marked. Selecting a row makes that ship the one the player orders and closes the menu; it also closes with its × button or Esc. The **Fleet** button reopens it.
+- **HUD layout:** the End Turn (200×60) and Move To (120×60) buttons sit in a row, and the Fleet (120×60) button sits above the End Turn button. All are scene nodes in `src/world.tscn`, anchored to the bottom-left corner so they stay pinned to the corner at any window size. The fuel bar sits 240×100 in the top left, and the system info panel is 560px wide in the top right.
 - **Order label** (above the button row): shows the selected ship's order's destination and the remaining distance in hexes; empty when the selected ship has no order. The label and the yellow highlight both track the selected ship.
-- **Clicking a system deselects the current ship**, so inspecting the map takes the controls off the ship until one is picked again.
+- **Clicking a system deselects the current ship**, so inspecting the map takes the controls off the ship until one is picked again. The camera and fuel gauge keep the focus on that ship regardless.
 - **System info panel** (top right, 560px wide, `src/ui/system_info_panel.tscn`):
   - Opens when the player clicks a hex **in sight**. Clicking a remembered or unseen hex does nothing.
   - A star system shows its name, type, planet, danger (out of 5), resources and status. Other types show only their type and status.
