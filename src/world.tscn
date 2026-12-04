@@ -628,10 +628,10 @@ text = "Move To"
 anchors_preset = 2
 anchor_top = 1.0
 anchor_bottom = 1.0
-offset_left = 360.0
-offset_top = -80.0
-offset_right = 480.0
-offset_bottom = -20.0
+offset_left = 20.0
+offset_top = -150.0
+offset_right = 140.0
+offset_bottom = -90.0
 grow_vertical = 0
 text = "Fleet"
 
