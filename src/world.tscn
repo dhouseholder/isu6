@@ -50,6 +50,14 @@ stretch_mode = 1
 position = Vector2(0, -1)
 script = ExtResource("9_eemcn")
 
+[node name="Sun" type="DirectionalLight2D" parent="."]
+rotation = 0.62
+color = Color(1, 0.95, 0.85, 1)
+energy = 1.2
+shadow_enabled = true
+height = 0.6
+range_item_cull_mask = 2
+
 [node name="hud_CanvasLayer" type="CanvasLayer" parent="."]
 
 [node name="FuelBar" type="ProgressBar" parent="hud_CanvasLayer"]

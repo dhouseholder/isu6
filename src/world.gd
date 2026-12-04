@@ -1,3 +1,4 @@
+class_name World
 extends Node2D
 
 ## Emitted when a clicked tile has a system. The HUD's SystemInfoPanel shows it.
