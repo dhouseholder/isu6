@@ -7,13 +7,13 @@
 [ext_resource type="Texture2D" uid="uid://pmxt8w2fu7od" path="res://gfx/background2.jpg" id="2_pkg7o"]
 [ext_resource type="Texture2D" uid="uid://dhneg0ixs1yp3" path="res://gfx/derelicts.png" id="3_pkg7o"]
 [ext_resource type="Texture2D" uid="uid://du3h73jcwcah" path="res://gfx/showstuff.png" id="4_gbfbk"]
-[ext_resource type="PackedScene" uid="uid://cwk1bioiq1c3c" path="res://src/player.tscn" id="5_ioo17"]
 [ext_resource type="Script" uid="uid://cwdebc7i8155" path="res://src/camera_2d.gd" id="8_gbfbk"]
 [ext_resource type="Shader" uid="uid://c32h44oqmxirs" path="res://src/world.gdshader" id="8_ioo17"]
 [ext_resource type="Script" uid="uid://c74wfbdvnudg6" path="res://src/hex_map_layer.gd" id="9_eemcn"]
 [ext_resource type="AudioStream" uid="uid://cae2rag4l0scc" path="res://audio/mmaudio-the-chase-begins-512528.mp3" id="11_ic0uy"]
 [ext_resource type="Script" uid="uid://dj02ayxrha62n" path="res://src/fuel_bar.gd" id="11_k3n1d"]
 [ext_resource type="PackedScene" path="res://src/ui/system_info_panel.tscn" id="12_sysinfo"]
+[ext_resource type="PackedScene" path="res://src/ui/fleet_menu.tscn" id="13_fleet"]
 
 [sub_resource type="FastNoiseLite" id="FastNoiseLite_wse8f"]
 seed = 11
@@ -579,9 +579,6 @@ scale = Vector2(2, 2)
 texture = ExtResource("2_pkg7o")
 stretch_mode = 1
 
-[node name="Player" parent="." instance=ExtResource("5_ioo17")]
-position = Vector2(169, 121)
-
 [node name="hex_map_layer" type="TileMapLayer" parent="."]
 top_level = true
 texture_repeat = 1
@@ -626,6 +623,19 @@ offset_right = 350.0
 offset_bottom = -20.0
 grow_vertical = 0
 text = "Move To"
+
+[node name="FleetButton" type="Button" parent="hud_CanvasLayer"]
+anchors_preset = 2
+anchor_top = 1.0
+anchor_bottom = 1.0
+offset_left = 20.0
+offset_top = -150.0
+offset_right = 140.0
+offset_bottom = -90.0
+grow_vertical = 0
+text = "Fleet"
+
+[node name="FleetMenu" parent="hud_CanvasLayer" instance=ExtResource("13_fleet")]
 
 [node name="SystemInfoPanel" parent="hud_CanvasLayer" instance=ExtResource("12_sysinfo")]
 

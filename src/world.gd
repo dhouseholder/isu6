@@ -3,60 +3,120 @@ extends Node2D
 ## Emitted when a clicked tile has a system. The HUD's SystemInfoPanel shows it.
 signal system_selected(system: Dictionary)
 
-@onready var player: Node2D = $Player
+## Emitted when the selected ship changes (Fleet menu selection or
+## deselection). The camera and the HUD follow the selected ship.
+signal ship_selection_changed
+
 @onready var hex_map_layer: TileMapLayer = $hex_map_layer
+@onready var move_button: Button = $hud_CanvasLayer/MoveButton
+@onready var end_turn_button: Button = $hud_CanvasLayer/EndTurnButton
+@onready var fleet_button: Button = $hud_CanvasLayer/FleetButton
+@onready var fleet_menu: Control = $hud_CanvasLayer/FleetMenu
 
-var current_hex := Vector2i(10, 5)
-var fuel := 200
+## The fleet, in id order. Built in _ready from a fixed roster (no RNG, and
+## names that are constants), so ship creation never touches the fuel dice
+## stream. The structures support more than two ships.
+var ships: Array[Ship] = []
+## The ship the player is giving orders to, or null (no default selection).
+var selected_ship: Ship = null
+## The last ship the player selected. Persists after deselection so the
+## camera and fuel gauge keep following it until a different ship is
+## selected in the fleet menu; null until the first selection.
+var focus_ship: Ship = null
+## One scene node per ship, in the same order as ships.
+var ship_nodes: Array[Node2D] = []
 
-## Rolls the fuel-cost dice. Seeded from the galaxy seed in _ready, so the same
-## galaxy and the same moves always cost the same fuel.
+## The starting roster: name and hex in tile coordinates. Ship 2's hex
+## (Alpha IV, a star system in seed 42) is five hexes from Ship 1.
+const FLEET_ROSTER := [
+	{"name": "Ship 1", "hex": Vector2i(10, 5)},
+	{"name": "Ship 2", "hex": Vector2i(12, 1)},
+]
+
+## Rolls the fuel-cost dice. Seeded from the galaxy seed in _ready, so the
+## same galaxy and the same moves always cost the same fuel. Shared by every
+## ship: ships roll in id order, two rolls per jump.
 var fuel_rng := RandomNumberGenerator.new()
 
 ## Turn-based movement system
 var turn_manager: TurnManager
-## Standing order: the hex (tile coords) the ship is travelling to. The order
-## persists across turns: each turn the ship moves one hex along the shortest
-## path to it, until it arrives. null when there is no order.
-var standing_order: Variant = null
 
 ## Order selection state
 var awaiting_order_target := false
-@onready var move_button: Button = $hud_CanvasLayer/MoveButton
-@onready var end_turn_button: Button = $hud_CanvasLayer/EndTurnButton
 var order_label: Label = null
 var map_shader: ShaderMaterial = null
+
+
+## The ship the single-ship proxies refer to: the selected ship, or the
+## first ship when nothing is selected, so reads before any selection
+## behave exactly as with the single ship.
+func _proxy_ship() -> Ship:
+	return selected_ship if selected_ship != null else ships[0]
+
+
+# Standing-order proxies over the proxy ship: position, fuel and order. They
+# keep the single-ship API (and everything reading it) working.
+#
+# var current_hex: the proxy ship's tile hex.
+var current_hex:
+	get: return _proxy_ship().hex
+	set(value): _proxy_ship().hex = value
+
+
+# var fuel: the proxy ship's fuel tank.
+var fuel:
+	get: return _proxy_ship().fuel
+	set(value): _proxy_ship().fuel = value
+
+
+# var standing_order: the proxy ship's destination, or null.
+var standing_order:
+	get: return _proxy_ship().standing_order
+	set(value): _proxy_ship().standing_order = value
 
 
 func _ready() -> void:
 	turn_manager = TurnManager.new()
 	add_child(turn_manager)
-	
+
 	fuel_rng.seed = fuel_seed_for($GalaxyManager.galaxy_seed)
-	_update_player_position()
-	
+	_build_fleet()
+
 	var info_panel = $hud_CanvasLayer/SystemInfoPanel
 	hex_map_layer.tile_clicked.connect(_on_tile_clicked)
 	system_selected.connect(info_panel.show_system)
 	$GalaxyManager.system_visited.connect(info_panel.refresh_if_showing)
 	$GalaxyManager.sight_changed.connect(_on_sight_changed)
-	
+
 	turn_manager.turn_ended.connect(_execute_turn)
-	
-	$GalaxyManager.mark_visited(current_hex)  # the starting hex counts as visited
-	$GalaxyManager.update_sight(current_hex)
-	
+
+	# The starting hexes count as visited (mark_visited is idempotent per
+	# hex), and the fleet's sight is the union of every ship's radius.
+	for s in ships:
+		$GalaxyManager.mark_visited(s.hex)
+	$GalaxyManager.update_fleet_sight(_fleet_centers())
+
 	# Set up map shader for order destination highlighting. Start with the
 	# highlight explicitly off: no order is active yet.
 	map_shader = $hex_map_layer.material as ShaderMaterial
 	map_shader.set_shader_parameter("has_move_target", false)
 	map_shader.set_shader_parameter("move_target_world_pos", Vector2.ZERO)
-	
-	# The End Turn and Move To buttons are scene nodes anchored to the
+
+	# The End Turn, Move To and Fleet buttons are scene nodes anchored to the
 	# bottom-left corner; wire their pressed signals here.
 	end_turn_button.pressed.connect(_on_end_turn_pressed)
 	move_button.pressed.connect(_on_move_pressed)
-	
+	fleet_button.pressed.connect(_on_fleet_pressed)
+	fleet_menu.ship_selected.connect(select_ship)
+	# Move To is a no-op until a ship is selected.
+	_refresh_move_button()
+
+	# The camera starts centered on the fleet instead of panning in from the
+	# origin.
+	var camera := get_node_or_null("Camera2D") as Camera2D
+	if camera != null and not ship_nodes.is_empty():
+		camera.global_position = ship_nodes[0].global_position
+
 	# Label above the button row showing the active standing order. Anchored
 	# to the bottom-left corner like the buttons, so it tracks the corner
 	# instead of a fixed pixel position.
@@ -75,31 +135,71 @@ func _process(_delta: float) -> void:
 	pass
 
 
+## Builds the roster from FLEET_ROSTER and spawns one sprite node per ship.
+func _build_fleet() -> void:
+	var sprite := preload("res://src/player.tscn")
+	for i in FLEET_ROSTER.size():
+		var entry: Dictionary = FLEET_ROSTER[i]
+		ships.append(Ship.new(i, entry["name"], entry["hex"]))
+		var node: Node2D = sprite.instantiate()
+		node.name = "Ship%d" % i
+		add_child(node)
+		ship_nodes.append(node)
+		_update_ship_position(ships[i])
+
+
+## Sets the selected ship the player is giving orders to. null deselects
+## (e.g. when a system is inspected), but keeps focus on that ship so the
+## camera and fuel gauge do not jump to the first ship. Emits
+## ship_selection_changed.
+func select_ship(ship: Ship) -> void:
+	if ship != null:
+		focus_ship = ship
+	selected_ship = ship
+	ship_selection_changed.emit()
+	_refresh_move_button()
+	_refresh_order_display()
+
+
+## Opens the fleet menu, listing every ship with its position and order.
+func _on_fleet_pressed() -> void:
+	fleet_menu.refresh(ships, selected_ship)
+
+
 func _execute_turn() -> void:
-	# Execute the standing order: one hex along the recomputed shortest path.
-	if standing_order != null:
-		var gm = $GalaxyManager
-		var goal_axial := HexCoords.tile_to_axial(standing_order)
-		var path = Pathfinder.find_path(HexCoords.tile_to_axial(current_hex), goal_axial, func(a: Vector2i) -> bool: return gm.is_passable_axial(a))
+	# Resolve every order, in ship-id order: each ship with a standing order
+	# moves one hex along its recomputed shortest path. The path is
+	# recomputed per ship so a ship stalled behind a ship that just moved
+	# proceeds next turn.
+	var gm = $GalaxyManager
+	for ship in ships:
+		if ship.standing_order == null:
+			continue
+		var start_axial := HexCoords.tile_to_axial(ship.hex)
+		var goal_axial := HexCoords.tile_to_axial(ship.standing_order)
+		var path = Pathfinder.find_path(start_axial, goal_axial, func(a: Vector2i) -> bool: return _passable_for_ship(ship, a))
 		if path != null and path.size() > 1:
-			current_hex = HexCoords.axial_to_tile(path[1])
-			_update_player_position()
-			_spend_jump_fuel()
-			gm.mark_visited(current_hex)
-			gm.update_sight(current_hex)
-			print("Moved to", current_hex)
-			if current_hex == standing_order:
+			ship.hex = HexCoords.axial_to_tile(path[1])
+			_update_ship_position(ship)
+			_spend_jump_fuel(ship)
+			gm.mark_visited(ship.hex)
+			print("Moved to", ship.hex)
+			if ship.hex == ship.standing_order:
 				# Arrived: the order is done
-				_clear_standing_order()
-			else:
+				_clear_standing_order(ship)
+			elif ship == selected_ship:
 				_update_order_label()
 		elif path != null:
 			# Already at the destination (defensive: orders are validated at
 			# order time, so this is not expected to happen)
-			_clear_standing_order()
-		# path == null: defensive only; order-time validation makes this
-		# unreachable. The order is kept and the ship does not move.
-	
+			_clear_standing_order(ship)
+		# path == null: the route is blocked right now (e.g. the goal hex is
+		# occupied by another ship). The ship holds position and the order is
+		# kept; the route is retried next turn.
+	# Fleet sight is the union of every ship's radius; recompute once after
+	# all moves.
+	gm.update_fleet_sight(_fleet_centers())
+
 	# Reset for next turn
 	turn_manager.reset_for_turn()
 
@@ -108,36 +208,44 @@ func _on_end_turn_pressed() -> void:
 	turn_manager.end_player_turn()
 
 
-## The Move To / Cancel button drives the standing-order state machine:
+## The Move To / Cancel button drives the standing-order state machine for
+## the selected ship:
 ## no order, not selecting: "Move To" (press to enter selection).
 ## Selecting: "Cancel" (press to abort the selection).
 ## Order active, not selecting: "Cancel" (press to clear the order).
+## It is a no-op until a ship is selected (the button is disabled then).
 func _on_move_pressed() -> void:
+	if selected_ship == null:
+		print("Select a ship in the Fleet menu first")
+		return
 	if awaiting_order_target:
 		_exit_order_selection()
 		return
 	if standing_order != null:
-		_clear_standing_order()
+		_clear_standing_order(selected_ship)
 		return
-	
+
 	# Enter destination selection mode
 	awaiting_order_target = true
 	move_button.text = "Cancel"
 	print("Select any hex as the travel destination")
 
 
-func _update_player_position() -> void:
-	var local_pos: Vector2 = hex_map_layer.map_to_local(current_hex)
+func _update_ship_position(ship: Ship) -> void:
+	var node := _ship_node(ship)
+	if node == null:
+		return
+	var local_pos: Vector2 = hex_map_layer.map_to_local(ship.hex)
 	var global_pos: Vector2 = hex_map_layer.to_global(local_pos)
-	player.global_position = global_pos
+	node.global_position = global_pos
 
 
 ## Each jump to a neighbouring hex costs two dice minus one (1 to 11) fuel.
-## Placing the player at the start is free.
-func _spend_jump_fuel() -> void:
+## Placing the fleet at its starts is free.
+func _spend_jump_fuel(ship: Ship) -> void:
 	var dice1 = fuel_rng.randi_range(1,6)
 	var dice2 = fuel_rng.randi_range(1,6)
-	fuel -= dice1 + dice2 - 1
+	ship.fuel -= dice1 + dice2 - 1
 
 
 ## Seed for the fuel dice: derived from the galaxy seed, but a different
@@ -151,7 +259,51 @@ func _hex_exists(hex_coord: Vector2i) -> bool:
 	return source_id != -1
 
 
-## Only systems in the player's sight can be selected; remembered (seen) and
+## A hex is walkable for `ship` if the galaxy allows it and no *other* ship
+## is on it. The ship's own hex stays passable so an order to itself remains
+## a harmless no-op, exactly as with the single ship today.
+func _passable_for_ship(ship: Ship, axial: Vector2i) -> bool:
+	if not $GalaxyManager.is_passable_axial(axial):
+		return false
+	for s in ships:
+		if s != ship and HexCoords.tile_to_axial(s.hex) == axial:
+			return false
+	return true
+
+
+## The ship standing on an axial hex, or null if none.
+func _ship_occupying(axial: Vector2i) -> Ship:
+	for s in ships:
+		if HexCoords.tile_to_axial(s.hex) == axial:
+			return s
+	return null
+
+
+## The node the camera follows: the focus ship (the last ship selected),
+## or the first ship before any selection.
+func get_focus_ship_node() -> Node2D:
+	if ships.is_empty() or ship_nodes.is_empty():
+		return null
+	var idx := ships.find(focus_ship)
+	return ship_nodes[idx if idx >= 0 else 0]
+
+
+## Every ship's hex, in id order: the centers of the fleet's union sight.
+func _fleet_centers() -> Array:
+	var centers: Array = []
+	for s in ships:
+		centers.append(s.hex)
+	return centers
+
+
+func _ship_node(ship: Ship) -> Node2D:
+	var idx := ships.find(ship)
+	if idx < 0:
+		return null
+	return ship_nodes[idx]
+
+
+## Only systems in the fleet's sight can be selected; remembered (seen) and
 ## unseen hexes ignore clicks. In order selection mode, clicks bypass the
 ## sight check: any galaxy hex may be the destination.
 func _on_tile_clicked(pos: Vector2i) -> void:
@@ -159,13 +311,15 @@ func _on_tile_clicked(pos: Vector2i) -> void:
 	if awaiting_order_target:
 		_select_order_target(pos)
 		return
-	
+
 	if not $GalaxyManager.is_in_sight(pos):
 		return
 	var system = $GalaxyManager.get_system_at(pos)
 	if system != null:
 		print("Clicked:", system.name, "Type:", system.type)
 		system_selected.emit(system)
+		# Inspecting a system deselects the current ship.
+		select_ship(null)
 
 
 ## The info panel only shows systems in sight: close it when its system
@@ -177,28 +331,35 @@ func _on_sight_changed() -> void:
 			info_panel.close()
 
 
-## Player clicked a hex while in order-target selection mode. A destination
-## is valid if it exists in the galaxy, is passable (not an asteroid field)
-## and is reachable. Anything else is rejected and exits selection.
+## The selected ship clicked a hex while in order-target selection mode. A
+## destination is valid if it exists in the galaxy, is passable (not an
+## asteroid field), is not occupied by another ship, and is reachable for
+## the selected ship. Anything else is rejected and exits selection.
 func _select_order_target(pos: Vector2i) -> void:
 	if not _hex_exists(pos):
 		print("Cannot order travel to empty space")
 		_exit_order_selection()
 		return
-	
+
 	var gm = $GalaxyManager
 	var goal_axial := HexCoords.tile_to_axial(pos)
 	if not gm.is_passable_axial(goal_axial):
 		print("Cannot travel there — asteroid fields are impassable")
 		_exit_order_selection()
 		return
-	
-	var path = Pathfinder.find_path(HexCoords.tile_to_axial(current_hex), goal_axial, func(a: Vector2i) -> bool: return gm.is_passable_axial(a))
+
+	if _ship_occupying(goal_axial) != null:
+		print("Cannot travel there — another ship is on that hex")
+		_exit_order_selection()
+		return
+
+	var ship := _proxy_ship()
+	var path = Pathfinder.find_path(HexCoords.tile_to_axial(ship.hex), goal_axial, func(a: Vector2i) -> bool: return _passable_for_ship(ship, a))
 	if path == null:
 		print("No route to", pos)
 		_exit_order_selection()
 		return
-	
+
 	# Valid destination — accept the standing order
 	standing_order = pos
 	_exit_order_selection()
@@ -213,28 +374,43 @@ func _exit_order_selection() -> void:
 	_refresh_move_button()
 
 
-## Clear the active standing order (cancelled or arrived).
-func _clear_standing_order() -> void:
-	standing_order = null
-	_clear_highlight()
-	_update_order_label()
-	_refresh_move_button()
+## Clear the active standing order of `ship` (cancelled or arrived). The HUD
+## (label, highlight, button) tracks the selected ship, so it is refreshed
+## only when `ship` is the one selected.
+func _clear_standing_order(ship: Ship) -> void:
+	ship.standing_order = null
+	if ship == selected_ship:
+		_refresh_order_display()
+		_refresh_move_button()
 
 
-## Button label for the state: "Cancel" while selecting or while an order is
-## active, "Move To" otherwise.
+## Button label for the state: "Cancel" while selecting or while the
+## selected ship has an order, "Move To" otherwise. The button is disabled
+## until a ship is selected.
 func _refresh_move_button() -> void:
 	move_button.text = "Cancel" if (awaiting_order_target or standing_order != null) else "Move To"
+	move_button.disabled = selected_ship == null
 
 
-## Shows the active order and its remaining distance; empty when there is no
-## order.
-func _update_order_label() -> void:
-	if standing_order == null:
+## The label and the yellow destination highlight show the selected ship's
+## order; both clear when there is no selection or no order.
+func _refresh_order_display() -> void:
+	if selected_ship == null or selected_ship.standing_order == null:
+		_clear_highlight()
 		order_label.text = ""
 		return
-	var remaining := HexCoords.distance(HexCoords.tile_to_axial(current_hex), HexCoords.tile_to_axial(standing_order))
-	order_label.text = "Order: travel to (%d, %d), %d hexes left" % [standing_order.x, standing_order.y, remaining]
+	_highlight_order(selected_ship.standing_order)
+	_update_order_label()
+
+
+## Shows the selected ship's order and its remaining distance; empty when
+## there is no selected ship with an order.
+func _update_order_label() -> void:
+	if selected_ship == null or selected_ship.standing_order == null:
+		order_label.text = ""
+		return
+	var remaining := HexCoords.distance(HexCoords.tile_to_axial(selected_ship.hex), HexCoords.tile_to_axial(selected_ship.standing_order))
+	order_label.text = "Order: travel to (%d, %d), %d hexes left" % [selected_ship.standing_order.x, selected_ship.standing_order.y, remaining]
 
 
 ## Show yellow highlight on the ordered destination hex. It stays up for the

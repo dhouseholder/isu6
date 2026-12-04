@@ -1,12 +1,14 @@
 extends ProgressBar
 
 
-
-# Called when the node enters the scene tree for the first time.
-func _ready() -> void:
-	pass # Replace with function body.
-
-
-# Called every frame. 'delta' is the elapsed time since the previous frame.
-func _process(delta):
-	value = get_node("/root/World").fuel
+## Shows the focus ship's tank (the last ship selected in the fleet menu).
+## Stays visible after deselection — it only hides before any ship has
+## ever been selected.
+func _process(_delta):
+	var world = get_node("/root/World")
+	if world.focus_ship != null:
+		visible = true
+		max_value = 200.0
+		value = world.focus_ship.fuel
+	else:
+		visible = false

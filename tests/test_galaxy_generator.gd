@@ -125,6 +125,15 @@ func _tests(update_golden: bool) -> Array:
 		["sight: only visible systems can be selected", _test_sight_gates_clicks],
 		["sight: panel closes when its system leaves sight", _test_sight_closes_panel],
 		["sight: map shader gets the fog state", _test_sight_fog_on_map],
+		["fleet: two ships start on distinct passable hexes", _test_fleet_roster_starts],
+		["fleet: menu opens, lists the ships, closes on selection and Esc", _test_fleet_menu],
+		["fleet: selecting a ship re-targets orders", _test_fleet_selection_retargets_orders],
+		["fleet: fuel gauge keeps the last selected ship's tank", _test_fleet_fuel_gauge],
+		["fleet: order display follows the selected ship", _test_fleet_order_display_follows_selection],
+		["fleet: ordering to another ship's hex is rejected", _test_fleet_order_to_occupied_hex_rejected],
+		["fleet: hexes are blocked for the other ships only", _test_fleet_passability],
+		["fleet: a ship's trip executes over multiple turns", _test_fleet_ship2_trip],
+		["fleet: clicking a system deselects the ship", _test_fleet_click_deselects],
 		["pathfinder: straight line, determinism, start == goal", _test_path_straight_line],
 		["pathfinder: detours around blocked hexes", _test_path_detour],
 		["pathfinder: impassable and enclosed goals give null", _test_path_unreachable],
@@ -571,6 +580,7 @@ func _test_standing_order_travels_distant_hex() -> void:
 	var world: Node = load("res://src/world.tscn").instantiate()
 	root.add_child(world)
 	await process_frame
+	world.select_ship(world.ships[0])  # orders are per selected ship
 	var mat := (world.get_node("hex_map_layer") as TileMapLayer).material as ShaderMaterial
 	var start: Vector2i = world.current_hex
 	var target := Vector2i(10, -5)
@@ -609,6 +619,7 @@ func _test_order_rejected_on_asteroid_field() -> void:
 	var world: Node = load("res://src/world.tscn").instantiate()
 	root.add_child(world)
 	await process_frame
+	world.select_ship(world.ships[0])  # orders are per selected ship
 	var gm = world.get_node("GalaxyManager")
 	var start: Vector2i = world.current_hex
 	var fuel_before: int = world.fuel
@@ -638,6 +649,7 @@ func _test_order_rejected_when_no_route() -> void:
 	var world: Node = load("res://src/world.tscn").instantiate()
 	root.add_child(world)
 	await process_frame
+	world.select_ship(world.ships[0])  # orders are per selected ship
 	var gm = world.get_node("GalaxyManager")
 	var start: Vector2i = world.current_hex
 	var fuel_before: int = world.fuel
@@ -670,6 +682,7 @@ func _test_move_button_cancels() -> void:
 	var world: Node = load("res://src/world.tscn").instantiate()
 	root.add_child(world)
 	await process_frame
+	world.select_ship(world.ships[0])  # orders are per selected ship
 	var mat := (world.get_node("hex_map_layer") as TileMapLayer).material as ShaderMaterial
 	var start: Vector2i = world.current_hex
 	var fuel_before: int = world.fuel
@@ -874,6 +887,9 @@ func _count_visited(galaxy_data: Dictionary) -> int:
 ## constant to find the target hex; the actual move goes through the new
 ## Move button / tile-click interaction rather than a keyboard action.
 func _press_move(action: String, world: Node) -> void:
+	# Orders are per selected ship; select the first ship so the Move To
+	# button state machine runs.
+	world.select_ship(world.ships[0])
 	var sides := {
 		"move_north": TileSet.CELL_NEIGHBOR_TOP_SIDE,
 		"move_northeast": TileSet.CELL_NEIGHBOR_TOP_RIGHT_SIDE,
@@ -914,13 +930,14 @@ func _test_world_marks_visited() -> void:
 	var gm = world.get_node("GalaxyManager")
 	var start: Vector2i = world.current_hex
 	_check(gm.get_system_at(start).visited, "starting hex %s not visited" % [start])
-	_check(_count_visited(gm.galaxy_data) == 1, "%d visited at start, expected 1" % _count_visited(gm.galaxy_data))
+	_check(gm.get_system_at(world.ships[1].hex).visited, "second ship's starting hex not visited")
+	_check(_count_visited(gm.galaxy_data) == 2, "%d visited at start, expected 2 (both ships' starts)" % _count_visited(gm.galaxy_data))
 
 	await _press_move("move_north", world)
 	var moved_to: Vector2i = world.current_hex
 	if _check(moved_to == start + Vector2i(0, -1), "move_north went from %s to %s" % [start, moved_to]):
 		_check(gm.get_system_at(moved_to).visited and gm.get_system_at(moved_to).explored, "hex %s not marked after moving there" % [moved_to])
-		_check(_count_visited(gm.galaxy_data) == 2, "%d visited after one move, expected 2" % _count_visited(gm.galaxy_data))
+		_check(_count_visited(gm.galaxy_data) == 3, "%d visited after one move, expected 3" % _count_visited(gm.galaxy_data))
 	world.queue_free()
 	await process_frame
 
@@ -1039,21 +1056,29 @@ func _make_world() -> Node:
 func _test_sight_initial() -> void:
 	var world: Node = await _make_world()
 	var gm = world.get_node("GalaxyManager")
-	var center := HexCoords.tile_to_axial(world.current_hex)
+	# Fleet sight is the union of every ship's radius-3 disc; at start the
+	# two ships are five hexes apart, so 37 + 37 - 8 overlapping = 66.
+	var centers: Array = []
+	for s in world.ships:
+		centers.append(HexCoords.tile_to_axial(s.hex))
 	var visible := 0
 	var bad := []
 	for axial in gm.galaxy_data["systems"]:
-		var d: int = HexCoords.distance(center, axial)
+		var in_sight := false
+		for c in centers:
+			if HexCoords.distance(c, axial) <= gm.SIGHT_RADIUS:
+				in_sight = true
+				break
 		var fog: int = gm.fog_at_axial(axial)
-		var want: int = gm.Fog.VISIBLE if d <= gm.SIGHT_RADIUS else gm.Fog.UNSEEN
+		var want: int = gm.Fog.VISIBLE if in_sight else gm.Fog.UNSEEN
 		if fog != want:
-			bad.append([axial, d, fog])
+			bad.append([axial, in_sight, fog])
 		if fog == gm.Fog.VISIBLE:
 			visible += 1
 			if not gm.galaxy_data["systems"][axial].explored:
 				bad.append([axial, "visible but not explored"])
 	_check(bad.is_empty(), "wrong fog for %d hexes, first %s" % [bad.size(), bad.slice(0, 3)])
-	_check(visible == 37, "%d hexes visible, expected 37 (radius 3)" % visible)
+	_check(visible == 66, "%d hexes visible, expected 66 (union of the two ships' radius-3 discs)" % visible)
 	world.queue_free()
 	await process_frame
 
@@ -1062,6 +1087,7 @@ func _test_sight_remembers() -> void:
 	var world: Node = await _make_world()
 	var gm = world.get_node("GalaxyManager")
 	var start := HexCoords.tile_to_axial(world.current_hex)
+	var start2 := HexCoords.tile_to_axial(world.ships[1].hex)  # the other ship never moves
 	await _press_move("move_north", world)
 	await _press_move("move_north", world)
 	var now := HexCoords.tile_to_axial(world.current_hex)
@@ -1069,8 +1095,10 @@ func _test_sight_remembers() -> void:
 	var counts := {gm.Fog.UNSEEN: 0, gm.Fog.SEEN: 0, gm.Fog.VISIBLE: 0}
 	var bad := []
 	for axial in gm.galaxy_data["systems"]:
-		var near_now: bool = HexCoords.distance(now, axial) <= gm.SIGHT_RADIUS
-		var seen_before: bool = HexCoords.distance(start, axial) <= gm.SIGHT_RADIUS
+		var near_now: bool = HexCoords.distance(now, axial) <= gm.SIGHT_RADIUS \
+			or HexCoords.distance(start2, axial) <= gm.SIGHT_RADIUS  # ship 2 never moves
+		var seen_before: bool = HexCoords.distance(start, axial) <= gm.SIGHT_RADIUS \
+			or HexCoords.distance(start2, axial) <= gm.SIGHT_RADIUS
 		var mid: bool = HexCoords.distance(start + (now - start) / 2, axial) <= gm.SIGHT_RADIUS
 		var want: int = gm.Fog.VISIBLE if near_now else (gm.Fog.SEEN if (seen_before or mid) else gm.Fog.UNSEEN)
 		var fog: int = gm.fog_at_axial(axial)
@@ -1139,6 +1167,252 @@ func _test_sight_fog_on_map() -> void:
 		if on_map[1] != gm.fog_at_axial(axial) or on_map[0] != gm.galaxy_data["systems"][axial].visited:
 			bad.append([tile, on_map, gm.fog_at_axial(axial)])
 	_check(bad.is_empty(), "texture disagrees for %d cells, first %s" % [bad.size(), bad.slice(0, 3)])
+	world.queue_free()
+	await process_frame
+
+
+# ---------------------------------------------------------------- fleet
+# Two ships start in the galaxy: orders, fuel and sight are per ship, and the
+# player selects which ship to order in the fleet menu. Seed 42 fixtures:
+# ship 1 at tile (10, 5) (axial (10, 0)), ship 2 at tile (12, 1) (axial
+# (12, -5)), five hexes apart.
+
+## A passable, unoccupied hex exactly `dist` steps from the ship, with a
+## shortest route of exactly that length. The first hit in the fixed neighbor
+## order is stable across runs because seed 42 is fixed.
+func _find_target(world: Node, ship_idx: int, dist: int) -> Vector2i:
+	var gm = world.get_node("GalaxyManager")
+	var ship: Ship = world.ships[ship_idx]
+	var base := HexCoords.tile_to_axial(ship.hex)
+	for a in HexCoords.cells_around(base, dist):
+		if HexCoords.distance(base, a) != dist:
+			continue
+		if not gm.is_passable_axial(a):
+			continue
+		var occupied := false
+		for s in world.ships:
+			if HexCoords.tile_to_axial(s.hex) == a:
+				occupied = true
+				break
+		if occupied:
+			continue
+		var path = Pathfinder.find_path(base, a, func(x: Vector2i) -> bool: return world._passable_for_ship(ship, x))
+		if path != null and path.size() - 1 == dist:
+			return HexCoords.axial_to_tile(a)
+	return Vector2i.MIN  # no such hex; the caller checks
+
+
+func _test_fleet_roster_starts() -> void:
+	var world: Node = load("res://src/world.tscn").instantiate()
+	root.add_child(world)
+	await process_frame
+	var gm = world.get_node("GalaxyManager")
+	var layer: TileMapLayer = world.get_node("hex_map_layer")
+	_check(world.ships.size() == 2, "fleet has %d ships, expected 2" % world.ships.size())
+	_check(world.ships[0].hex == Vector2i(10, 5), "ship 1 at %s, expected (10, 5)" % [world.ships[0].hex])
+	_check(world.ships[1].hex == Vector2i(12, 1), "ship 2 at %s, expected (12, 1)" % [world.ships[1].hex])
+	_check(world.ships[0].hex != world.ships[1].hex, "both ships start on the same hex")
+	_check(world.ship_nodes.size() == 2, "fleet has %d scene nodes, expected 2" % world.ship_nodes.size())
+	for i in world.ships.size():
+		var axial := HexCoords.tile_to_axial(world.ships[i].hex)
+		_check(gm.is_passable_axial(axial), "ship %d starts on impassable %s" % [i, axial])
+		_check(gm.get_system_at(world.ships[i].hex).visited, "ship %d start %s not visited" % [i, world.ships[i].hex])
+		var expect: Vector2 = layer.to_global(layer.map_to_local(world.ships[i].hex))
+		_check(world.ship_nodes[i].global_position.distance_to(expect) < 0.01, "ship %d node at %s, expected %s" % [i, world.ship_nodes[i].global_position, expect])
+	_check(world.selected_ship == null, "a ship is selected before the player picks one")
+	_check(world.move_button.disabled, "Move To should be disabled with no selection")
+	world.queue_free()
+	await process_frame
+
+
+func _test_fleet_menu() -> void:
+	var world: Node = load("res://src/world.tscn").instantiate()
+	root.add_child(world)
+	await process_frame
+	var menu: Control = world.get_node("hud_CanvasLayer/FleetMenu")
+	_check(not menu.visible, "fleet menu visible before it is opened")
+	world._on_fleet_pressed()
+	_check(menu.visible, "fleet menu did not open")
+	var rows: VBoxContainer = menu.get_node("Panel/Margin/VBox/Rows")
+	_check(rows.get_child_count() == 2, "menu lists %d rows, expected 2" % rows.get_child_count())
+	var row0: HBoxContainer = rows.get_child(0)
+	_check((row0.get_child(0) as Label).text.contains(world.ships[0].name), "first row: '%s'" % (row0.get_child(0) as Label).text)
+	var row1: HBoxContainer = rows.get_child(1)
+	_check((row1.get_child(0) as Label).text.contains(world.ships[1].name), "second row: '%s'" % (row1.get_child(0) as Label).text)
+	(rows.get_child(1).get_child(1) as Button).pressed.emit()
+	_check(not menu.visible, "menu did not close on selection")
+	_check(world.selected_ship == world.ships[1], "selecting row 2 selected '%s'" % [world.selected_ship])
+	# Reopen: the selected ship's Select button is disabled.
+	world._on_fleet_pressed()
+	_check(menu.visible, "fleet menu did not reopen")
+	rows = menu.get_node("Panel/Margin/VBox/Rows")
+	_check((rows.get_child(1).get_child(1) as Button).disabled, "selected ship's Select button not disabled")
+	var esc := InputEventKey.new()
+	esc.keycode = KEY_ESCAPE
+	esc.physical_keycode = KEY_ESCAPE
+	esc.pressed = true
+	root.push_input(esc)
+	await process_frame
+	_check(not menu.visible, "Esc did not close the fleet menu")
+	world.queue_free()
+	await process_frame
+
+
+func _test_fleet_selection_retargets_orders() -> void:
+	var world: Node = load("res://src/world.tscn").instantiate()
+	root.add_child(world)
+	await process_frame
+	world.select_ship(world.ships[0])
+	var t1 := Vector2i(10, -5)
+	world._on_move_pressed()
+	world._on_tile_clicked(t1)
+	_check(world.standing_order == t1, "ship 1's order not set to %s" % [t1])
+	# Switching ships re-targets the order API at the other ship.
+	world.select_ship(world.ships[1])
+	_check(world.standing_order == null, "proxy still shows ship 1's order after selecting ship 2")
+	_check(world.move_button.text == "Move To", "button should read Move To for ship 2, reads '%s'" % world.move_button.text)
+	# Ship 2 gets its own order.
+	var t2 := _find_target(world, 1, 2)
+	_check(t2 != Vector2i.MIN, "fixture: no valid target for ship 2 in seed 42")
+	world._on_move_pressed()
+	world._on_tile_clicked(t2)
+	_check(world.standing_order == t2, "ship 2's order not set to %s" % [t2])
+	# Back to ship 1: its order survived the switch.
+	world.select_ship(world.ships[0])
+	_check(world.standing_order == t1, "ship 1's order lost after switching ships")
+	_check(world.ships[1].standing_order == t2, "ship 2's order changed by selecting ship 1")
+	world.queue_free()
+	await process_frame
+
+
+func _test_fleet_fuel_gauge() -> void:
+	var world: Node = load("res://src/world.tscn").instantiate()
+	root.add_child(world)
+	await process_frame
+	await process_frame
+	var bar: ProgressBar = world.get_node("hud_CanvasLayer/FuelBar")
+	_check(not bar.visible, "fuel gauge visible with no ship selected")
+	world.select_ship(world.ships[0])
+	await process_frame
+	_check(bar.visible, "fuel gauge not showing for the selected ship")
+	_check(int(bar.value) == world.ships[0].fuel, "gauge %s != ship 1 fuel %d" % [bar.value, world.ships[0].fuel])
+	world.select_ship(world.ships[1])
+	await process_frame
+	_check(int(bar.value) == world.ships[1].fuel, "gauge %s != ship 2 fuel %d" % [bar.value, world.ships[1].fuel])
+	# Deselecting keeps the focus (and the gauge) on the last selected ship.
+	world.select_ship(null)
+	await process_frame
+	_check(bar.visible, "fuel gauge should stay visible for the last selected ship")
+	_check(int(bar.value) == world.ships[1].fuel, "gauge %s != ship 2 fuel %d after deselect" % [bar.value, world.ships[1].fuel])
+	world.queue_free()
+	await process_frame
+
+
+func _test_fleet_order_display_follows_selection() -> void:
+	var world: Node = load("res://src/world.tscn").instantiate()
+	root.add_child(world)
+	await process_frame
+	var mat := (world.get_node("hex_map_layer") as TileMapLayer).material as ShaderMaterial
+	world.select_ship(world.ships[0])
+	var t1 := Vector2i(10, -5)
+	world._on_move_pressed()
+	world._on_tile_clicked(t1)
+	_check(mat.get_shader_parameter("has_move_target") == true, "ship 1's order not highlighted")
+	_check(world.order_label.text != "", "order label empty for ship 1's active order")
+	world.select_ship(world.ships[1])
+	_check(mat.get_shader_parameter("has_move_target") == false, "highlight not cleared for ship 2 (no order)")
+	_check(world.order_label.text == "", "label still shows ship 1's order: '%s'" % world.order_label.text)
+	var t2 := _find_target(world, 1, 2)
+	_check(t2 != Vector2i.MIN, "fixture: no valid target for ship 2 in seed 42")
+	world._on_move_pressed()
+	world._on_tile_clicked(t2)
+	_check(mat.get_shader_parameter("has_move_target") == true, "ship 2's order not highlighted")
+	_check(world.order_label.text.contains("(%d, %d)" % [t2.x, t2.y]), "label '%s' does not show ship 2's target" % world.order_label.text)
+	world.select_ship(world.ships[0])
+	_check(world.order_label.text.contains("(%d, %d)" % [t1.x, t1.y]), "label '%s' does not show ship 1's target after switching back" % world.order_label.text)
+	world.queue_free()
+	await process_frame
+
+
+func _test_fleet_order_to_occupied_hex_rejected() -> void:
+	var world: Node = load("res://src/world.tscn").instantiate()
+	root.add_child(world)
+	await process_frame
+	world.select_ship(world.ships[0])
+	var start: Vector2i = world.ships[0].hex
+	var fuel_before: int = world.ships[0].fuel
+	world._on_move_pressed()
+	world._on_tile_clicked(world.ships[1].hex)
+	_check(world.standing_order == null, "order to ship 2's hex was accepted")
+	_check(not world.awaiting_order_target, "still in selection mode after rejection")
+	_check(world.move_button.text == "Move To", "button should read Move To, reads '%s'" % world.move_button.text)
+	world._on_end_turn_pressed()
+	await process_frame
+	_check(world.ships[0].hex == start, "ship 1 moved to %s without a valid order" % [world.ships[0].hex])
+	_check(world.ships[0].fuel == fuel_before, "fuel changed without a move")
+	world.queue_free()
+	await process_frame
+
+
+func _test_fleet_passability() -> void:
+	var world: Node = load("res://src/world.tscn").instantiate()
+	root.add_child(world)
+	await process_frame
+	var a1 := HexCoords.tile_to_axial(world.ships[0].hex)
+	var a2 := HexCoords.tile_to_axial(world.ships[1].hex)
+	_check(world._passable_for_ship(world.ships[0], a1), "ship 1's own hex must stay passable to ship 1")
+	_check(world._passable_for_ship(world.ships[1], a2), "ship 2's own hex must stay passable to ship 2")
+	_check(not world._passable_for_ship(world.ships[0], a2), "ship 2's hex must block ship 1")
+	_check(not world._passable_for_ship(world.ships[1], a1), "ship 1's hex must block ship 2")
+	# Asteroid fields stay impassable for everyone (axial (7, -5) in seed 42).
+	var asteroid := HexCoords.tile_to_axial(Vector2i(7, -2))
+	_check(not world._passable_for_ship(world.ships[0], asteroid), "asteroid field passable to ship 1")
+	_check(not world._passable_for_ship(world.ships[1], asteroid), "asteroid field passable to ship 2")
+	world.queue_free()
+	await process_frame
+
+
+func _test_fleet_ship2_trip() -> void:
+	# Per-ship order execution: ship 2 travels a two-hex order over two turns
+	# while ship 1, with no order, stays put and spends no fuel.
+	var world: Node = load("res://src/world.tscn").instantiate()
+	root.add_child(world)
+	await process_frame
+	world.select_ship(world.ships[1])
+	var target := _find_target(world, 1, 2)
+	_check(target != Vector2i.MIN, "fixture: no valid target for ship 2 in seed 42")
+	var fuel_before: int = world.ships[1].fuel
+	world._on_move_pressed()
+	world._on_tile_clicked(target)
+	_check(world.ships[1].standing_order == target, "order not set to %s" % [target])
+	var turns := 0
+	while world.ships[1].standing_order != null and turns < 10:
+		world._on_end_turn_pressed()
+		await process_frame
+		turns += 1
+	_check(turns == 2, "ship 2's trip took %d turns, expected 2" % turns)
+	_check(world.ships[1].hex == target, "ship 2 at %s, expected %s" % [world.ships[1].hex, target])
+	_check(world.ships[1].fuel < fuel_before, "fuel did not decrease over the trip")
+	_check(world.ships[0].hex == Vector2i(10, 5), "ship 1 moved to %s without an order" % [world.ships[0].hex])
+	_check(world.ships[0].fuel == 200, "ship 1 fuel is %d, expected the full 200" % world.ships[0].fuel)
+	world.queue_free()
+	await process_frame
+
+
+func _test_fleet_click_deselects() -> void:
+	var world: Node = load("res://src/world.tscn").instantiate()
+	root.add_child(world)
+	await process_frame
+	var gm = world.get_node("GalaxyManager")
+	world.select_ship(world.ships[1])
+	_check(not world.move_button.disabled, "Move To disabled for a selected ship")
+	_check(gm.get_system_at(world.ships[1].hex) != null, "fixture: no system on ship 2's hex")
+	world._on_tile_clicked(world.ships[1].hex)
+	_check(world.selected_ship == null, "clicking a system should deselect the ship")
+	_check(world.move_button.disabled, "Move To should be disabled after deselection")
+	# Deselecting must not move the camera focus back to ship 1.
+	_check(world.focus_ship == world.ships[1], "camera focus should stay on ship 2 after deselecting")
+	_check(world.get_focus_ship_node() == world.ship_nodes[1], "camera focus node should stay on ship 2")
 	world.queue_free()
 	await process_frame
 

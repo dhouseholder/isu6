@@ -22,6 +22,7 @@ The player pilots a small ship, drawn as a space shrimp, across a procedurally g
 The demo supports:
 - starting a game from a title screen
 - moving around a 721-hex galaxy generated from a seed
+- **controlling a fleet of ships** (two at start) — select a ship, give it orders; each has its own fuel tank
 - **turn-based movement** — set a standing order for any hex; each turn the ship moves one hex along the shortest route to it
 - spending fuel on each jump
 - uncovering the map through fog of war
@@ -49,7 +50,7 @@ Title screen ──START──▶ World (exploration)
   - The title card ("ISU-6 Tech Demo aka SPACE SHRIMP") fades in.
   - Then "Choose your fate:" appears with **QUIT** and **START** buttons, fading in one after another.
   - A music track plays.
-- **World** (`src/world.tscn`): the exploration screen. It has no exit or end state; the run continues until the window is closed.
+- **World** (`src/world.tscn`): the exploration screen. It has no exit or end state; the run continues until the window is closed. Its HUD includes the system info panel and the fleet menu (section 8).
 
 **Missing:** pause menu, game-over screen, win screen, and a way back to the title.
 
@@ -59,12 +60,12 @@ Title screen ──START──▶ World (exploration)
 
 **Implemented:**
 
-1. **Look.** Everything within 3 hexes of the ship is visible.
+1. **Look.** Everything within 3 hexes of any of the player's ships is visible.
 2. **Inspect.** Click a visible hex to see its system in the info panel.
-3. **Set an order.** Click the **Move To** button, then click any hex in the galaxy as your destination. The destination is highlighted in yellow. Asteroid fields are impassable, and hexes with no route are rejected.
-4. **End turn.** Press the **End Turn** button to advance the turn. The ship moves one hex along the shortest path to the ordered destination, and the order carries on until the ship arrives.
-5. **Pay.** The jump costs 1–11 fuel.
-6. **Reveal.** The view moves with the ship; hexes left behind stay remembered on the map.
+3. **Set an order.** Pick a ship in the **Fleet** menu, then click the **Move To** button and click any hex in the galaxy as that ship's destination. The destination is highlighted in yellow. Asteroid fields, hexes occupied by another ship, and hexes with no route are rejected.
+4. **End turn.** Press the **End Turn** button to advance the turn. Each ship with a standing order moves one hex along its own shortest path to its ordered destination, in id order, and each order carries on until that ship arrives.
+5. **Pay.** Each jump costs 1–11 fuel from that ship's tank.
+6. **Reveal.** The view follows the selected ship; hexes left behind stay remembered on the map.
 
 **Proposed:** the loop needs a reason to jump and a way to recover fuel. For example, a star system's fuel resource could refill the tank when visited, which turns exploration into a route-planning puzzle between fuel stops. See section 13.
 
@@ -112,27 +113,29 @@ Resources are generated and shown in the info panel, but the player can't collec
 
 ---
 
-## 5. Player and movement
+## 5. Fleet and movement
 
-**Implemented** (`src/world.gd`, `scripts/turn_manager.gd`, `scripts/pathfinding.gd`):
-- **Ship:** a shrimp sprite (`gfx/shrimp.png`, 32×32).
-- **Start:** the ship starts on map cell (10, 5), 10 hexes from the galaxy's centre, on its right-hand side.
-- **Standing orders:** instead of one adjacent move per turn, the player sets a standing order: click the **Move To** button, then click any hex in the galaxy. The order persists across turns — on each turn the ship moves one hex along the shortest path to the destination, until it arrives and the order completes.
-- **Pathfinding:** the route is recomputed at the start of every turn by breadth-first search (`Pathfinder.find_path` in `scripts/pathfinding.gd`), all hops cost 1. Asteroid fields are impassable, so routes go around them; empty space, star systems and nebulae are passable.
-- **Rejected orders:** a destination that is off the galaxy, an asteroid field, or has no route is rejected at order time with a message, and the selection exits. The galaxy is static, so "no route" is permanent.
-- **Fuel:** each one-hex jump still costs 2d6−1 (1–11) from the seeded dice (section 6).
-- **Limits:** the ship can only move onto passable galaxy hexes, so it can't leave the galaxy.
-- **Camera:** follows the ship smoothly. The mouse wheel zooms.
+**Implemented** (`src/world.gd`, `scripts/ship.gd`, `scripts/turn_manager.gd`, `scripts/pathfinding.gd`):
+- **Ships:** each ship is a `Ship` (id, name, hex, fuel, standing order in `scripts/ship.gd`) drawn as a shrimp sprite (`gfx/shrimp.png`, 32×32). The world owns the roster and spawns one scene node per ship.
+- **Start:** the fleet starts with two ships, five hexes apart: ship 1 on map cell (10, 5) (axial (10, 0)) and ship 2 on map cell (12, 1) (axial (12, −5)). Both starts count as visited.
+- **Selection:** the player selects which ship to give orders to in the **Fleet** menu (section 8). With no ship selected, **Move To** is disabled and the fuel bar is hidden.
+- **Standing orders:** orders are per ship. Instead of one adjacent move per turn, the player sets a standing order for the selected ship: click the **Move To** button, then click any hex in the galaxy. The order persists across turns — on each turn the ship moves one hex along the shortest path to its destination, until it arrives and the order completes.
+- **One ship per hex:** a hex occupied by another ship is impassable to the player's ships, so two ships can never share a hex, and an order to an occupied hex is rejected. A ship's own hex stays passable to itself.
+- **Pathfinding:** each ship's route is recomputed at the start of every turn by breadth-first search (`Pathfinder.find_path` in `scripts/pathfinding.gd`), all hops cost 1, in ship id order. Routes are recomputed per ship, so a ship stalled behind a ship that just moved proceeds the following turn. Asteroid fields are impassable, so routes go around them; empty space, star systems and nebulae are passable.
+- **Rejected orders:** a destination that is off the galaxy, an asteroid field, occupied by another ship, or has no route is rejected at order time with a message, and the selection exits. The galaxy is static, so "no route" is permanent.
+- **Fuel:** each one-hex jump still costs 2d6−1 (1–11) from the seeded dice, out of that ship's own tank (section 6).
+- **Limits:** a ship can only move onto passable galaxy hexes, so it can't leave the galaxy.
+- **Camera:** follows the last selected ship smoothly (the first ship before any selection). Deselecting a ship does not move the camera; it keeps the focus until a different ship is selected in the fleet menu. The mouse wheel zooms.
 
 ---
 
 ## 6. Fuel
 
 **Implemented:**
-- **Starting fuel:** 200. Placing the ship at the start is free.
+- **Starting fuel:** 200 per ship. Placing the fleet at its starts is free.
 - **Jump cost:** two six-sided dice minus one, so 1–11 fuel per jump, about 6 on average. A full tank covers about 33 jumps.
-- **Seeded dice:** the dice use their own random stream, seeded from the galaxy seed. The same seed and the same moves always cost the same fuel.
-- **HUD:** a bar in the top-left corner shows the fuel left as a percentage.
+- **Seeded dice:** the dice use their own random stream, seeded from the galaxy seed, shared by the whole fleet and rolled in ship id order when a jump happens. The same seed and the same moves always cost the same fuel; ships that don't move roll nothing.
+- **HUD:** a bar in the top-left corner shows the selected ship's fuel left as a percentage of its 200; it is hidden while no ship is selected.
 
 **Missing:**
 - **Empty tank:** nothing happens at 0. The ship keeps moving and fuel goes negative.
@@ -146,11 +149,11 @@ Resources are generated and shown in the info panel, but the player can't collec
 
 | State | Meaning | Map shows |
 |---|---|---|
-| Visible | within 3 hexes of the ship now | full colour |
+| Visible | within 3 hexes of any ship now (the union of all ships' discs) | full colour |
 | Seen | in sight at some point, remembered | dimmed, with system icons still shown |
 | Unseen | never in sight | dark fog with a faint grid line, so the galaxy's shape shows |
 
-- **Flags:** each system has two. *Explored* means the system has been seen. *Visited* means the ship has been on its hex.
+- **Flags:** each system has two. *Explored* means the system has been seen. *Visited* means a ship has been on its hex.
 - **Visited hexes** get a green outline on the map.
 - **Tuning:** the fog's colour, how much remembered hexes are dimmed, and how much grid shows through are settings on the map material (`fog_color`, `seen_dim`, `unseen_outline_strength`).
 
@@ -161,15 +164,17 @@ Resources are generated and shown in the info panel, but the player can't collec
 ## 8. Interface
 
 **Implemented:**
-- **Fuel bar** (top left, 240×100): fuel as a percentage of 200.
-- **End Turn button** (bottom left): press to advance the turn; with an active standing order the ship moves one hex along it.
-- **Move To / Cancel button** (bottom left, next to End Turn): drives the standing-order state machine.
+- **Fuel bar** (top left, 240×100): the last selected ship's fuel as a percentage of 200. It stays visible after a ship is deselected; it is hidden only before any ship has been selected.
+- **End Turn button** (bottom left): press to advance the turn; each ship with an active standing order moves one hex along it.
+- **Move To / Cancel button** (bottom left, next to End Turn): drives the standing-order state machine for the selected ship, and is disabled until a ship is selected.
   - No order, not selecting: the label is **Move To**. Press to enter destination selection; the label becomes **Cancel**.
   - Selecting: the label is **Cancel**. Click any galaxy hex to set it as the ordered destination, or press the button to abort the selection.
   - Order active, not selecting: the label is **Cancel**. Press to clear the order and its highlight.
   - The ordered destination is highlighted in yellow for the life of the order.
-- **HUD layout:** the End Turn (200×60) and Move To (120×60) buttons are scene nodes in `src/world.tscn`, anchored to the bottom-left corner so they stay pinned to the corner at any window size. The fuel bar sits 240×100 in the top left, and the system info panel is 560px wide in the top right.
-- **Order label** (above the button row): shows the active order's destination and the remaining distance in hexes; empty when there is no order.
+- **Fleet button** (bottom left, above the End Turn button) and the **Fleet menu** (`src/ui/fleet_menu.tscn`): the menu lists one row per ship with its name, tile position and current order, each with a **Select** button; the selected ship's row is marked. Selecting a row makes that ship the one the player orders and closes the menu; it also closes with its × button or Esc. The **Fleet** button reopens it.
+- **HUD layout:** the End Turn (200×60) and Move To (120×60) buttons sit in a row, and the Fleet (120×60) button sits above the End Turn button. All are scene nodes in `src/world.tscn`, anchored to the bottom-left corner so they stay pinned to the corner at any window size. The fuel bar sits 240×100 in the top left, and the system info panel is 560px wide in the top right.
+- **Order label** (above the button row): shows the selected ship's order's destination and the remaining distance in hexes; empty when the selected ship has no order. The label and the yellow highlight both track the selected ship.
+- **Clicking a system deselects the current ship**, so inspecting the map takes the controls off the ship until one is picked again. The camera and fuel gauge keep the focus on that ship regardless.
 - **System info panel** (top right, 560px wide, `src/ui/system_info_panel.tscn`):
   - Opens when the player clicks a hex **in sight**. Clicking a remembered or unseen hex does nothing.
   - A star system shows its name, type, planet, danger (out of 5), resources and status. Other types show only their type and status.
@@ -243,19 +248,21 @@ The title card currently reads *"Property of Vengde Soft — Not for Distributio
 |---|---|
 | `scripts/galaxy_generator.gd` | `GalaxyGenerator`: builds the galaxy data from a seed |
 | `scripts/hex_coords.gd` | `HexCoords`: hex distance, ranges, axial and tile conversion, and the fixed six-neighbor direction order `HEX_DIRS` |
+| `scripts/ship.gd` | `Ship`: one ship's data — id, name, hex, fuel and standing order; pure data, no scene and no randomness |
 | `scripts/pathfinding.gd` | `Pathfinder`: pure breadth-first shortest paths over the axial grid; passability is injected as a callable so it has no scene access |
 | `scripts/turn_manager.gd` | `TurnManager`: tracks turn phase (input vs resolve), queues and resolves movement orders |
-| `src/logic/map_applier.gd` | `GalaxyManager`: paints tiles, tracks visited and sight, feeds the map shader; `is_passable_axial` reports which hexes the ship may occupy |
-| `src/world.gd` | movement, fuel, clicks, wiring between parts |
+| `src/logic/map_applier.gd` | `GalaxyManager`: paints tiles, tracks visited and sight, feeds the map shader; `is_passable_axial` reports which hexes a ship may occupy; `update_fleet_sight` computes the fleet's union sight (visible = within 3 hexes of any ship) |
+| `src/world.gd` | the fleet roster and per-ship orders, fuel, selection, clicks, wiring between parts |
 | `src/world.gdshader` | hex outlines, hover, visited outlines, fog of war |
 | `src/background.gdshader` | background crop to the galaxy hexagon |
 | `src/ui/system_info_panel.gd` | info panel |
+| `src/ui/fleet_menu.gd` | fleet menu: one row per ship with position and order, selection, ×/Esc to close |
 
 **Determinism:** all randomness that affects a run comes from the galaxy seed. Pathfinding is deterministic too: the breadth-first search always visits neighbors in the fixed order of `HexCoords.HEX_DIRS`, so the same galaxy and the same order always give the same route.
 
 ### 10.2 Tests
 
-- `tests/test_galaxy_generator.gd` runs headless. It covers generation (including a golden snapshot for seed 42), coordinates, the map, clicks, the info panel, fuel, fog of war, standing orders (distant travel, rejection, cancelling) and pure pathfinding tests (straight lines, detours, unreachable goals, real seed-42 routes).
+- `tests/test_galaxy_generator.gd` runs headless. It covers generation (including a golden snapshot for seed 42), coordinates, the map, clicks, the info panel, fuel, fog of war, standing orders (distant travel, rejection, cancelling), the fleet (starts, menu, per-ship orders, per-ship passability, the fuel gauge) and pure pathfinding tests (straight lines, detours, unreachable goals, real seed-42 routes).
 - **Clicks are pushed in window coordinates.** `push_input` on the root window expects screen (window) pixel positions, but the tile positions the tests compute are canvas coordinates. Under the project's `canvas_items` stretch the two differ — headless runs use a 64×64 window over a 1600×1600 canvas — so `_click_tile` converts the position with the root window's final transform before pushing.
 - **Local runs use one Godot process per test.** Run `.\tools\run_tests.ps1` (Godot 4.7.2 from `d:\.godot\bin`). The runner asks the suite for its test list, then starts one headless Godot process per test and prints each test's output under a `==> name` header.
 - **Watchdog: every test has a 30-second timeout.** If a test is still running when its time is up, the runner kills the process and prints `TIMEOUT <name> — killed by the watchdog after 30s`; the test counts as failed. Single-process runs (the whole suite, or a golden-snapshot update) carry the same per-test timer inside the harness, which aborts the run at the first timeout.
@@ -334,3 +341,4 @@ These are design decisions to make; the code doesn't answer them yet.
 10. **Density:** should every galaxy have exactly the same number of systems, or is the current 20–59 range fine?
 11. **Sight:** should sight radius stay fixed at 3, or be upgradeable?
 12. **The world's story:** who is the shrimp, and what is "ISU-6"? The setting isn't written down anywhere in the project.
+13. **Fleet growth:** how does the fleet grow past the two starting ships? The data structures already support more than two, but acquisition mechanics (buying, rescuing, building) are out of scope for the current round.
