@@ -1,3 +1,4 @@
+class_name World
 extends Node2D
 
 ## Emitted when a clicked tile has a system. The HUD's SystemInfoPanel shows it.
@@ -7,7 +8,7 @@ signal system_selected(system: Dictionary)
 ## deselection). The camera and the HUD follow the selected ship.
 signal ship_selection_changed
 
-@onready var hex_map_layer: TileMapLayer = $hex_map_layer
+@onready var hex_map: HexMap = $hex_map
 @onready var move_button: Button = $hud_CanvasLayer/MoveButton
 @onready var end_turn_button: Button = $hud_CanvasLayer/EndTurnButton
 @onready var fleet_button: Button = $hud_CanvasLayer/FleetButton
@@ -44,7 +45,6 @@ var turn_manager: TurnManager
 ## Order selection state
 var awaiting_order_target := false
 var order_label: Label = null
-var map_shader: ShaderMaterial = null
 
 
 ## The ship the single-ship proxies refer to: the selected ship, or the
@@ -83,7 +83,7 @@ func _ready() -> void:
 	_build_fleet()
 
 	var info_panel = $hud_CanvasLayer/SystemInfoPanel
-	hex_map_layer.tile_clicked.connect(_on_tile_clicked)
+	hex_map.tile_clicked.connect(_on_tile_clicked)
 	system_selected.connect(info_panel.show_system)
 	$GalaxyManager.system_visited.connect(info_panel.refresh_if_showing)
 	$GalaxyManager.sight_changed.connect(_on_sight_changed)
@@ -95,12 +95,6 @@ func _ready() -> void:
 	for s in ships:
 		$GalaxyManager.mark_visited(s.hex)
 	$GalaxyManager.update_fleet_sight(_fleet_centers())
-
-	# Set up map shader for order destination highlighting. Start with the
-	# highlight explicitly off: no order is active yet.
-	map_shader = $hex_map_layer.material as ShaderMaterial
-	map_shader.set_shader_parameter("has_move_target", false)
-	map_shader.set_shader_parameter("move_target_world_pos", Vector2.ZERO)
 
 	# The End Turn, Move To and Fleet buttons are scene nodes anchored to the
 	# bottom-left corner; wire their pressed signals here.
@@ -235,9 +229,7 @@ func _update_ship_position(ship: Ship) -> void:
 	var node := _ship_node(ship)
 	if node == null:
 		return
-	var local_pos: Vector2 = hex_map_layer.map_to_local(ship.hex)
-	var global_pos: Vector2 = hex_map_layer.to_global(local_pos)
-	node.global_position = global_pos
+	node.global_position = hex_map.center_of(ship.hex)
 
 
 ## Each jump to a neighbouring hex costs two dice minus one (1 to 11) fuel.
@@ -255,8 +247,7 @@ static func fuel_seed_for(galaxy_seed: int) -> int:
 
 
 func _hex_exists(hex_coord: Vector2i) -> bool:
-	var source_id := hex_map_layer.get_cell_source_id(hex_coord)
-	return source_id != -1
+	return $GalaxyManager.get_system_at(hex_coord) != null
 
 
 ## A hex is walkable for `ship` if the galaxy allows it and no *other* ship
@@ -416,15 +407,9 @@ func _update_order_label() -> void:
 ## Show yellow highlight on the ordered destination hex. It stays up for the
 ## life of the order; see _clear_highlight().
 func _highlight_order(pos: Vector2i) -> void:
-	if map_shader == null:
-		return
-	var local_pos: Vector2 = hex_map_layer.map_to_local(pos)
-	var global_pos: Vector2 = hex_map_layer.to_global(local_pos)
-	map_shader.set_shader_parameter("move_target_world_pos", global_pos)
-	map_shader.set_shader_parameter("has_move_target", true)
+	hex_map.set_order_target(pos)
 
 
 ## Clear the destination highlight (leaves the order and its label alone).
 func _clear_highlight() -> void:
-	if map_shader != null:
-		map_shader.set_shader_parameter("has_move_target", false)
+	hex_map.set_order_target(null)
