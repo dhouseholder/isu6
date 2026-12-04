@@ -182,6 +182,16 @@ func get_system_at(tile: Vector2i):
 	return systems.get(HexCoords.tile_to_axial(tile))
 
 
+## True if the ship may occupy the axial position: it holds a system and the
+## system is not an asteroid field. Empty space, star systems and nebulae
+## are all passable; off-galaxy positions are not.
+func is_passable_axial(axial: Vector2i) -> bool:
+	var system = galaxy_data.get("systems", {}).get(axial)
+	if system == null:
+		return false
+	return system.type != GalaxyGenerator.SystemType.ASTEROID_FIELD
+
+
 ## Marks the system at a tile as visited (and explored: being there explores
 ## it). Emits system_visited the first time. Returns the system, or null if
 ## the tile has none.

@@ -15,14 +15,18 @@ var fuel_rng := RandomNumberGenerator.new()
 
 ## Turn-based movement system
 var turn_manager: TurnManager
-var pending_move: Variant = null
+## Standing order: the hex (tile coords) the ship is travelling to. The order
+## persists across turns: each turn the ship moves one hex along the shortest
+## path to it, until it arrives. null when there is no order.
+var standing_order: Variant = null
 
-## Move selection state
-var awaiting_move_target := false
-var move_target_hex: Variant = null
+## Order selection state
+var awaiting_order_target := false
 var move_button: Button = null
 var end_turn_button: Button = null
+var order_label: Label = null
 var map_shader: ShaderMaterial = null
+
 
 func _ready() -> void:
 	turn_manager = TurnManager.new()
@@ -42,8 +46,11 @@ func _ready() -> void:
 	$GalaxyManager.mark_visited(current_hex)  # the starting hex counts as visited
 	$GalaxyManager.update_sight(current_hex)
 	
-	# Set up map shader for move target highlighting
+	# Set up map shader for order destination highlighting. Start with the
+	# highlight explicitly off: no order is active yet.
 	map_shader = $hex_map_layer.material as ShaderMaterial
+	map_shader.set_shader_parameter("has_move_target", false)
+	map_shader.set_shader_parameter("move_target_world_pos", Vector2.ZERO)
 	
 	# Add End Turn button to HUD (bottom of screen, out of the way of clicks)
 	end_turn_button = Button.new()
@@ -53,33 +60,50 @@ func _ready() -> void:
 	end_turn_button.pressed.connect(_on_end_turn_pressed)
 	$hud_CanvasLayer.add_child(end_turn_button)
 	
-	# Add Move button next to End Turn
+	# Add Go To / Cancel button next to End Turn
 	move_button = Button.new()
-	move_button.text = "Move"
+	move_button.text = "Go To"
 	move_button.position = Vector2(115, 300)
 	move_button.size = Vector2(60, 30)
 	move_button.pressed.connect(_on_move_pressed)
 	$hud_CanvasLayer.add_child(move_button)
+	
+	# Label below the buttons showing the active standing order
+	order_label = Label.new()
+	order_label.position = Vector2(10, 335)
+	order_label.size = Vector2(400, 20)
+	$hud_CanvasLayer.add_child(order_label)
 
 
 func _process(_delta: float) -> void:
-	# Keyboard movement removed; use Move button + tile click instead
+	# Keyboard movement removed; use the Go To button + tile click instead
 	pass
 
 
 func _execute_turn() -> void:
-	# Execute the pending movement
-	if pending_move != null:
-		current_hex = pending_move
-		_update_player_position()
-		_spend_jump_fuel()
-		$GalaxyManager.mark_visited(current_hex)
-		$GalaxyManager.update_sight(current_hex)
-		print("Moved to", current_hex)
-		pending_move = null
-	
-	# Clear any move target highlight
-	_clear_move_target()
+	# Execute the standing order: one hex along the recomputed shortest path.
+	if standing_order != null:
+		var gm = $GalaxyManager
+		var goal_axial := HexCoords.tile_to_axial(standing_order)
+		var path = Pathfinder.find_path(HexCoords.tile_to_axial(current_hex), goal_axial, func(a: Vector2i) -> bool: return gm.is_passable_axial(a))
+		if path != null and path.size() > 1:
+			current_hex = HexCoords.axial_to_tile(path[1])
+			_update_player_position()
+			_spend_jump_fuel()
+			gm.mark_visited(current_hex)
+			gm.update_sight(current_hex)
+			print("Moved to", current_hex)
+			if current_hex == standing_order:
+				# Arrived: the order is done
+				_clear_standing_order()
+			else:
+				_update_order_label()
+		elif path != null:
+			# Already at the destination (defensive: orders are validated at
+			# order time, so this is not expected to happen)
+			_clear_standing_order()
+		# path == null: defensive only; order-time validation makes this
+		# unreachable. The order is kept and the ship does not move.
 	
 	# Reset for next turn
 	turn_manager.reset_for_turn()
@@ -89,16 +113,22 @@ func _on_end_turn_pressed() -> void:
 	turn_manager.end_player_turn()
 
 
+## The Go To / Cancel button drives the standing-order state machine:
+## no order, not selecting: "Go To" (press to enter selection).
+## Selecting: "Cancel" (press to abort the selection).
+## Order active, not selecting: "Cancel" (press to clear the order).
 func _on_move_pressed() -> void:
-	# If already in move selection, cancel and clear highlight
-	if awaiting_move_target:
-		_clear_move_target()
+	if awaiting_order_target:
+		_exit_order_selection()
+		return
+	if standing_order != null:
+		_clear_standing_order()
 		return
 	
-	# Enter move target selection mode
-	awaiting_move_target = true
+	# Enter destination selection mode
+	awaiting_order_target = true
 	move_button.text = "Cancel"
-	print("Select an adjacent hex as move destination")
+	print("Select any hex as the travel destination")
 
 
 func _update_player_position() -> void:
@@ -127,11 +157,12 @@ func _hex_exists(hex_coord: Vector2i) -> bool:
 
 
 ## Only systems in the player's sight can be selected; remembered (seen) and
-## unseen hexes ignore clicks.
+## unseen hexes ignore clicks. In order selection mode, clicks bypass the
+## sight check: any galaxy hex may be the destination.
 func _on_tile_clicked(pos: Vector2i) -> void:
-	# Check if we're selecting a move target
-	if awaiting_move_target:
-		_select_move_target(pos)
+	# Check if we're selecting an order target
+	if awaiting_order_target:
+		_select_order_target(pos)
 		return
 	
 	if not $GalaxyManager.is_in_sight(pos):
@@ -151,36 +182,69 @@ func _on_sight_changed() -> void:
 			info_panel.close()
 
 
-## Check if the tile is adjacent to the current hex (flat-top hex grid)
-func _is_adjacent(to_hex: Vector2i) -> bool:
-	# Adjacent hexes differ by exactly 1 in hex distance
-	var distance := HexCoords.distance(HexCoords.tile_to_axial(current_hex), HexCoords.tile_to_axial(to_hex))
-	return distance == 1
-
-
-## Player clicked a hex while in move-target selection mode
-func _select_move_target(pos: Vector2i) -> void:
+## Player clicked a hex while in order-target selection mode. A destination
+## is valid if it exists in the galaxy, is passable (not an asteroid field)
+## and is reachable. Anything else is rejected and exits selection.
+func _select_order_target(pos: Vector2i) -> void:
 	if not _hex_exists(pos):
-		print("Cannot move to empty space")
-		_clear_move_target()
+		print("Cannot order travel to empty space")
+		_exit_order_selection()
 		return
 	
-	if not _is_adjacent(pos):
-		print("Cannot move there — too far; only adjacent hexes are allowed")
-		_clear_move_target()
+	var gm = $GalaxyManager
+	var goal_axial := HexCoords.tile_to_axial(pos)
+	if not gm.is_passable_axial(goal_axial):
+		print("Cannot travel there — asteroid fields are impassable")
+		_exit_order_selection()
 		return
 	
-	# Valid adjacent target — accept it
-	move_target_hex = pos
-	pending_move = pos
-	awaiting_move_target = false
-	move_button.text = "Move"
-	_highlight_move_target(pos)
-	print("Move target set to", pos)
+	var path = Pathfinder.find_path(HexCoords.tile_to_axial(current_hex), goal_axial, func(a: Vector2i) -> bool: return gm.is_passable_axial(a))
+	if path == null:
+		print("No route to", pos)
+		_exit_order_selection()
+		return
+	
+	# Valid destination — accept the standing order
+	standing_order = pos
+	_exit_order_selection()
+	_highlight_order(pos)
+	_update_order_label()
+	print("Order: move to tile(%d, %d), %d hexes away" % [pos.x, pos.y, path.size() - 1])
 
 
-## Show yellow highlight on the move target hex
-func _highlight_move_target(pos: Vector2i) -> void:
+## Exit selection mode, restoring the button label for the current state.
+func _exit_order_selection() -> void:
+	awaiting_order_target = false
+	_refresh_move_button()
+
+
+## Clear the active standing order (cancelled or arrived).
+func _clear_standing_order() -> void:
+	standing_order = null
+	_clear_highlight()
+	_update_order_label()
+	_refresh_move_button()
+
+
+## Button label for the state: "Cancel" while selecting or while an order is
+## active, "Go To" otherwise.
+func _refresh_move_button() -> void:
+	move_button.text = "Cancel" if (awaiting_order_target or standing_order != null) else "Go To"
+
+
+## Shows the active order and its remaining distance; empty when there is no
+## order.
+func _update_order_label() -> void:
+	if standing_order == null:
+		order_label.text = ""
+		return
+	var remaining := HexCoords.distance(HexCoords.tile_to_axial(current_hex), HexCoords.tile_to_axial(standing_order))
+	order_label.text = "Order: travel to (%d, %d), %d hexes left" % [standing_order.x, standing_order.y, remaining]
+
+
+## Show yellow highlight on the ordered destination hex. It stays up for the
+## life of the order; see _clear_highlight().
+func _highlight_order(pos: Vector2i) -> void:
 	if map_shader == null:
 		return
 	var local_pos: Vector2 = hex_map_layer.map_to_local(pos)
@@ -189,10 +253,7 @@ func _highlight_move_target(pos: Vector2i) -> void:
 	map_shader.set_shader_parameter("has_move_target", true)
 
 
-## Clear the move target highlight
-func _clear_move_target() -> void:
-	awaiting_move_target = false
-	move_target_hex = null
-	move_button.text = "Move"
+## Clear the destination highlight (leaves the order and its label alone).
+func _clear_highlight() -> void:
 	if map_shader != null:
 		map_shader.set_shader_parameter("has_move_target", false)
