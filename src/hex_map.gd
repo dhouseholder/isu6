@@ -1,0 +1,268 @@
+# hex_map.gd
+# The holo-table galaxy map: an unlit hex grid with fog-of-war tinting,
+# hover / visited / order overlays, and a small procedural graphic per
+# occupied system (star, nebula, asteroid field). Replaces the old
+# TileMapLayer + world.gdshader.
+class_name HexMap
+extends Node2D
+
+## Emitted when the player left-clicks a galaxy hex.
+signal tile_clicked(tile: Vector2i)
+
+const TILE_SIZE := Vector2(48, 48)
+
+## Look-pass tunables; the old world.gdshader parameters kept in one place.
+const VISIBLE_TINT := Color(1.0, 0.93, 0.72, 0.08)
+const SEEN_COLOR := Color(0.0, 0.188, 0.286, 0.45)
+const UNSEEN_COLOR := Color(0.02, 0.03, 0.06, 0.85)
+const OUTLINE_COLOR := Color(0.475, 0.0, 0.0, 1.0)
+const UNSEEN_OUTLINE_STRENGTH := 0.35
+const VISITED_COLOR := Color(0.25, 1.0, 0.35, 1.0)
+const VISITED_OUTLINE_THICKNESS := 2.0
+const HOVER_COLOR := Color(1.0, 1.0, 1.0, 0.4)
+const ORDER_COLOR := Color(1.0, 0.9, 0.0, 0.7)
+const ORDER_MARKER_COLOR := Color(1.0, 0.9, 0.0, 1.0)
+
+var _gm: Node
+var _tiles: Array[Vector2i] = []
+## Per-tile fog state (GalaxyManager.Fog value), same order as _tiles.
+var _fog: Array[int] = []
+var _visited: Array[Vector2i] = []
+var _hovered: Vector2i = Vector2i(-1, -1)
+var _order_target: Vector2i = Vector2i(-1, -1)
+
+var _grid: Node2D
+var _overlay: Node2D
+var _graphics: Array[Node2D] = []
+
+
+func _ready() -> void:
+	_gm = get_node_or_null("../GalaxyManager")
+	assert(_gm != null)
+	var systems: Dictionary = _gm.galaxy_data["systems"]
+	for axial in systems:
+		_tiles.append(HexCoords.axial_to_tile(axial))
+
+	_grid = GridLayer.new()
+	_grid.name = "grid"
+	_grid.map = self
+	add_child(_grid)
+
+	# One small graphic node per occupied system, between the fog faces and
+	# the overlay so the hover tint lands on top of it.
+	for axial in systems:
+		var system: Dictionary = systems[axial]
+		if system.type == GalaxyGenerator.SystemType.EMPTY:
+			continue
+		var g := SystemGraphic.new()
+		g.name = "System_%d_%d" % [axial.x, axial.y]
+		g.system = system
+		g.seed_value = _gm.galaxy_seed
+		g.position = HexCoords.tile_center(HexCoords.axial_to_tile(axial), TILE_SIZE)
+		add_child(g)
+		_graphics.append(g)
+
+	_overlay = OverlayLayer.new()
+	_overlay.name = "overlay"
+	_overlay.map = self
+	add_child(_overlay)
+
+	_gm.sight_changed.connect(_refresh_fog)
+	_gm.system_visited.connect(_on_system_visited)
+	_refresh_fog()
+
+
+func _on_system_visited(_system: Dictionary) -> void:
+	_refresh_fog()
+
+
+## Re-reads fog and visited state for every hex and redraws the grid, the
+## overlay and the system graphics' visibility.
+func _refresh_fog() -> void:
+	_fog = []
+	_visited = []
+	for i in _tiles.size():
+		var tile := _tiles[i]
+		_fog.append(_gm.fog_at(tile))
+		var system = _gm.get_system_at(tile)
+		if system != null and system.visited:
+			_visited.append(tile)
+	_grid.queue_redraw()
+	_overlay.queue_redraw()
+	for g in _graphics:
+		var fog: int = _gm.fog_at_axial(g.system.position)
+		if fog == _gm.Fog.VISIBLE:
+			g.visible = true
+			g.modulate.a = 1.0
+		elif fog == _gm.Fog.SEEN:
+			g.visible = true
+			g.modulate.a = 0.5
+		else:
+			g.visible = false
+
+
+func _process(_delta: float) -> void:
+	var tile := tile_at_point(get_global_mouse_position())
+	if _gm.get_system_at(tile) == null:
+		tile = Vector2i(-1, -1)
+	if tile != _hovered:
+		_hovered = tile
+		_overlay.queue_redraw()
+
+
+## _unhandled_input so HUD controls get the click first (as before).
+func _unhandled_input(event: InputEvent) -> void:
+	if not (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT):
+		return
+	var tile := tile_at_point(get_global_mouse_position())
+	if _gm.get_system_at(tile) == null:
+		return
+	get_viewport().set_input_as_handled()
+	tile_clicked.emit(tile)
+
+
+## Global position of a tile's hex center.
+func center_of(tile: Vector2i) -> Vector2:
+	return to_global(HexCoords.tile_center(tile, TILE_SIZE))
+
+
+## The tile whose hex contains the given global (canvas) position.
+func tile_at_point(world_pos: Vector2) -> Vector2i:
+	return HexCoords.tile_at_point(world_pos - global_position, TILE_SIZE)
+
+
+## Show the yellow order-destination highlight, or clear it with null.
+func set_order_target(tile) -> void:
+	_order_target = tile if tile != null else Vector2i(-1, -1)
+	_overlay.queue_redraw()
+
+
+# The fog faces and outlines: one hex per cell, tinted by fog state.
+class GridLayer extends Node2D:
+	var map: Node2D
+
+	func _draw() -> void:
+		var tiles: Array[Vector2i] = map._tiles
+		var fog: Array = map._fog
+		var size: Vector2 = map.TILE_SIZE
+		var polys: Array = []
+		for i in tiles.size():
+			var pts := HexCoords.hex_points(HexCoords.tile_center(tiles[i], size), size)
+			polys.append(pts)
+			var f: int = fog[i]
+			if f == map._gm.Fog.VISIBLE:
+				draw_colored_polygon(pts, map.VISIBLE_TINT)
+			elif f == map._gm.Fog.SEEN:
+				draw_colored_polygon(pts, map.SEEN_COLOR)
+			else:
+				draw_colored_polygon(pts, map.UNSEEN_COLOR)
+		for i in tiles.size():
+			var pts: PackedVector2Array = polys[i]
+			pts.append(pts[0])
+			var oc: Color = map.OUTLINE_COLOR
+			if fog[i] == map._gm.Fog.UNSEEN:
+				oc = map.UNSEEN_COLOR.lerp(map.OUTLINE_COLOR, map.UNSEEN_OUTLINE_STRENGTH)
+			draw_polyline(pts, oc, 1.0)
+
+
+# Visited outlines, the hover hex and the yellow order destination, on top
+# of the system graphics.
+class OverlayLayer extends Node2D:
+	var map: Node2D
+
+	func _draw() -> void:
+		var size: Vector2 = map.TILE_SIZE
+		for tile in map._visited:
+			var pts := HexCoords.hex_points(HexCoords.tile_center(tile, size), size)
+			pts.append(pts[0])
+			draw_polyline(pts, map.VISITED_COLOR, map.VISITED_OUTLINE_THICKNESS)
+		var hovered: Vector2i = map._hovered
+		if hovered != Vector2i(-1, -1):
+			draw_colored_polygon(HexCoords.hex_points(HexCoords.tile_center(hovered, size), size), map.HOVER_COLOR)
+		var order: Vector2i = map._order_target
+		if order != Vector2i(-1, -1):
+			var center := HexCoords.tile_center(order, size)
+			var pts := HexCoords.hex_points(center, size)
+			draw_colored_polygon(pts, map.ORDER_COLOR)
+			# A small diamond marker at the hex center.
+			var m: PackedVector2Array = PackedVector2Array()
+			m.append(center + Vector2(0, -7))
+			m.append(center + Vector2(6, 0))
+			m.append(center + Vector2(0, 7))
+			m.append(center + Vector2(-6, 0))
+			draw_colored_polygon(m, map.ORDER_MARKER_COLOR)
+
+
+# One procedural graphic per occupied system, seeded from the galaxy seed
+# plus the hex's axial position, so a seed always draws the same galaxy.
+class SystemGraphic extends Node2D:
+	var system: Dictionary
+	var seed_value: int = 0
+
+	var _rng := RandomNumberGenerator.new()
+	var _nebula_puffs: Array = []  # [Vector2 pos, float radius, float alpha]
+	var _asteroids: Array = []     # [PackedVector2Array chunk, Color]
+	var _star_radius := 12.0
+	var _star_jitter := 0.0
+
+	func _ready() -> void:
+		_rng.seed = hash("%d:%d:%d" % [seed_value, system.position.x, system.position.y])
+		_build()
+		queue_redraw()
+
+	func _build() -> void:
+		match system.type:
+			GalaxyGenerator.SystemType.STAR_SYSTEM:
+				_star_radius = _rng.randf_range(10.0, 12.0)
+				_star_jitter = _rng.randf_range(-2.0, 2.0)
+			GalaxyGenerator.SystemType.NEBULA:
+				var n := _rng.randi_range(4, 6)
+				for i in n:
+					_nebula_puffs.append([
+						Vector2(_rng.randf_range(-7.0, 7.0), _rng.randf_range(-6.0, 6.0)),
+						_rng.randf_range(6.0, 10.0),
+						_rng.randf_range(0.25, 0.4),
+					])
+			GalaxyGenerator.SystemType.ASTEROID_FIELD:
+				var n := _rng.randi_range(4, 6)
+				for i in n:
+					var pts := PackedVector2Array()
+					var pos := Vector2(_rng.randf_range(-9.0, 9.0), _rng.randf_range(-8.0, 8.0))
+					var verts := _rng.randi_range(3, 5)
+					var base := _rng.randf_range(3.0, 7.0)
+					for v in verts:
+						var ang := _rng.randf_range(0.0, TAU)
+						var rad := base * _rng.randf_range(0.7, 1.3)
+						pts.append(pos + Vector2.from_angle(ang) * rad)
+					var grey := _rng.randf_range(0.42, 0.58)
+					_asteroids.append([pts, Color(grey, grey, grey + 0.03, 0.9)])
+
+	func _draw() -> void:
+		match system.type:
+			GalaxyGenerator.SystemType.STAR_SYSTEM:
+				_draw_star()
+			GalaxyGenerator.SystemType.NEBULA:
+				_draw_nebula()
+			GalaxyGenerator.SystemType.ASTEROID_FIELD:
+				_draw_asteroids()
+
+	# A circle with a radial gradient: gold core #FCBF49 -> orange rim
+	# #F77F00, plus a small specular dot.
+	func _draw_star() -> void:
+		var core := Color("#FCBF49")
+		var rim := Color("#F77F00")
+		var rings := 10
+		for i in rings:
+			var t := float(i) / float(rings - 1)
+			draw_circle(Vector2(_star_jitter * 0.4, 0.0), _star_radius * (1.0 - t) + 2.0, rim.lerp(core, t))
+		draw_circle(Vector2(_star_jitter * 0.4 - 3.5, -3.5), 1.6, Color(1.0, 0.98, 0.9, 0.9))
+
+	# A few overlapping semi-transparent violet circles, no outline.
+	func _draw_nebula() -> void:
+		for puff in _nebula_puffs:
+			draw_circle(puff[0], puff[1], Color(0.5, 0.32, 0.78, puff[2]))
+
+	# Several small irregular grey chunks.
+	func _draw_asteroids() -> void:
+		for chunk in _asteroids:
+			draw_colored_polygon(chunk[0], chunk[1])
