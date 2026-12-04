@@ -26,11 +26,15 @@ func _ready() -> void:
 
 
 func _process(_delta: float) -> void:
-	# Keep the silhouette's facing in sync with the mesh, so the two read as
-	# one ship when the mesh turns toward its order.
-	if _cruiser != null and rotation != _cruiser.rotation:
+	if _cruiser == null:
+		return
+	# Keep the silhouette's facing and size in sync with the hull, so the two
+	# read as one ship when the hull turns toward its order.
+	if rotation != _cruiser.rotation:
 		rotation = _cruiser.rotation
 		queue_redraw()
+	if scale != _cruiser.scale:
+		scale = _cruiser.scale
 
 
 func _draw() -> void:

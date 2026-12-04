@@ -6,8 +6,10 @@
 [node name="Player" type="CharacterBody2D"]
 
 [node name="Shadow" type="Node2D" parent="."]
+scale = Vector2(0.3333, 0.3333)
 script = ExtResource("1_shadow")
 
 [node name="Cruiser" type="Sprite2D" parent="."]
+scale = Vector2(0.3333, 0.3333)
 light_mask = 2
 script = ExtResource("2_cruiser")

@@ -51,6 +51,9 @@ const ENGINE_ORANGE := Color("#F77F00")
 const GLOW_ENERGY := 0.35
 const BOB_AMP := 1.0
 const TURN_RATE := 3.0  # rad/s
+## The bow points at -y (angle -PI/2), so facing a target means rotating
+## PI/2 past the angle to it.
+const BOW_OFFSET := PI / 2
 
 
 var _idle_time := 0.0
@@ -98,7 +101,7 @@ func _process(delta: float) -> void:
 	if ship.standing_order == null or w.hex_map == null:
 		return
 	var target: Vector2 = w.hex_map.center_of(ship.standing_order)
-	var angle := (target - global_position).angle()
+	var angle := (target - global_position).angle() + BOW_OFFSET
 	var d := fmod(angle - rotation + PI, TAU) - PI
 	if d <= -PI:
 		d += TAU
