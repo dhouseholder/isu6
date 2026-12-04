@@ -2,10 +2,23 @@
 # started as characterization tests pinning existing behavior; the golden
 # snapshot still proves refactors leave the generated galaxy unchanged.
 #
-# Run with Godot 4.7.2 (from the project folder). Import first so new
+# Run locally with the per-test runner: one Godot 4.7.2 process per test,
+# each with a 30-second watchdog that kills the process and reports
+# `TIMEOUT <name> — killed by the watchdog after 30s`:
+#   .\tools\run_tests.ps1
+#
+# Direct Godot invocation (from the project folder). Import first so new
 # class_name scripts are registered (opening the editor does the same):
 #   <godot_console.exe> --headless --path . --import
+# Full suite in a single process (the harness carries the same
+# 30-second-per-test watchdog built in):
 #   <godot_console.exe> --headless --path . -s res://tests/test_galaxy_generator.gd
+# List the tests as `name<TAB>timeout` lines (machine output; the runner uses it):
+#   <godot_console.exe> --headless --path . -s res://tests/test_galaxy_generator.gd -- --list
+# Run a single test by its index in the `-- --list` output (used by the runner;
+# in this mode the runner owns the watchdog and kills the process, so there is
+# no built-in timer):
+#   <godot_console.exe> --headless --path . -s res://tests/test_galaxy_generator.gd -- --only-index 3
 # Regenerate the golden snapshot (only when a change is intentional):
 #   <godot_console.exe> --headless --path . -s res://tests/test_galaxy_generator.gd -- --update-golden
 extends SceneTree
@@ -17,6 +30,15 @@ const GOLDEN_PATH := "res://tests/golden/galaxy_seed42.txt"
 const GALAXY_SEED := 42
 const EXPECTED_HEX_COUNT := 721  # 3*R*(R+1)+1 for R = 15
 
+# Every test must finish within DEFAULT_TEST_TIMEOUT seconds; the per-test
+# watchdog (tools/run_tests.ps1, and this file in single-process runs) kills
+# the test that runs longer. A test that genuinely needs more time gets an
+# entry in TEST_TIMEOUTS with a comment explaining why.
+const DEFAULT_TEST_TIMEOUT := 30.0
+const TEST_TIMEOUTS := {
+	# "example test": 60.0,
+}
+
 const PREFIXES := ["Alpha", "Beta", "Gamma", "Delta", "Epsilon", "Zeta", "Eta", "Theta", "Iota", "Kappa"]
 const SUFFIXES := ["Prime", "Minor", "Major", "Secundus", "Tertius", "IV", "V", "VI"]
 const SYSTEM_KEYS := ["position", "type", "name", "planet_type", "resources", "danger_level", "explored", "visited"]
@@ -24,59 +46,93 @@ const SYSTEM_KEYS := ["position", "type", "name", "planet_type", "resources", "d
 var _passed := 0
 var _failed := 0
 var _current := ""
+var _mode := "full"  # "full" runs every test; "only" runs one (--only-index)
+var _timed_out := false
 
 
 # _initialize (not _init) so the scene tree is running and tests can await frames.
 func _initialize() -> void:
-	var update_golden := "--update-golden" in OS.get_cmdline_user_args()
-
-	await _run("hex distance", _test_hex_distance)
-	await _run("cells_in_radius order and count", _test_cells_in_radius)
-	await _run("galaxy shape", _test_galaxy_shape)
-	await _run("system schema", _test_system_schema)
-	await _run("non-star systems are blank", _test_non_star_systems)
-	await _run("star system contents", _test_star_systems)
-	await _run("galaxy is 95% empty, mix kept", _test_type_distribution)
-	await _run("galaxy seed determines output", _test_seed_determines_output)
-	await _run("same seed reproduces across instances and calls", _test_seed_reproducible)
-	await _run("golden snapshot (seed 42)", _test_golden.bind(update_golden))
-	await _run("applier has a tile for every system type", _test_tile_for_every_type)
-	await _run("applier tile mapping", _test_tile_mapping)
-	await _run("applier places every hex", _test_applier_places_tiles)
-	await _run("applier stores generated galaxy", _test_applier_stores_galaxy)
-	await _run("get_system_at lookups", _test_get_system_at)
-	await _run("axial/tile conversion round-trips", _test_coord_round_trip)
-	await _run("axial neighbors are Godot tile neighbors", _test_axial_neighbors_match_tileset)
-	await _run("world.gd standing order travels a distant hex", _test_standing_order_travels_distant_hex)
-	await _run("world: order to an asteroid field is rejected", _test_order_rejected_on_asteroid_field)
-	await _run("world: order to an unreachable hex is rejected", _test_order_rejected_when_no_route)
-	await _run("world: Move To/Cancel button state machine", _test_move_button_cancels)
-	await _run("world: map cells are exactly the galaxy", _test_world_cells_match_galaxy)
-	await _run("world: background clip matches the galaxy", _test_background_clip_synced)
-	await _run("world: clicking a tile selects its system", _test_world_click_selects_system)
-	await _run("info panel: star system details", _test_panel_star_system)
-	await _run("info panel: non-star system", _test_panel_non_star)
-	await _run("info panel: closes with button and Esc", _test_panel_closes)
-	await _run("world: clicking a tile opens the info panel", _test_world_click_opens_panel)
-	await _run("mark_visited sets flags and signals once", _test_mark_visited)
-	await _run("world: start and moves mark hexes visited", _test_world_marks_visited)
-	await _run("world: open panel updates when its hex is visited", _test_panel_updates_on_visit)
-	await _run("cell state texture marks exactly the visited cells", _test_visited_texture)
-	await _run("world: map shader gets the visited texture", _test_world_visited_outline_synced)
-	await _run("world: fuel costs repeat for the same seed", _test_fuel_repeats_for_seed)
-	await _run("world: fuel costs differ for another seed", _test_fuel_differs_by_seed)
-	await _run("sight: radius 3 is visible, the rest unseen", _test_sight_initial)
-	await _run("sight: hexes left behind stay seen", _test_sight_remembers)
-	await _run("sight: only visible systems can be selected", _test_sight_gates_clicks)
-	await _run("sight: panel closes when its system leaves sight", _test_sight_closes_panel)
-	await _run("sight: map shader gets the fog state", _test_sight_fog_on_map)
-	await _run("pathfinder: straight line, determinism, start == goal", _test_path_straight_line)
-	await _run("pathfinder: detours around blocked hexes", _test_path_detour)
-	await _run("pathfinder: impassable and enclosed goals give null", _test_path_unreachable)
-	await _run("pathfinder: real galaxy paths avoid asteroid fields", _test_path_real_galaxy)
-
+	var user_args := OS.get_cmdline_user_args()
+	var update_golden := "--update-golden" in user_args
+	var tests := _tests(update_golden)
+	if "--list" in user_args:
+		# Machine output for tools/run_tests.ps1: one `name<TAB>timeout` line per test.
+		for t in tests:
+			print("%s\t%.1f" % [t[0], _timeout_for(String(t[0]))])
+		quit(0)
+		return
+	for i in user_args.size():
+		if user_args[i] == "--only-index" and i + 1 < user_args.size():
+			var idx := int(user_args[i + 1])
+			if idx < 0 or idx >= tests.size():
+				printerr("--only-index %d out of range (0..%d)" % [idx, tests.size() - 1])
+				quit(1)
+				return
+			# In this mode tools/run_tests.ps1 owns the watchdog and kills the
+			# process, so _run() does not arm its own timer.
+			_mode = "only"
+			await _run(String(tests[idx][0]), tests[idx][1])
+			# No summary line: the runner aggregates the per-test results.
+			quit(1 if _failed > 0 else 0)
+			return
+	for t in tests:
+		await _run(String(t[0]), t[1])
 	print("\n%d passed, %d failed" % [_passed, _failed])
 	quit(1 if _failed > 0 else 0)
+
+
+## All the tests, in run order: `[name, callable]` pairs.
+func _tests(update_golden: bool) -> Array:
+	return [
+		["hex distance", _test_hex_distance],
+		["cells_in_radius order and count", _test_cells_in_radius],
+		["galaxy shape", _test_galaxy_shape],
+		["system schema", _test_system_schema],
+		["non-star systems are blank", _test_non_star_systems],
+		["star system contents", _test_star_systems],
+		["galaxy is 95% empty, mix kept", _test_type_distribution],
+		["galaxy seed determines output", _test_seed_determines_output],
+		["same seed reproduces across instances and calls", _test_seed_reproducible],
+		["golden snapshot (seed 42)", _test_golden.bind(update_golden)],
+		["applier has a tile for every system type", _test_tile_for_every_type],
+		["applier tile mapping", _test_tile_mapping],
+		["applier places every hex", _test_applier_places_tiles],
+		["applier stores generated galaxy", _test_applier_stores_galaxy],
+		["get_system_at lookups", _test_get_system_at],
+		["axial/tile conversion round-trips", _test_coord_round_trip],
+		["axial neighbors are Godot tile neighbors", _test_axial_neighbors_match_tileset],
+		["world.gd standing order travels a distant hex", _test_standing_order_travels_distant_hex],
+		["world: order to an asteroid field is rejected", _test_order_rejected_on_asteroid_field],
+		["world: order to an unreachable hex is rejected", _test_order_rejected_when_no_route],
+		["world: Move To/Cancel button state machine", _test_move_button_cancels],
+		["world: map cells are exactly the galaxy", _test_world_cells_match_galaxy],
+		["world: background clip matches the galaxy", _test_background_clip_synced],
+		["world: clicking a tile selects its system", _test_world_click_selects_system],
+		["info panel: star system details", _test_panel_star_system],
+		["info panel: non-star system", _test_panel_non_star],
+		["info panel: closes with button and Esc", _test_panel_closes],
+		["world: clicking a tile opens the info panel", _test_world_click_opens_panel],
+		["mark_visited sets flags and signals once", _test_mark_visited],
+		["world: start and moves mark hexes visited", _test_world_marks_visited],
+		["world: open panel updates when its hex is visited", _test_panel_updates_on_visit],
+		["cell state texture marks exactly the visited cells", _test_visited_texture],
+		["world: map shader gets the visited texture", _test_world_visited_outline_synced],
+		["world: fuel costs repeat for the same seed", _test_fuel_repeats_for_seed],
+		["world: fuel costs differ for another seed", _test_fuel_differs_by_seed],
+		["sight: radius 3 is visible, the rest unseen", _test_sight_initial],
+		["sight: hexes left behind stay seen", _test_sight_remembers],
+		["sight: only visible systems can be selected", _test_sight_gates_clicks],
+		["sight: panel closes when its system leaves sight", _test_sight_closes_panel],
+		["sight: map shader gets the fog state", _test_sight_fog_on_map],
+		["pathfinder: straight line, determinism, start == goal", _test_path_straight_line],
+		["pathfinder: detours around blocked hexes", _test_path_detour],
+		["pathfinder: impassable and enclosed goals give null", _test_path_unreachable],
+		["pathfinder: real galaxy paths avoid asteroid fields", _test_path_real_galaxy],
+	]
+
+
+func _timeout_for(name: String) -> float:
+	return float(TEST_TIMEOUTS.get(name, DEFAULT_TEST_TIMEOUT))
 
 
 # ---------------------------------------------------------------- harness
@@ -84,10 +140,31 @@ func _initialize() -> void:
 func _run(name: String, fn: Callable) -> void:
 	_current = name
 	var before := _failed
-	await fn.call()
+	if _mode == "full":
+		# Watchdog: in a single-process run a hung test can't be skipped (a
+		# hung coroutine never resumes), so a timeout aborts the whole suite.
+		# In --only-index mode tools/run_tests.ps1 owns the watchdog and kills
+		# the process, so there is no timer here.
+		_timed_out = false
+		var watchdog := create_timer(_timeout_for(name))
+		watchdog.timeout.connect(_test_timed_out.bind(name))
+		await fn.call()
+		watchdog.kill()
+		if _timed_out:
+			return
+	else:
+		await fn.call()
 	if _failed == before:
 		_passed += 1
 		print("PASS  ", name)
+
+
+func _test_timed_out(name: String) -> void:
+	_timed_out = true
+	_failed += 1
+	printerr("TIMEOUT  %s: still running after %.0fs; aborting the suite" % [name, _timeout_for(name)])
+	print("\n%d passed, %d failed (aborted by the watchdog)" % [_passed, _failed])
+	quit(1)
 
 
 func _check(cond: bool, msg: String) -> bool:

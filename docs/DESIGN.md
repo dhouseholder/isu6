@@ -237,7 +237,7 @@ The title card currently reads *"Property of Vengde Soft — Not for Distributio
 - **Engine:** Godot 4.7.2, GDScript, GL Compatibility renderer.
 - **Display:** base resolution 1600×900 (1920×1080 ÷ 1.2), stretched with `canvas_items` (aspect `expand`, scale mode `fractional`), so a 1920×1080 window renders everything 20% larger and portrait/wide windows fill the screen without letterboxing. The desktop window is overridden to 1920×1080, and handhelds are locked to landscape. UI elements are sized 2× on top of that: the project's default font size is 32 (double the engine's 16, set via `gui/theme/default_theme_scale=2`), and the HUD controls use doubled sizes and margins in the scenes.
 
-**Scripts:**
+### 10.1 Scripts
 
 | File | Responsibility |
 |---|---|
@@ -253,9 +253,13 @@ The title card currently reads *"Property of Vengde Soft — Not for Distributio
 
 **Determinism:** all randomness that affects a run comes from the galaxy seed. Pathfinding is deterministic too: the breadth-first search always visits neighbors in the fixed order of `HexCoords.HEX_DIRS`, so the same galaxy and the same order always give the same route.
 
-**Tests:**
+### 10.2 Tests
+
 - `tests/test_galaxy_generator.gd` runs headless. It covers generation (including a golden snapshot for seed 42), coordinates, the map, clicks, the info panel, fuel, fog of war, standing orders (distant travel, rejection, cancelling) and pure pathfinding tests (straight lines, detours, unreachable goals, real seed-42 routes).
-- GitHub Actions runs it with Godot 4.7.2 on every pull request and every push to `master`.
+- **Local runs use one Godot process per test.** Run `.\tools\run_tests.ps1` (Godot 4.7.2 from `d:\.godot\bin`). The runner asks the suite for its test list, then starts one headless Godot process per test and prints each test's output under a `==> name` header.
+- **Watchdog: every test has a 30-second timeout.** If a test is still running when its time is up, the runner kills the process and prints `TIMEOUT <name> — killed by the watchdog after 30s`; the test counts as failed. Single-process runs (the whole suite, or a golden-snapshot update) carry the same per-test timer inside the harness, which aborts the run at the first timeout.
+- **Raising a timeout:** if a test was killed by the watchdog but genuinely needs more than 30 seconds, a contributor may give it a longer timeout: add `"<test name>": <seconds>` to the `TEST_TIMEOUTS` table at the top of `tests/test_galaxy_generator.gd`, with a comment explaining why. The runner reads the per-test timeouts from that table via the suite's `-- --list` output, so the table is the single source of truth.
+- GitHub Actions runs the full suite with Godot 4.7.2 on every pull request and every push to `master`.
 
 Code leftovers to clean up are listed in section 11.
 
