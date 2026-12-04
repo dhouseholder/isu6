@@ -48,6 +48,7 @@ var _failed := 0
 var _current := ""
 var _mode := "full"  # "full" runs every test; "only" runs one (--only-index)
 var _timed_out := false
+var _watchdog_gen := 0  # bumped per armed watchdog; makes stale timers no-ops
 
 
 # _initialize (not _init) so the scene tree is running and tests can await frames.
@@ -146,10 +147,14 @@ func _run(name: String, fn: Callable) -> void:
 		# In --only-index mode tools/run_tests.ps1 owns the watchdog and kills
 		# the process, so there is no timer here.
 		_timed_out = false
+		# SceneTreeTimer has no kill(), so a finished test can't cancel its
+		# watchdog; bumping the generation makes the timer's late timeout a
+		# no-op instead of aborting the suite.
+		_watchdog_gen += 1
+		var gen := _watchdog_gen
 		var watchdog := create_timer(_timeout_for(name))
-		watchdog.timeout.connect(_test_timed_out.bind(name))
+		watchdog.timeout.connect(_test_timed_out.bind(name, gen))
 		await fn.call()
-		watchdog.kill()
 		if _timed_out:
 			return
 	else:
@@ -159,7 +164,9 @@ func _run(name: String, fn: Callable) -> void:
 		print("PASS  ", name)
 
 
-func _test_timed_out(name: String) -> void:
+func _test_timed_out(name: String, gen: int) -> void:
+	if gen != _watchdog_gen:
+		return  # this test already finished; its watchdog is stale
 	_timed_out = true
 	_failed += 1
 	printerr("TIMEOUT  %s: still running after %.0fs; aborting the suite" % [name, _timeout_for(name)])
@@ -449,9 +456,12 @@ func _test_get_system_at() -> void:
 # ---------------------------------------------------------------- world scene
 
 ## Clicks the middle of a map tile in a running world scene.
-## Headless runs use a 64x64 window and clicks outside it are not reliably
-## delivered (they were dropped on the Linux CI runner), so stop the camera
-## following the player, center it on the tile, and click there.
+## Pushed input events carry window (screen) coordinates, but the tile's
+## position is computed in canvas coordinates; with the canvas_items stretch
+## the two differ (headless: a 64x64 window over a 1600x1600 canvas at scale
+## 0.04), so convert with the root window's final transform before pushing.
+## The camera is stopped and centered on the tile first so the click lands
+## on it at any window size.
 func _click_tile(world: Node, tile: Vector2i) -> void:
 	var layer: TileMapLayer = world.get_node("hex_map_layer")
 	var cam: Camera2D = world.get_node("Camera2D")
@@ -461,7 +471,7 @@ func _click_tile(world: Node, tile: Vector2i) -> void:
 	await process_frame
 	var screen_pos: Vector2 = layer.get_global_transform_with_canvas() * layer.map_to_local(tile)
 	_check(root.get_visible_rect().has_point(screen_pos), "click on %s at %s is outside the window %s" % [tile, screen_pos, root.get_visible_rect()])
-	_click_at(screen_pos)
+	_click_at(root.get_final_transform() * screen_pos)
 	await process_frame
 
 
