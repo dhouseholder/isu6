@@ -10,6 +10,12 @@ class_name HexCoords
 extends RefCounted
 
 
+## The six axial directions, in a fixed order. Anything that enumerates
+## neighbors (pathfinding, tests) must use this order so results are
+## deterministic.
+const HEX_DIRS: Array[Vector2i] = [Vector2i(1, 0), Vector2i(1, -1), Vector2i(0, -1), Vector2i(-1, 0), Vector2i(-1, 1), Vector2i(0, 1)]
+
+
 ## Number of hex steps between two axial positions.
 static func distance(a: Vector2i, b: Vector2i) -> int:
 	var dq := a.x - b.x
