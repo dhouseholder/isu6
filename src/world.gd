@@ -19,6 +19,10 @@ signal ship_selection_changed
 var ships: Array[Ship] = []
 ## The ship the player is giving orders to, or null (no default selection).
 var selected_ship: Ship = null
+## The last ship the player selected. Persists after deselection so the
+## camera and fuel gauge keep following it until a different ship is
+## selected in the fleet menu; null until the first selection.
+var focus_ship: Ship = null
 ## One scene node per ship, in the same order as ships.
 var ship_nodes: Array[Node2D] = []
 
@@ -145,8 +149,12 @@ func _build_fleet() -> void:
 
 
 ## Sets the selected ship the player is giving orders to. null deselects
-## (e.g. when a system is inspected). Emits ship_selection_changed.
+## (e.g. when a system is inspected), but keeps focus on that ship so the
+## camera and fuel gauge do not jump to the first ship. Emits
+## ship_selection_changed.
 func select_ship(ship: Ship) -> void:
+	if ship != null:
+		focus_ship = ship
 	selected_ship = ship
 	ship_selection_changed.emit()
 	_refresh_move_button()
@@ -271,12 +279,12 @@ func _ship_occupying(axial: Vector2i) -> Ship:
 	return null
 
 
-## The node the camera follows: the selected ship, or the first ship when
-## nothing is selected.
+## The node the camera follows: the focus ship (the last ship selected),
+## or the first ship before any selection.
 func get_focus_ship_node() -> Node2D:
 	if ships.is_empty() or ship_nodes.is_empty():
 		return null
-	var idx := ships.find(selected_ship)
+	var idx := ships.find(focus_ship)
 	return ship_nodes[idx if idx >= 0 else 0]
 
 
