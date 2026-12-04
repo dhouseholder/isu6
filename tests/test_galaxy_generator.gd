@@ -128,7 +128,7 @@ func _tests(update_golden: bool) -> Array:
 		["fleet: two ships start on distinct passable hexes", _test_fleet_roster_starts],
 		["fleet: menu opens, lists the ships, closes on selection and Esc", _test_fleet_menu],
 		["fleet: selecting a ship re-targets orders", _test_fleet_selection_retargets_orders],
-		["fleet: fuel gauge shows the selected ship's tank", _test_fleet_fuel_gauge],
+		["fleet: fuel gauge keeps the last selected ship's tank", _test_fleet_fuel_gauge],
 		["fleet: order display follows the selected ship", _test_fleet_order_display_follows_selection],
 		["fleet: ordering to another ship's hex is rejected", _test_fleet_order_to_occupied_hex_rejected],
 		["fleet: hexes are blocked for the other ships only", _test_fleet_passability],
@@ -1299,9 +1299,11 @@ func _test_fleet_fuel_gauge() -> void:
 	world.select_ship(world.ships[1])
 	await process_frame
 	_check(int(bar.value) == world.ships[1].fuel, "gauge %s != ship 2 fuel %d" % [bar.value, world.ships[1].fuel])
+	# Deselecting keeps the focus (and the gauge) on the last selected ship.
 	world.select_ship(null)
 	await process_frame
-	_check(not bar.visible, "fuel gauge still visible with no selection")
+	_check(bar.visible, "fuel gauge should stay visible for the last selected ship")
+	_check(int(bar.value) == world.ships[1].fuel, "gauge %s != ship 2 fuel %d after deselect" % [bar.value, world.ships[1].fuel])
 	world.queue_free()
 	await process_frame
 
@@ -1402,12 +1404,15 @@ func _test_fleet_click_deselects() -> void:
 	root.add_child(world)
 	await process_frame
 	var gm = world.get_node("GalaxyManager")
-	world.select_ship(world.ships[0])
+	world.select_ship(world.ships[1])
 	_check(not world.move_button.disabled, "Move To disabled for a selected ship")
-	_check(gm.get_system_at(world.ships[0].hex) != null, "fixture: no system on ship 1's hex")
-	world._on_tile_clicked(world.ships[0].hex)
+	_check(gm.get_system_at(world.ships[1].hex) != null, "fixture: no system on ship 2's hex")
+	world._on_tile_clicked(world.ships[1].hex)
 	_check(world.selected_ship == null, "clicking a system should deselect the ship")
 	_check(world.move_button.disabled, "Move To should be disabled after deselection")
+	# Deselecting must not move the camera focus back to ship 1.
+	_check(world.focus_ship == world.ships[1], "camera focus should stay on ship 2 after deselecting")
+	_check(world.get_focus_ship_node() == world.ship_nodes[1], "camera focus node should stay on ship 2")
 	world.queue_free()
 	await process_frame
 
