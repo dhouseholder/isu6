@@ -22,7 +22,8 @@ The player pilots a small ship, drawn as a space shrimp, across a procedurally g
 The demo supports:
 - starting a game from a title screen
 - moving around a 721-hex galaxy generated from a seed
-- **turn-based movement** — queue a move each turn, then press End Turn to resolve it
+- **turn-based movement with standing orders** — order a travel destination, then press End Turn each turn; the ship walks one hex per turn along the shortest path until it arrives
+- **impassable asteroid fields** — the ship can't enter them, and routes detour around them
 - spending fuel on each jump
 - uncovering the map through fog of war
 - inspecting nearby systems in an info panel
@@ -61,8 +62,8 @@ Title screen ──START──▶ World (exploration)
 
 1. **Look.** Everything within 3 hexes of the ship is visible.
 2. **Inspect.** Click a visible hex to see its system in the info panel.
-3. **Queue a move.** Click the **Move** button, then click an adjacent hex as your destination. The destination is highlighted in yellow. Only one move can be queued per turn.
-4. **End turn.** Press the **End Turn** button to resolve your queued move.
+3. **Order a destination.** Press the **Go To** button, then click any hex in the galaxy — it does not need to be adjacent or in sight. Asteroid fields and hexes with no route around them are rejected. The destination is highlighted in yellow, and the order persists across turns until the ship arrives or you cancel it.
+4. **End turn.** Press the **End Turn** button. The ship walks one hex along the recomputed shortest path to the destination.
 5. **Pay.** The jump costs 1–11 fuel.
 6. **Reveal.** The view moves with the ship; hexes left behind stay remembered on the map.
 
@@ -117,10 +118,10 @@ Resources are generated and shown in the info panel, but the player can't collec
 **Implemented** (`src/world.gd`, `scripts/turn_manager.gd`):
 - **Ship:** a shrimp sprite (`gfx/shrimp.png`, 32×32).
 - **Start:** the ship starts on map cell (10, 5), 10 hexes from the galaxy's centre, on its right-hand side.
-- **Turn-based movement:** the game is turn-based. On your turn you can queue one movement order; press the **End Turn** button to resolve it. Movement is not immediate — selecting a destination queues the move, and it executes when you end your turn.
-- **Movement:** one hex per turn, to an adjacent hex. Click the **Move** button, then click an adjacent hex as your destination. The destination is highlighted in yellow. Click **Cancel** (the Move button becomes Cancel while selecting) to abort. Press **End Turn** to execute the queued move.
-
-- **Limits:** the ship can only move onto galaxy hexes, so it can't leave the galaxy.
+- **Turn-based movement:** the game is turn-based. On your turn you can set one standing move order; press the **End Turn** button to resolve it.
+- **Standing orders:** press the **Go To** button, then click any hex in the galaxy as the destination — it does not have to be adjacent or in sight. The ship then travels there one hex per turn, each step taken along the shortest path to the destination, which is recomputed at every turn. The destination stays highlighted in yellow, and a label shows how many hexes are left. When the ship arrives, the order, the highlight and the label clear. Press **Cancel** (the Go To button becomes Cancel while selecting or while an order is active) to abort selection or clear the order.
+- **Route:** the shortest path is a breadth-first search over the hex grid (`scripts/pathfinding.gd`). Every hop costs one turn, so BFS finds a route with the fewest jumps whenever one exists. The search follows a fixed neighbor order, so the same start, destination and galaxy always give the same path.
+- **Limits:** the ship can only enter passable galaxy hexes, so it can't leave the galaxy. **Asteroid fields are impassable** — ordering a move onto one is rejected, and routes go around them. A destination with no route around the asteroid fields is rejected when ordered, with a message.
 - **Camera:** follows the ship smoothly. The mouse wheel zooms.
 
 ---
@@ -161,8 +162,9 @@ Resources are generated and shown in the info panel, but the player can't collec
 
 **Implemented:**
 - **Fuel bar** (top left): fuel as a percentage of 200.
-- **End Turn button** (bottom left): press to resolve the queued movement order and advance the turn.
-- **Move button** (bottom left, next to End Turn): click to enter move-target selection mode. The button becomes **Cancel** while selecting; click a hex to set it as your move destination (must be adjacent), or click Cancel to abort. The destination is highlighted in yellow while queued.
+- **End Turn button** (bottom left): press to walk one hex along the standing order's route and advance the turn.
+- **Go To button** (bottom left, next to End Turn): press to enter destination selection mode. The button becomes **Cancel** while selecting and while an order is active; click any hex in the galaxy to set the standing order (asteroid fields and unroutable hexes are rejected), or click Cancel to abort selection or clear the order. The destination is highlighted in yellow for the life of the order.
+- **Order label** (below the buttons): shows the active standing order — the destination and how many hexes are left — and is empty when no order is active.
 - **System info panel** (top right, `src/ui/system_info_panel.tscn`):
   - Opens when the player clicks a hex **in sight**. Clicking a remembered or unseen hex does nothing.
   - A star system shows its name, type, planet, danger (out of 5), resources and status. Other types show only their type and status.
@@ -234,9 +236,10 @@ The title card currently reads *"Property of Vengde Soft — Not for Distributio
 | File | Responsibility |
 |---|---|
 | `scripts/galaxy_generator.gd` | `GalaxyGenerator`: builds the galaxy data from a seed |
-| `scripts/hex_coords.gd` | `HexCoords`: hex distance, ranges, axial and tile conversion |
+| `scripts/hex_coords.gd` | `HexCoords`: hex distance, ranges, axial and tile conversion, and the fixed neighbor directions `HEX_DIRS` |
+| `scripts/pathfinding.gd` | `Pathfinder`: pure, static breadth-first search over the axial grid; passability is injected as a callable, so it has no scene access |
 | `scripts/turn_manager.gd` | `TurnManager`: tracks turn phase (input vs resolve), queues and resolves movement orders |
-| `src/logic/map_applier.gd` | `GalaxyManager`: paints tiles, tracks visited and sight, feeds the map shader |
+| `src/logic/map_applier.gd` | `GalaxyManager`: paints tiles, tracks visited and sight, reports hex passability (`is_passable_axial`: in the galaxy and not an asteroid field), feeds the map shader |
 | `src/world.gd` | movement, fuel, clicks, wiring between parts |
 | `src/world.gdshader` | hex outlines, hover, visited outlines, fog of war |
 | `src/background.gdshader` | background crop to the galaxy hexagon |
@@ -245,7 +248,7 @@ The title card currently reads *"Property of Vengde Soft — Not for Distributio
 **Determinism:** all randomness that affects a run comes from the galaxy seed.
 
 **Tests:**
-- `tests/test_galaxy_generator.gd` runs headless. It covers generation (including a golden snapshot for seed 42), coordinates, the map, clicks, the info panel, fuel and fog of war.
+- `tests/test_galaxy_generator.gd` runs headless. It covers generation (including a golden snapshot for seed 42), coordinates, the pathfinder (open-grid paths, detours around blocked hexes, impassable goals, determinism, and paths on the real seed-42 galaxy), the map, standing move orders, clicks, the info panel, fuel and fog of war.
 - GitHub Actions runs it with Godot 4.7.2 on every pull request and every push to `master`.
 
 Code leftovers to clean up are listed in section 11.
@@ -259,7 +262,7 @@ Found while writing this document. Each needs a fix or a decision.
 ### 11.1 Gameplay
 1. **Runs never end.** Fuel can go below 0 with no effect, there's no goal, and there's no way back to the title screen. (Open questions 1–3.)
 2. **Resources and danger do nothing.** Star systems have resources and a danger level, shown in the info panel, but nothing uses them. (Open questions 4–5.)
-3. **Nebulae and asteroid fields are empty.** Their hexes have no contents or effect. (Open question 6.)
+3. **Nebulae and asteroid fields are mostly empty.** Asteroid fields now block movement (section 5), but both types still carry no contents. (Open question 6.)
 4. **Regions have no effect.** The "star-rich" and "frontier" region rules almost never apply. Region noise is sampled at `pos * 0.1` on top of `FastNoiseLite`'s default frequency of 0.01, so it barely varies across the galaxy, and nearly every hex lands in the mixed region. (Open question 8.)
 5. **Galaxy size varies.** 95% empty is an average. Each galaxy has between about 20 and 59 occupied hexes, depending on the seed. (Open question 10.)
 6. **Names can repeat.** There are 80 possible star-system names, so two systems in one galaxy can share a name.
@@ -289,7 +292,7 @@ A suggested order, each step building on the last:
 2. **Give the map meaning.**
    - **Icons:** fix the icon mismatch.
    - **Nebulae:** block or shorten sight.
-   - **Asteroid fields:** cost extra fuel to cross.
+   - **Asteroid fields:** already impassable (section 5); decide whether detouring them should cost extra fuel.
    - **Danger level:** gives a chance of losing fuel or other resources on arrival.
 3. **A goal.** Choose one, for example:
    - **Destination:** reach a beacon hidden in the galaxy.
@@ -313,7 +316,7 @@ These are design decisions to make; the code doesn't answer them yet.
 3. **Refuelling:** how does the player get fuel? From the fuel resource in star systems, by trading, or something else?
 4. **Resources:** what are water, food, minerals, helium-3 and ice for?
 5. **Danger level:** what does danger 0–5 do?
-6. **Nebulae and asteroid fields:** what do they do in play?
+6. **Nebulae and asteroid fields:** what do they do in play? Asteroid fields are decided — they are impassable and routes detour around them. Nebulae are still open.
 7. **Derelicts:** the art exists. Are derelicts a separate hex type to discover?
 8. **Regions:** should star-rich and frontier regions actually cluster systems? That needs the noise fixed, and it changes the type mix.
 9. **Seeds:** fixed (42), random each run, or chosen by the player?
