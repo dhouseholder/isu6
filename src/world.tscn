@@ -596,14 +596,36 @@ script = ExtResource("9_eemcn")
 [node name="FuelBar" type="ProgressBar" parent="hud_CanvasLayer"]
 offset_left = 120.0
 offset_top = 120.0
-offset_right = 240.0
-offset_bottom = 170.0
+offset_right = 360.0
+offset_bottom = 220.0
 size_flags_horizontal = 0
 theme_override_colors/font_color = Color(0.838062, 0.119001, 0.238211, 1)
 theme_override_styles/fill = SubResource("StyleBoxFlat_wse8f")
 max_value = 200.0
 fill_mode = 1
 script = ExtResource("11_k3n1d")
+
+[node name="EndTurnButton" type="Button" parent="hud_CanvasLayer"]
+anchors_preset = 2
+anchor_top = 1.0
+anchor_bottom = 1.0
+offset_left = 20.0
+offset_top = -80.0
+offset_right = 220.0
+offset_bottom = -20.0
+grow_vertical = 0
+text = "End Turn"
+
+[node name="MoveButton" type="Button" parent="hud_CanvasLayer"]
+anchors_preset = 2
+anchor_top = 1.0
+anchor_bottom = 1.0
+offset_left = 230.0
+offset_top = -80.0
+offset_right = 350.0
+offset_bottom = -20.0
+grow_vertical = 0
+text = "Move To"
 
 [node name="SystemInfoPanel" parent="hud_CanvasLayer" instance=ExtResource("12_sysinfo")]
 
