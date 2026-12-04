@@ -6,7 +6,7 @@
 | **Studio** | Vengde Soft |
 | **Status** | Tech demo: exploration prototype, not yet a full game loop |
 | **Engine** | Godot 4.7.2 (GL Compatibility renderer) |
-| **Platform** | PC (Windows configured) |
+| **Platform** | PC (Windows configured), Android (export presets) |
 | **Document date** | 2026-11-30 |
 
 **How to read this document.** Each section says what is **implemented** today, taken from the code. Anything marked **Proposed** is a design suggestion, not a decision. Section 11 lists known issues, and section 13 lists the open questions that need a decision before the game can be called complete.
@@ -61,7 +61,7 @@ Title screen ──START──▶ World (exploration)
 
 1. **Look.** Everything within 3 hexes of the ship is visible.
 2. **Inspect.** Click a visible hex to see its system in the info panel.
-3. **Set an order.** Click the **Go To** button, then click any hex in the galaxy as your destination. The destination is highlighted in yellow. Asteroid fields are impassable, and hexes with no route are rejected.
+3. **Set an order.** Click the **Move To** button, then click any hex in the galaxy as your destination. The destination is highlighted in yellow. Asteroid fields are impassable, and hexes with no route are rejected.
 4. **End turn.** Press the **End Turn** button to advance the turn. The ship moves one hex along the shortest path to the ordered destination, and the order carries on until the ship arrives.
 5. **Pay.** The jump costs 1–11 fuel.
 6. **Reveal.** The view moves with the ship; hexes left behind stay remembered on the map.
@@ -117,7 +117,7 @@ Resources are generated and shown in the info panel, but the player can't collec
 **Implemented** (`src/world.gd`, `scripts/turn_manager.gd`, `scripts/pathfinding.gd`):
 - **Ship:** a shrimp sprite (`gfx/shrimp.png`, 32×32).
 - **Start:** the ship starts on map cell (10, 5), 10 hexes from the galaxy's centre, on its right-hand side.
-- **Standing orders:** instead of one adjacent move per turn, the player sets a standing order: click the **Go To** button, then click any hex in the galaxy. The order persists across turns — on each turn the ship moves one hex along the shortest path to the destination, until it arrives and the order completes.
+- **Standing orders:** instead of one adjacent move per turn, the player sets a standing order: click the **Move To** button, then click any hex in the galaxy. The order persists across turns — on each turn the ship moves one hex along the shortest path to the destination, until it arrives and the order completes.
 - **Pathfinding:** the route is recomputed at the start of every turn by breadth-first search (`Pathfinder.find_path` in `scripts/pathfinding.gd`), all hops cost 1. Asteroid fields are impassable, so routes go around them; empty space, star systems and nebulae are passable.
 - **Rejected orders:** a destination that is off the galaxy, an asteroid field, or has no route is rejected at order time with a message, and the selection exits. The galaxy is static, so "no route" is permanent.
 - **Fuel:** each one-hex jump still costs 2d6−1 (1–11) from the seeded dice (section 6).
@@ -161,15 +161,16 @@ Resources are generated and shown in the info panel, but the player can't collec
 ## 8. Interface
 
 **Implemented:**
-- **Fuel bar** (top left): fuel as a percentage of 200.
+- **Fuel bar** (top left, 240×100): fuel as a percentage of 200.
 - **End Turn button** (bottom left): press to advance the turn; with an active standing order the ship moves one hex along it.
-- **Go To / Cancel button** (bottom left, next to End Turn): drives the standing-order state machine.
-  - No order, not selecting: the label is **Go To**. Press to enter destination selection; the label becomes **Cancel**.
+- **Move To / Cancel button** (bottom left, next to End Turn): drives the standing-order state machine.
+  - No order, not selecting: the label is **Move To**. Press to enter destination selection; the label becomes **Cancel**.
   - Selecting: the label is **Cancel**. Click any galaxy hex to set it as the ordered destination, or press the button to abort the selection.
   - Order active, not selecting: the label is **Cancel**. Press to clear the order and its highlight.
   - The ordered destination is highlighted in yellow for the life of the order.
-- **Order label** (below the buttons): shows the active order's destination and the remaining distance in hexes; empty when there is no order.
-- **System info panel** (top right, `src/ui/system_info_panel.tscn`):
+- **HUD layout:** the End Turn (200×60) and Move To (120×60) buttons are scene nodes in `src/world.tscn`, anchored to the bottom-left corner so they stay pinned to the corner at any window size. The fuel bar sits 240×100 in the top left, and the system info panel is 560px wide in the top right.
+- **Order label** (above the button row): shows the active order's destination and the remaining distance in hexes; empty when there is no order.
+- **System info panel** (top right, 560px wide, `src/ui/system_info_panel.tscn`):
   - Opens when the player clicks a hex **in sight**. Clicking a remembered or unseen hex does nothing.
   - A star system shows its name, type, planet, danger (out of 5), resources and status. Other types show only their type and status.
   - Closes with its × button or Esc, and closes automatically when its system leaves sight.
@@ -234,6 +235,7 @@ The title card currently reads *"Property of Vengde Soft — Not for Distributio
 ## 10. Technical design
 
 - **Engine:** Godot 4.7.2, GDScript, GL Compatibility renderer.
+- **Display:** base resolution 1600×900 (1920×1080 ÷ 1.2), stretched with `canvas_items` (aspect `expand`, scale mode `fractional`), so a 1920×1080 window renders everything 20% larger and portrait/wide windows fill the screen without letterboxing. The desktop window is overridden to 1920×1080, and handhelds are locked to landscape. UI elements are sized 2× on top of that: the project's default font size is 32 (double the engine's 16, set via `gui/theme/default_theme_scale=2`), and the HUD controls use doubled sizes and margins in the scenes.
 
 **Scripts:**
 

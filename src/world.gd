@@ -22,8 +22,8 @@ var standing_order: Variant = null
 
 ## Order selection state
 var awaiting_order_target := false
-var move_button: Button = null
-var end_turn_button: Button = null
+@onready var move_button: Button = $hud_CanvasLayer/MoveButton
+@onready var end_turn_button: Button = $hud_CanvasLayer/EndTurnButton
 var order_label: Label = null
 var map_shader: ShaderMaterial = null
 
@@ -52,31 +52,26 @@ func _ready() -> void:
 	map_shader.set_shader_parameter("has_move_target", false)
 	map_shader.set_shader_parameter("move_target_world_pos", Vector2.ZERO)
 	
-	# Add End Turn button to HUD (bottom of screen, out of the way of clicks)
-	end_turn_button = Button.new()
-	end_turn_button.text = "End Turn"
-	end_turn_button.position = Vector2(10, 300)
-	end_turn_button.size = Vector2(100, 30)
+	# The End Turn and Move To buttons are scene nodes anchored to the
+	# bottom-left corner; wire their pressed signals here.
 	end_turn_button.pressed.connect(_on_end_turn_pressed)
-	$hud_CanvasLayer.add_child(end_turn_button)
-	
-	# Add Go To / Cancel button next to End Turn
-	move_button = Button.new()
-	move_button.text = "Go To"
-	move_button.position = Vector2(115, 300)
-	move_button.size = Vector2(60, 30)
 	move_button.pressed.connect(_on_move_pressed)
-	$hud_CanvasLayer.add_child(move_button)
 	
-	# Label below the buttons showing the active standing order
+	# Label above the button row showing the active standing order. Anchored
+	# to the bottom-left corner like the buttons, so it tracks the corner
+	# instead of a fixed pixel position.
 	order_label = Label.new()
-	order_label.position = Vector2(10, 335)
-	order_label.size = Vector2(400, 20)
+	order_label.anchor_top = 1.0
+	order_label.anchor_bottom = 1.0
+	order_label.offset_left = 20.0
+	order_label.offset_top = -130.0
+	order_label.offset_right = 620.0
+	order_label.offset_bottom = -88.0
 	$hud_CanvasLayer.add_child(order_label)
 
 
 func _process(_delta: float) -> void:
-	# Keyboard movement removed; use the Go To button + tile click instead
+	# Keyboard movement removed; use the Move To button + tile click instead
 	pass
 
 
@@ -113,8 +108,8 @@ func _on_end_turn_pressed() -> void:
 	turn_manager.end_player_turn()
 
 
-## The Go To / Cancel button drives the standing-order state machine:
-## no order, not selecting: "Go To" (press to enter selection).
+## The Move To / Cancel button drives the standing-order state machine:
+## no order, not selecting: "Move To" (press to enter selection).
 ## Selecting: "Cancel" (press to abort the selection).
 ## Order active, not selecting: "Cancel" (press to clear the order).
 func _on_move_pressed() -> void:
@@ -227,9 +222,9 @@ func _clear_standing_order() -> void:
 
 
 ## Button label for the state: "Cancel" while selecting or while an order is
-## active, "Go To" otherwise.
+## active, "Move To" otherwise.
 func _refresh_move_button() -> void:
-	move_button.text = "Cancel" if (awaiting_order_target or standing_order != null) else "Go To"
+	move_button.text = "Cancel" if (awaiting_order_target or standing_order != null) else "Move To"
 
 
 ## Shows the active order and its remaining distance; empty when there is no

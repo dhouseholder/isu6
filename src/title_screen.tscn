@@ -21,15 +21,31 @@ noise = SubResource("FastNoiseLite_hafda")
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_hafda"]
 bg_color = Color(0.103381, 0.389491, 1.44392e-07, 1)
+content_margin_left = 16.0
+content_margin_top = 8.0
+content_margin_right = 16.0
+content_margin_bottom = 8.0
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_05l2w"]
 bg_color = Color(0.415045, 0.689007, 3.85046e-07, 1)
+content_margin_left = 16.0
+content_margin_top = 8.0
+content_margin_right = 16.0
+content_margin_bottom = 8.0
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_jqemp"]
 bg_color = Color(1, 0, 0.156863, 1)
+content_margin_left = 16.0
+content_margin_top = 8.0
+content_margin_right = 16.0
+content_margin_bottom = 8.0
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_tpml5"]
 bg_color = Color(0.776471, 0, 0.117647, 1)
+content_margin_left = 16.0
+content_margin_top = 8.0
+content_margin_right = 16.0
+content_margin_bottom = 8.0
 
 [node name="TitleScreen" type="Control"]
 layout_mode = 3
@@ -80,12 +96,14 @@ layout_mode = 2
 text = "Choose your fate:"
 
 [node name="QuitButton" type="MenuButton" parent="VBoxContainer"]
+custom_minimum_size = Vector2(320, 72)
 layout_mode = 2
 theme_override_styles/pressed = SubResource("StyleBoxFlat_hafda")
 theme_override_styles/normal = SubResource("StyleBoxFlat_05l2w")
 text = "QUIT"
 
 [node name="StartButton" type="MenuButton" parent="VBoxContainer"]
+custom_minimum_size = Vector2(320, 72)
 layout_mode = 2
 theme_override_colors/font_color = Color(0, 0, 0, 1)
 theme_override_styles/pressed = SubResource("StyleBoxFlat_jqemp")

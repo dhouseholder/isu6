@@ -50,7 +50,7 @@ func _initialize() -> void:
 	await _run("world.gd standing order travels a distant hex", _test_standing_order_travels_distant_hex)
 	await _run("world: order to an asteroid field is rejected", _test_order_rejected_on_asteroid_field)
 	await _run("world: order to an unreachable hex is rejected", _test_order_rejected_when_no_route)
-	await _run("world: Go To/Cancel button state machine", _test_move_button_cancels)
+	await _run("world: Move To/Cancel button state machine", _test_move_button_cancels)
 	await _run("world: map cells are exactly the galaxy", _test_world_cells_match_galaxy)
 	await _run("world: background clip matches the galaxy", _test_background_clip_synced)
 	await _run("world: clicking a tile selects its system", _test_world_click_selects_system)
@@ -477,7 +477,7 @@ func _test_axial_neighbors_match_tileset() -> void:
 
 
 func _test_standing_order_travels_distant_hex() -> void:
-	# A distant order via the Go To button + tile click. The order persists:
+	# A distant order via the Move To button + tile click. The order persists:
 	# each ended turn moves the ship one hex along the shortest path until it
 	# arrives. In seed 42 the corridor from the start to tile (10, -5) is
 	# clear, so the trip takes exactly 10 turns.
@@ -492,7 +492,7 @@ func _test_standing_order_travels_distant_hex() -> void:
 	_check(dist == 10, "fixture: start is %d hexes from target, expected 10" % dist)
 
 	world._on_move_pressed()
-	_check(world.move_button.text == "Cancel", "Go To should read Cancel while selecting")
+	_check(world.move_button.text == "Cancel", "Move To should read Cancel while selecting")
 	world._on_tile_clicked(target)
 	_check(world.standing_order == target, "order not set to %s" % [target])
 	_check(world.move_button.text == "Cancel", "button should read Cancel while the order is active")
@@ -508,7 +508,7 @@ func _test_standing_order_travels_distant_hex() -> void:
 	_check(turns == 10, "trip took %d turns, expected 10" % turns)
 	_check(world.current_hex == target, "ship at %s, expected %s" % [world.current_hex, target])
 	_check(world.standing_order == null, "order not cleared on arrival")
-	_check(world.move_button.text == "Go To", "button should read Go To after arrival, reads '%s'" % world.move_button.text)
+	_check(world.move_button.text == "Move To", "button should read Move To after arrival, reads '%s'" % world.move_button.text)
 	_check(mat.get_shader_parameter("has_move_target") == false, "highlight not cleared on arrival")
 	_check(world.order_label.text == "", "order label not cleared on arrival")
 	_check(world.fuel < fuel_before, "fuel did not decrease over the trip")
@@ -531,11 +531,11 @@ func _test_order_rejected_on_asteroid_field() -> void:
 	_check(system != null and system.type == GalaxyGenerator.SystemType.ASTEROID_FIELD, "fixture: %s is not an asteroid field" % [asteroid_tile])
 
 	world._on_move_pressed()
-	_check(world.awaiting_order_target, "Go To did not enter selection mode")
+	_check(world.awaiting_order_target, "Move To did not enter selection mode")
 	world._on_tile_clicked(asteroid_tile)
 	_check(world.standing_order == null, "order to an asteroid field was accepted")
 	_check(not world.awaiting_order_target, "still in selection mode after rejection")
-	_check(world.move_button.text == "Go To", "button should read Go To after rejection, reads '%s'" % world.move_button.text)
+	_check(world.move_button.text == "Move To", "button should read Move To after rejection, reads '%s'" % world.move_button.text)
 
 	world._on_end_turn_pressed()
 	await process_frame
@@ -566,7 +566,7 @@ func _test_order_rejected_when_no_route() -> void:
 	world._on_tile_clicked(target)
 	_check(world.standing_order == null, "order to an unreachable hex was accepted")
 	_check(not world.awaiting_order_target, "still in selection mode after rejection")
-	_check(world.move_button.text == "Go To", "button should read Go To after rejection, reads '%s'" % world.move_button.text)
+	_check(world.move_button.text == "Move To", "button should read Move To after rejection, reads '%s'" % world.move_button.text)
 
 	world._on_end_turn_pressed()
 	await process_frame
@@ -577,7 +577,7 @@ func _test_order_rejected_when_no_route() -> void:
 
 
 func _test_move_button_cancels() -> void:
-	# The Go To / Cancel button state machine: Go To -> Cancel (selecting);
+	# The Move To / Cancel button state machine: Move To -> Cancel (selecting);
 	# Cancel again exits the selection. An active order shows Cancel and is
 	# cleared by pressing it, so the ship then moves nowhere.
 	var world: Node = load("res://src/world.tscn").instantiate()
@@ -587,14 +587,14 @@ func _test_move_button_cancels() -> void:
 	var start: Vector2i = world.current_hex
 	var fuel_before: int = world.fuel
 
-	_check(world.move_button.text == "Go To", "button should start as Go To, reads '%s'" % world.move_button.text)
+	_check(world.move_button.text == "Move To", "button should start as Move To, reads '%s'" % world.move_button.text)
 	world._on_move_pressed()
-	_check(world.awaiting_order_target, "not in selection mode after Go To")
+	_check(world.awaiting_order_target, "not in selection mode after Move To")
 	_check(world.move_button.text == "Cancel", "button should read Cancel during selection")
 	world._on_move_pressed()  # second click cancels the selection
 	_check(not world.awaiting_order_target, "still awaiting after cancel")
 	_check(world.standing_order == null, "order set by a cancelled selection")
-	_check(world.move_button.text == "Go To", "button should read Go To after cancel")
+	_check(world.move_button.text == "Move To", "button should read Move To after cancel")
 	_check(mat.get_shader_parameter("has_move_target") == false, "highlight set without an order")
 
 	# An active order: the button reads Cancel and clears the order.
@@ -605,7 +605,7 @@ func _test_move_button_cancels() -> void:
 	_check(world.move_button.text == "Cancel", "button should read Cancel while an order is active")
 	world._on_move_pressed()  # cancel the active order
 	_check(world.standing_order == null, "order not cleared")
-	_check(world.move_button.text == "Go To", "button should read Go To after clearing the order")
+	_check(world.move_button.text == "Move To", "button should read Move To after clearing the order")
 	_check(mat.get_shader_parameter("has_move_target") == false, "highlight not cleared with the order")
 	_check(world.order_label.text == "", "order label not cleared with the order")
 
