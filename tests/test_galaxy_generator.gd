@@ -47,9 +47,10 @@ func _initialize() -> void:
 	await _run("get_system_at lookups", _test_get_system_at)
 	await _run("axial/tile conversion round-trips", _test_coord_round_trip)
 	await _run("axial neighbors are Godot tile neighbors", _test_axial_neighbors_match_tileset)
-	await _run("world.gd Move button queues adjacent move", _test_move_button_queues_adjacent)
-	await _run("world: non-adjacent move target rejected", _test_move_target_must_be_adjacent)
-	await _run("world: Move button shows Cancel in selection mode", _test_move_button_cancels)
+	await _run("world.gd standing order travels a distant hex", _test_standing_order_travels_distant_hex)
+	await _run("world: order to an asteroid field is rejected", _test_order_rejected_on_asteroid_field)
+	await _run("world: order to an unreachable hex is rejected", _test_order_rejected_when_no_route)
+	await _run("world: Go To/Cancel button state machine", _test_move_button_cancels)
 	await _run("world: map cells are exactly the galaxy", _test_world_cells_match_galaxy)
 	await _run("world: background clip matches the galaxy", _test_background_clip_synced)
 	await _run("world: clicking a tile selects its system", _test_world_click_selects_system)
@@ -69,6 +70,10 @@ func _initialize() -> void:
 	await _run("sight: only visible systems can be selected", _test_sight_gates_clicks)
 	await _run("sight: panel closes when its system leaves sight", _test_sight_closes_panel)
 	await _run("sight: map shader gets the fog state", _test_sight_fog_on_map)
+	await _run("pathfinder: straight line, determinism, start == goal", _test_path_straight_line)
+	await _run("pathfinder: detours around blocked hexes", _test_path_detour)
+	await _run("pathfinder: impassable and enclosed goals give null", _test_path_unreachable)
+	await _run("pathfinder: real galaxy paths avoid asteroid fields", _test_path_real_galaxy)
 
 	print("\n%d passed, %d failed" % [_passed, _failed])
 	quit(1 if _failed > 0 else 0)
@@ -430,9 +435,6 @@ func _test_world_click_selects_system() -> void:
 
 # ---------------------------------------------------------------- coordinates
 
-const AXIAL_DIRS := [Vector2i(1, 0), Vector2i(1, -1), Vector2i(0, -1), Vector2i(-1, 0), Vector2i(-1, 1), Vector2i(0, 1)]
-
-
 func _world_tile_set() -> TileSet:
 	# The real TileSet from world.tscn, so a change to its layout breaks these tests.
 	var world: Node = load("res://src/world.tscn").instantiate()
@@ -467,82 +469,150 @@ func _test_axial_neighbors_match_tileset() -> void:
 		for c in layer.get_surrounding_cells(tile):
 			godot_neighbors[c] = true
 		var ours := {}
-		for d in AXIAL_DIRS:
+		for d in HexCoords.HEX_DIRS:
 			ours[HexCoords.axial_to_tile(a + d)] = true
 		if not _check(ours == godot_neighbors, "axial %s (tile %s): axial neighbors %s, Godot neighbors %s" % [a, tile, ours.keys(), godot_neighbors.keys()]):
 			break
 	layer.free()
 
 
-func _test_move_button_queues_adjacent() -> void:
-	# Queue a move via the Move button + tile click, then end the turn to execute.
+func _test_standing_order_travels_distant_hex() -> void:
+	# A distant order via the Go To button + tile click. The order persists:
+	# each ended turn moves the ship one hex along the shortest path until it
+	# arrives. In seed 42 the corridor from the start to tile (10, -5) is
+	# clear, so the trip takes exactly 10 turns.
 	var world: Node = load("res://src/world.tscn").instantiate()
 	root.add_child(world)
 	await process_frame
-	var layer: TileMapLayer = world.get_node("hex_map_layer")
-	var sides := [
-		TileSet.CELL_NEIGHBOR_TOP_SIDE,
-		TileSet.CELL_NEIGHBOR_TOP_RIGHT_SIDE,
-		TileSet.CELL_NEIGHBOR_BOTTOM_RIGHT_SIDE,
-		TileSet.CELL_NEIGHBOR_BOTTOM_SIDE,
-		TileSet.CELL_NEIGHBOR_BOTTOM_LEFT_SIDE,
-		TileSet.CELL_NEIGHBOR_TOP_LEFT_SIDE,
-	]
-	for start in [Vector2i(2, 2), Vector2i(3, 2), Vector2i(-4, 3)]:
-		world.current_hex = start
-		for side in sides:
-			var want := layer.get_neighbor_cell(start, side)
-			if layer.get_cell_source_id(want) == -1:
-				continue  # off-galaxy edge
-			world._on_move_pressed()
-			world._on_tile_clicked(want)
-			_check(world.pending_move == want, "move not queued to %s" % [want])
-			world._on_end_turn_pressed()
-			await process_frame
-			_check(world.current_hex == want, "move to %s failed, at %s" % [want, world.current_hex])
-			_check(world.pending_move == null, "pending move not cleared after execution")
+	var mat := (world.get_node("hex_map_layer") as TileMapLayer).material as ShaderMaterial
+	var start: Vector2i = world.current_hex
+	var target := Vector2i(10, -5)
+	var fuel_before: int = world.fuel
+	var dist: int = HexCoords.distance(HexCoords.tile_to_axial(start), HexCoords.tile_to_axial(target))
+	_check(dist == 10, "fixture: start is %d hexes from target, expected 10" % dist)
+
+	world._on_move_pressed()
+	_check(world.move_button.text == "Cancel", "Go To should read Cancel while selecting")
+	world._on_tile_clicked(target)
+	_check(world.standing_order == target, "order not set to %s" % [target])
+	_check(world.move_button.text == "Cancel", "button should read Cancel while the order is active")
+	_check(mat.get_shader_parameter("has_move_target") == true, "destination not highlighted")
+
+	var turns := 0
+	while world.standing_order != null and turns < 30:
+		world._on_end_turn_pressed()
+		await process_frame
+		turns += 1
+		var d: int = HexCoords.distance(HexCoords.tile_to_axial(world.current_hex), HexCoords.tile_to_axial(target))
+		_check(d == dist - turns, "after %d turns, %d hexes from target, expected %d" % [turns, d, dist - turns])
+	_check(turns == 10, "trip took %d turns, expected 10" % turns)
+	_check(world.current_hex == target, "ship at %s, expected %s" % [world.current_hex, target])
+	_check(world.standing_order == null, "order not cleared on arrival")
+	_check(world.move_button.text == "Go To", "button should read Go To after arrival, reads '%s'" % world.move_button.text)
+	_check(mat.get_shader_parameter("has_move_target") == false, "highlight not cleared on arrival")
+	_check(world.order_label.text == "", "order label not cleared on arrival")
+	_check(world.fuel < fuel_before, "fuel did not decrease over the trip")
 	world.queue_free()
 	await process_frame
 
 
-func _test_move_target_must_be_adjacent() -> void:
-	# Non-adjacent targets should be rejected with no pending move set.
+func _test_order_rejected_on_asteroid_field() -> void:
+	# Asteroid fields are impassable: ordering to one is rejected at order
+	# time, the selection exits, and the ship never moves.
 	var world: Node = load("res://src/world.tscn").instantiate()
 	root.add_child(world)
 	await process_frame
-	var layer: TileMapLayer = world.get_node("hex_map_layer")
-	
+	var gm = world.get_node("GalaxyManager")
 	var start: Vector2i = world.current_hex
-	var target: Vector2i = start + Vector2i(0, 5)  # 5 hexes away, not adjacent
-	
+	var fuel_before: int = world.fuel
+	# Axial (7, -5) is an asteroid field in seed 42, at tile (7, -2).
+	var asteroid_tile := Vector2i(7, -2)
+	var system = gm.get_system_at(asteroid_tile)
+	_check(system != null and system.type == GalaxyGenerator.SystemType.ASTEROID_FIELD, "fixture: %s is not an asteroid field" % [asteroid_tile])
+
 	world._on_move_pressed()
-	_check(world.awaiting_move_target, "Move button did not enter selection mode")
-	world._on_tile_clicked(target)
-	_check(world.pending_move == null, "non-adjacent target %s was accepted" % [target])
-	_check(!world.awaiting_move_target, "still awaiting target after rejection")
-	
+	_check(world.awaiting_order_target, "Go To did not enter selection mode")
+	world._on_tile_clicked(asteroid_tile)
+	_check(world.standing_order == null, "order to an asteroid field was accepted")
+	_check(not world.awaiting_order_target, "still in selection mode after rejection")
+	_check(world.move_button.text == "Go To", "button should read Go To after rejection, reads '%s'" % world.move_button.text)
+
 	world._on_end_turn_pressed()
 	await process_frame
-	_check(world.current_hex == start, "move executed without valid target")
-	
+	_check(world.current_hex == start, "ship moved to %s without a valid order" % [world.current_hex])
+	_check(world.fuel == fuel_before, "fuel changed without a move")
+	world.queue_free()
+	await process_frame
+
+
+func _test_order_rejected_when_no_route() -> void:
+	# The galaxy is static, so "no route" is permanent and rejected at order
+	# time. Enclose the destination in asteroid fields to make it unreachable.
+	var world: Node = load("res://src/world.tscn").instantiate()
+	root.add_child(world)
+	await process_frame
+	var gm = world.get_node("GalaxyManager")
+	var start: Vector2i = world.current_hex
+	var fuel_before: int = world.fuel
+	var target := Vector2i(10, -5)
+	var target_axial := HexCoords.tile_to_axial(target)
+	for a in HexCoords.cells_around(target_axial, 1):
+		if a != target_axial:
+			gm.galaxy_data["systems"][a].type = GalaxyGenerator.SystemType.ASTEROID_FIELD
+	_check(gm.is_passable_axial(target_axial), "fixture: the goal itself should stay passable")
+	_check(not gm.is_passable_axial(target_axial + Vector2i(0, 1)), "fixture: the enclosing ring should be impassable")
+
+	world._on_move_pressed()
+	world._on_tile_clicked(target)
+	_check(world.standing_order == null, "order to an unreachable hex was accepted")
+	_check(not world.awaiting_order_target, "still in selection mode after rejection")
+	_check(world.move_button.text == "Go To", "button should read Go To after rejection, reads '%s'" % world.move_button.text)
+
+	world._on_end_turn_pressed()
+	await process_frame
+	_check(world.current_hex == start, "ship moved to %s without a valid order" % [world.current_hex])
+	_check(world.fuel == fuel_before, "fuel changed without a move")
 	world.queue_free()
 	await process_frame
 
 
 func _test_move_button_cancels() -> void:
-	# Clicking Move while selecting should cancel (button becomes Cancel).
+	# The Go To / Cancel button state machine: Go To -> Cancel (selecting);
+	# Cancel again exits the selection. An active order shows Cancel and is
+	# cleared by pressing it, so the ship then moves nowhere.
 	var world: Node = load("res://src/world.tscn").instantiate()
 	root.add_child(world)
 	await process_frame
-	
+	var mat := (world.get_node("hex_map_layer") as TileMapLayer).material as ShaderMaterial
+	var start: Vector2i = world.current_hex
+	var fuel_before: int = world.fuel
+
+	_check(world.move_button.text == "Go To", "button should start as Go To, reads '%s'" % world.move_button.text)
 	world._on_move_pressed()
-	_check(world.awaiting_move_target, "not in selection mode after first Move click")
+	_check(world.awaiting_order_target, "not in selection mode after Go To")
 	_check(world.move_button.text == "Cancel", "button should read Cancel during selection")
-	
-	world._on_move_pressed()  # second click cancels
-	_check(!world.awaiting_move_target, "still awaiting after cancel")
-	_check(world.move_button.text == "Move", "button should read Move after cancel")
-	
+	world._on_move_pressed()  # second click cancels the selection
+	_check(not world.awaiting_order_target, "still awaiting after cancel")
+	_check(world.standing_order == null, "order set by a cancelled selection")
+	_check(world.move_button.text == "Go To", "button should read Go To after cancel")
+	_check(mat.get_shader_parameter("has_move_target") == false, "highlight set without an order")
+
+	# An active order: the button reads Cancel and clears the order.
+	var target := Vector2i(10, -5)
+	world._on_move_pressed()
+	world._on_tile_clicked(target)
+	_check(world.standing_order == target, "order not set to %s" % [target])
+	_check(world.move_button.text == "Cancel", "button should read Cancel while an order is active")
+	world._on_move_pressed()  # cancel the active order
+	_check(world.standing_order == null, "order not cleared")
+	_check(world.move_button.text == "Go To", "button should read Go To after clearing the order")
+	_check(mat.get_shader_parameter("has_move_target") == false, "highlight not cleared with the order")
+	_check(world.order_label.text == "", "order label not cleared with the order")
+
+	world._on_end_turn_pressed()
+	await process_frame
+	_check(world.current_hex == start, "ship moved to %s after the order was cancelled" % [world.current_hex])
+	_check(world.fuel == fuel_before, "fuel changed without a move")
 	world.queue_free()
 	await process_frame
 
@@ -984,3 +1054,105 @@ func _test_sight_fog_on_map() -> void:
 	_check(bad.is_empty(), "texture disagrees for %d cells, first %s" % [bad.size(), bad.slice(0, 3)])
 	world.queue_free()
 	await process_frame
+
+
+# ---------------------------------------------------------------- pathfinding
+# Pure tests of Pathfinder.find_path (no scene): the passability callable is
+# injected, so the grid below is whatever the test wants it to be.
+
+func _always_passable(_axial: Vector2i) -> bool:
+	return true
+
+
+## A valid path starts and ends where it should, every step is adjacent, and
+## no step lands on a blocked cell (the start is never checked).
+func _check_path_valid(path: Array, start: Vector2i, goal: Vector2i, blocked: Dictionary) -> void:
+	if not _check(path.size() >= 1, "empty path"):
+		return
+	if not _check(path[0] == start, "starts at %s, expected %s" % [path[0], start]):
+		return
+	if not _check(path[path.size() - 1] == goal, "ends at %s, expected %s" % [path[path.size() - 1], goal]):
+		return
+	for i in range(1, path.size()):
+		if not _check(HexCoords.distance(path[i - 1], path[i]) == 1, "step %d: %s -> %s not adjacent" % [i, path[i - 1], path[i]]):
+			return
+		if not _check(not blocked.has(path[i]), "step %d lands on blocked %s" % [i, path[i]]):
+			return
+
+
+func _test_path_straight_line() -> void:
+	var start := Vector2i(0, 0)
+	var goal := Vector2i(0, 5)
+	var path = Pathfinder.find_path(start, goal, _always_passable)
+	if not _check(path != null, "no path on an all-passable grid"):
+		return
+	var expected := HexCoords.distance(start, goal) + 1
+	_check(path.size() == expected, "path size %d, expected %d" % [path.size(), expected])
+	_check_path_valid(path, start, goal, {})
+	# Determinism: the fixed neighbor order means the same inputs give the
+	# same path.
+	var again = Pathfinder.find_path(start, goal, _always_passable)
+	_check(path == again, "two find_path calls differ: %s vs %s" % [path, again])
+	# Start == goal: just the start.
+	_check(Pathfinder.find_path(start, start, _always_passable) == [start], "start == goal should give [start], got %s" % [Pathfinder.find_path(start, start, _always_passable)])
+
+
+func _test_path_detour() -> void:
+	# Block the first hex of the direct line; the path must go around it.
+	var start := Vector2i(0, 0)
+	var goal := Vector2i(0, 3)
+	var blocked := {Vector2i(0, 1): true}
+	var passable := func(a: Vector2i) -> bool: return not blocked.has(a)
+	var path = Pathfinder.find_path(start, goal, passable)
+	if not _check(path != null, "expected a detour around the blocked hex"):
+		return
+	# The direct line needs (0, 1); with it blocked the shortest route is one
+	# hop longer: (0, 0) -> (-1, 1) -> (-1, 2) -> (-1, 3) -> (0, 3).
+	_check(path.size() == 5, "detour size %d, expected 5" % path.size())
+	_check_path_valid(path, start, goal, blocked)
+
+
+func _test_path_unreachable() -> void:
+	# An impassable goal gives null, even when start == goal.
+	var blocked := {Vector2i(0, 3): true}
+	var passable := func(a: Vector2i) -> bool: return not blocked.has(a)
+	_check(Pathfinder.find_path(Vector2i(0, 0), Vector2i(0, 3), passable) == null, "impassable goal should give null")
+	_check(Pathfinder.find_path(Vector2i(0, 3), Vector2i(0, 3), passable) == null, "start == goal on an impassable cell should give null")
+	# A goal enclosed by impassable neighbors is unreachable. The passable
+	# region is a bounded disc (like the real, finite galaxy): on an
+	# unbounded passable plane BFS would expand forever and never terminate.
+	var goal := Vector2i(5, 5)
+	var ring := {}
+	for a in HexCoords.cells_around(goal, 1):
+		if a != goal:
+			ring[a] = true
+	var enclosed_passable := func(a: Vector2i) -> bool:
+		return HexCoords.distance(a, Vector2i.ZERO) <= 12 and not ring.has(a)
+	_check(Pathfinder.find_path(Vector2i(0, 0), goal, enclosed_passable) == null, "enclosed goal should give null")
+
+
+func _test_path_real_galaxy() -> void:
+	# Real seed-42 pairs through the galaxy's own passability.
+	var applier := _make_applier()
+	_check(not applier.is_passable_axial(HexCoords.tile_to_axial(Vector2i(100, 0))), "off-galaxy hex is passable")
+	var asteroid_tile := Vector2i(7, -2)  # axial (7, -5), an asteroid field in seed 42
+	_check(not applier.is_passable_axial(HexCoords.tile_to_axial(asteroid_tile)), "asteroid field is passable")
+	_check(applier.is_passable_axial(Vector2i.ZERO), "galaxy centre is not passable")
+
+	var passable := func(a: Vector2i) -> bool: return applier.is_passable_axial(a)
+	var start_axial := HexCoords.tile_to_axial(Vector2i(10, 5))
+	# The straight corridor: 10 hexes from the start to Gamma V at tile (10, -5).
+	var corridor_goal := HexCoords.tile_to_axial(Vector2i(10, -5))
+	var p1 = Pathfinder.find_path(start_axial, corridor_goal, passable)
+	if _check(p1 != null, "no path along the start corridor"):
+		var expected := HexCoords.distance(start_axial, corridor_goal) + 1
+		_check(p1.size() == expected, "corridor path size %d, expected %d" % [p1.size(), expected])
+		_check_path_valid(p1, start_axial, corridor_goal, {})
+	# Beside the asteroid field at axial (7, -5): tile (7, -1) is axial
+	# (7, -4), adjacent to the field; the path must be valid and avoid it.
+	var near_goal := HexCoords.tile_to_axial(Vector2i(7, -1))
+	var p2 = Pathfinder.find_path(start_axial, near_goal, passable)
+	if _check(p2 != null, "no path to the hex beside the asteroid field"):
+		_check_path_valid(p2, start_axial, near_goal, {Vector2i(7, -5): true})
+	applier.hex_map_layer.free()
+	applier.free()
