@@ -90,6 +90,8 @@ The first Gradle run downloads the Gradle distribution and the Android Gradle Pl
 
 **Before every upload, bump `version/code` and `version/name` in `export_presets.cfg`** — Play rejects an AAB whose versionCode is not higher than the current one on the track (see section 9).
 
+If the export runs backgrounded or its shell report is missing, verify the result with `Test-AabBuild` (section 10) — never trust the background report.
+
 ## 6. Verifying the AAB
 
 1. **Signature.** `jarsigner -verify "build\Space Avatar.aab"` must end with `jar verified.` (the AAB-level signature covers `BundleConfig.pb`, the module set, and all bundle metadata).
@@ -127,3 +129,98 @@ These appear during a healthy build and can be ignored:
 | Signer SHA-256 | `63:C8:C6:45:CE:29:47:E0:B7:25:61:40:5D:B2:EF:2E:45:87:3E:27:64:94:15:FC:00:27:3F:FE:0A:B2:2C:DF` |
 
 For the next upload, bump the version (code and name) in `export_presets.cfg` before re-exporting — Play rejects an AAB whose versionCode is not higher than the current one on the track.
+
+---
+
+## 10. Long builds: background runs and the completion check
+
+The section 5 command can outlive a foreground shell window. Two timings to know:
+
+| Step | Approximate duration |
+|---|---|
+| First Gradle run (downloads the Gradle distribution + Android Gradle Plugin, ~1.1 GB) | 30–60 min |
+| Warm release export (cached Gradle/AGP) | 2–5 min |
+| `--import` after store-texture changes | under 1 min |
+
+**Run warm builds foreground** with a 15-minute timeout; only the first (cold) build is worth backgrounding.
+
+Two failure modes make the exit code of a backgrounded build unreliable (both observed 2026-12-03):
+
+1. **A signing failure leaves the stale AAB in place.** A wrong keystore password or alias makes the exporter abort *before* Gradle runs, and the previously built AAB stays on disk, untouched. `build/Space Avatar.aab` still exists and still passes verification — its existence, or even a green `jarsigner -verify`, does not prove this build ran.
+2. **Backgrounded shells report spurious errors.** A command moved to the background can be reported with `Shell.NotFoundError` on completion, no exit code — even when it succeeded (a fresh, valid AAB had been produced).
+
+Conclusion: **never trust the background report — verify the artifact.** The check below is the single source of truth.
+
+### The completion check
+
+`jarsigner` proves integrity (complete, signed bundle), not freshness — the stale AAB verifies too. Combine four checks into one verdict:
+
+1. No `java` / `Godot*` process running → the build isn't in flight. (Caveat: an open editor or any other Java app yields a false `IN-PROGRESS`.)
+2. AAB `LastWriteTime` is newer than the moment the export command was launched → this file came from this run (this is what catches failure mode 1).
+3. `jarsigner -verify` output contains `jar verified.` → the bundle is complete and signed.
+4. Signer certificate SHA-1 matches the section 9 reference → the release key was actually used.
+
+```powershell
+function Test-AabBuild {
+    param(
+        [string]$AabPath = "build\Space Avatar.aab",
+        [datetime]$BuildStart,        # set immediately before the export command
+        [string]$Jarsigner = "C:\Program Files\Eclipse Adoptium\jdk-17.0.21.10002-hotspot\bin\jarsigner.exe",
+        [string]$Keytool   = "C:\Program Files\Eclipse Adoptium\jdk-17.0.21.10002-hotspot\bin\keytool.exe",
+        [string]$ExpectedSignerSha1 = "BB:2D:33:D1:4D:0E:12:DA:5B:87:01:C2:2A:78:22:D5:D8:6E:13:2A"
+    )
+    if (Get-Process -Name "java", "Godot*" -ErrorAction SilentlyContinue) { return "IN-PROGRESS" }
+    if (-not (Test-Path $AabPath)) { return "MISSING" }
+    if ((Get-Item $AabPath).LastWriteTime -lt $BuildStart) { return "STALE" }
+    if (-not (& $Jarsigner -verify $AabPath 2>&1 | Select-String "jar verified\.")) { return "CORRUPT" }
+
+    # The signer certificate lives at META-INF/SPACEAVA.RSA inside the AAB (section 6).
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $tmp = Join-Path $env:TEMP "spaceavatar_signer_$(Get-Random).cer"
+    $zip = [System.IO.Compression.ZipFile]::OpenRead((Resolve-Path $AabPath))
+    try {
+        $fs = [System.IO.File]::Create($tmp)
+        $zip.GetEntry("META-INF/SPACEAVA.RSA").Open().CopyTo($fs)
+        $fs.Close()
+    } finally { $zip.Dispose() }
+    $sha1 = (& $Keytool -printcert -file $tmp |
+            Select-String "SHA1: ([0-9A-F]{2}(?::[0-9A-F]{2}){19})" | Select-Object -First 1).Matches[0].Groups[1].Value
+    Remove-Item $tmp
+
+    if ($sha1 -ne $ExpectedSignerSha1) { return "WRONG-SIGNER" }
+    return "OK"
+}
+```
+
+Usage (from the project root):
+
+```powershell
+$buildStart = Get-Date   # immediately before the export
+& "D:\.godot\bin\Godot_v4.7.2-stable_win64_console.exe" --headless --path . --export-release "Android" "build/Space Avatar.aab"
+Test-AabBuild -BuildStart $buildStart    # OK | IN-PROGRESS | STALE | CORRUPT | WRONG-SIGNER | MISSING
+```
+
+Gotcha: this JDK's `jarsigner -verify -verbose -certs` does **not** print the SHA-1 fingerprint (only the DN and validity period), which is why the check extracts the certificate and reads it with `keytool -printcert`.
+
+### Status-checker automation (for backgrounded builds)
+
+For cold builds, create a repeating automation that runs the check every 5 minutes and deletes itself when the build is handled. A **prompt action** is the right shape: unlike a bare shell action, it can stop itself and report the outcome.
+
+```json
+{
+  "name": "aab-export-status-check",
+  "trigger": { "type": "every", "every": "5 minutes" },
+  "expires": "in 2 hours",
+  "action": {
+    "type": "prompt",
+    "prompt": "Scheduled AAB build check. Define Test-AabBuild from docs/ANDROID_BUILD.md section 10 and run it on build/Space Avatar.aab with -BuildStart <ISO timestamp captured before the export>. Verdict OK: tell the user the build succeeded (include the bundle size), then find the automation named aab-export-status-check (automation list) and delete it. IN-PROGRESS or MISSING: stay silent. STALE, CORRUPT or WRONG-SIGNER: report the failure, then delete the automation."
+  }
+}
+```
+
+Rules:
+
+- `expires` is mandatory — a repeating automation must be bounded, because a shell action cannot delete itself and even a prompt action must not run forever. Two hours comfortably covers a cold build.
+- Embed the build-start timestamp in the prompt at creation time; the checker has no other way to know it.
+- One checker per build. Deletion by name at the end of the run leaves the next build's checker free to start fresh.
+- A code action (no model) can do the same with less spend, but the snippet must be inlined and it depends on the shell tool being in the Code Mode catalog — the prompt action is the safer default.
