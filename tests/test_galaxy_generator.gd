@@ -95,13 +95,13 @@ func _tests(update_golden: bool) -> Array:
 		["galaxy seed determines output", _test_seed_determines_output],
 		["same seed reproduces across instances and calls", _test_seed_reproducible],
 		["golden snapshot (seed 42)", _test_golden.bind(update_golden)],
-		["applier has a tile for every system type", _test_tile_for_every_type],
-		["applier tile mapping", _test_tile_mapping],
-		["applier places every hex", _test_applier_places_tiles],
+		["map has a graphic for every system type", _test_map_has_graphic_for_every_type],
+		["map graphics sit on hex centers", _test_map_graphics_on_hex_centers],
+		["map covers every galaxy hex", _test_map_covers_every_hex],
 		["applier stores generated galaxy", _test_applier_stores_galaxy],
 		["get_system_at lookups", _test_get_system_at],
 		["axial/tile conversion round-trips", _test_coord_round_trip],
-		["axial neighbors are Godot tile neighbors", _test_axial_neighbors_match_tileset],
+		["axial neighbors are the six adjacent hexes", _test_axial_neighbors],
 		["world.gd standing order travels a distant hex", _test_standing_order_travels_distant_hex],
 		["world: order to an asteroid field is rejected", _test_order_rejected_on_asteroid_field],
 		["world: order to an unreachable hex is rejected", _test_order_rejected_when_no_route],
@@ -116,8 +116,8 @@ func _tests(update_golden: bool) -> Array:
 		["mark_visited sets flags and signals once", _test_mark_visited],
 		["world: start and moves mark hexes visited", _test_world_marks_visited],
 		["world: open panel updates when its hex is visited", _test_panel_updates_on_visit],
-		["cell state texture marks exactly the visited cells", _test_visited_texture],
-		["world: map shader gets the visited texture", _test_world_visited_outline_synced],
+		["map marks exactly the visited cells", _test_map_marks_visited_cells],
+		["world: map marks visited hexes", _test_world_map_marks_visited],
 		["world: fuel costs repeat for the same seed", _test_fuel_repeats_for_seed],
 		["world: fuel costs differ for another seed", _test_fuel_differs_by_seed],
 		["sight: radius 3 is visible, the rest unseen", _test_sight_initial],
@@ -380,54 +380,80 @@ func _serialize(result: Dictionary) -> String:
 
 # ---------------------------------------------------------------- map applier
 
-func _test_tile_for_every_type() -> void:
-	# Every generator type needs its own tile; catches a new type added to the
-	# generator but not to map_applier.TILE_FOR_TYPE.
-	var applier = Applier.new()
-	var tiles := {}
-	for t in Gen.SystemType.values():
-		_check(Applier.TILE_FOR_TYPE.has(t), "no tile for SystemType %s" % [t])
-		tiles[applier.get_tile_for_type(t)] = true
-	_check(tiles.size() == Gen.SystemType.size(), "SystemTypes share tiles: %s" % [tiles.keys()])
-	applier.free()
+func _test_map_has_graphic_for_every_type() -> void:
+	# Every non-empty system gets its own graphic on the map; catches a new
+	# type added to the generator but not to the HexMap.
+	var ctx := await _make_map()
+	var map: HexMap = ctx[1]
+	var systems: Dictionary = ctx[0].galaxy_data["systems"]
+	var types_on_map := {}
+	for g in map._graphics:
+		types_on_map[g.system.type] = true
+	var types_in_galaxy := {}
+	for axial in systems:
+		var t = systems[axial].type
+		if t != GalaxyGenerator.SystemType.EMPTY:
+			types_in_galaxy[t] = true
+	_check(types_on_map == types_in_galaxy, "map types %s, galaxy types %s" % [types_on_map.keys(), types_in_galaxy.keys()])
+	_free_map(ctx)
 
 
-func _test_tile_mapping() -> void:
-	var applier = Applier.new()
-	_check(applier.get_tile_for_type(Gen.SystemType.EMPTY) == Applier.TILE_EMPTY, "EMPTY")
-	_check(applier.get_tile_for_type(Gen.SystemType.STAR_SYSTEM) == Applier.TILE_STAR_SYSTEM, "STAR_SYSTEM")
-	_check(applier.get_tile_for_type(Gen.SystemType.NEBULA) == Applier.TILE_NEBULA, "NEBULA")
-	_check(applier.get_tile_for_type(Gen.SystemType.ASTEROID_FIELD) == Applier.TILE_ASTEROID_FIELD, "ASTEROID_FIELD")
-	_check(applier.get_tile_for_type(99) == Applier.TILE_EMPTY, "unknown type falls back to EMPTY")
-	applier.free()
+func _test_map_graphics_on_hex_centers() -> void:
+	# Each system graphic sits at the center of its system's hex.
+	var ctx := await _make_map()
+	var map: HexMap = ctx[1]
+	_check(map._graphics.size() > 0, "no system graphics at all")
+	for g in map._graphics:
+		var tile := HexCoords.axial_to_tile(g.system.position)
+		var want := HexCoords.tile_center(tile, map.TILE_SIZE)
+		if not _check(g.position == want, "graphic for %s at %s, expected %s" % [g.system.position, g.position, want]):
+			break
+	_free_map(ctx)
+
+
+## A GalaxyManager with a HexMap sibling, the world scene's layout, with the
+## seed 42 galaxy already generated. Returns [container, gm, map];
+## _free_map() cleans it up.
+func _make_map() -> Array:
+	var container := Node2D.new()
+	root.add_child(container)
+	var gm = Applier.new()
+	gm.name = "GalaxyManager"
+	container.add_child(gm)
+	var map: HexMap = HexMap.new()
+	container.add_child(map)
+	await process_frame
+	return [container, gm, map]
+
+
+func _free_map(ctx: Array) -> void:
+	ctx[0].queue_free()
+	await process_frame
 
 
 func _make_applier() -> Node:
-	var layer := TileMapLayer.new()
 	var applier = Applier.new()
-	applier.hex_map_layer = layer
 	applier.generator = Gen.new()
 	applier.generate_and_apply(GALAXY_SEED)  # called directly; _ready() is not run
 	return applier
 
 
-func _test_applier_places_tiles() -> void:
-	var applier := _make_applier()
-	var layer: TileMapLayer = applier.hex_map_layer
-	var used := layer.get_used_cells()
-	_check(used.size() == EXPECTED_HEX_COUNT, "placed %d cells, expected %d" % [used.size(), EXPECTED_HEX_COUNT])
-	# Each axial system lands on its converted odd-q tile.
+func _test_map_covers_every_hex() -> void:
+	# The map draws exactly the galaxy: every axial system on its converted
+	# odd-q tile, once each, and nothing else.
+	var ctx := await _make_map()
+	var map: HexMap = ctx[1]
+	_check(map._tiles.size() == EXPECTED_HEX_COUNT, "map has %d cells, expected %d" % [map._tiles.size(), EXPECTED_HEX_COUNT])
+	var tiles := {}
+	for t in map._tiles:
+		_check(not tiles.has(t), "tile %s is on the map twice" % [t])
+		tiles[t] = true
 	var systems: Dictionary = _make_galaxy()["systems"]
 	for pos in systems:
 		var tile := HexCoords.axial_to_tile(pos)
-		var coords := layer.get_cell_atlas_coords(tile)
-		var want: Vector2i = applier.get_tile_for_type(systems[pos].type)
-		if not _check(coords == want, "axial %s (tile %s) has tile %s, expected %s" % [pos, tile, coords, want]):
+		if not _check(tiles.has(tile), "axial %s (tile %s) is not on the map" % [pos, tile]):
 			break
-		if not _check(layer.get_cell_source_id(tile) == Applier.SOURCE_ICONS, "tile %s wrong source id" % [tile]):
-			break
-	layer.free()
-	applier.free()
+	_free_map(ctx)
 
 
 func _test_applier_stores_galaxy() -> void:
@@ -435,7 +461,6 @@ func _test_applier_stores_galaxy() -> void:
 	var applier := _make_applier()
 	var expected := _make_galaxy()
 	_check(_serialize(applier.galaxy_data) == _serialize(expected), "galaxy_data differs from generator output")
-	applier.hex_map_layer.free()
 	applier.free()
 
 
@@ -458,7 +483,6 @@ func _test_get_system_at() -> void:
 	# Outside the galaxy: tile (20, 0) is axial (20, -10), distance 20.
 	_check(applier.get_system_at(Vector2i(20, 0)) == null, "tile (20, 0) is outside the radius and should be null")
 	_check(applier.get_system_at(Vector2i(100, 0)) == null, "tile (100, 0) should be null")
-	applier.hex_map_layer.free()
 	applier.free()
 
 
@@ -531,13 +555,6 @@ func _test_world_click_selects_system() -> void:
 
 # ---------------------------------------------------------------- coordinates
 
-func _world_tile_set() -> TileSet:
-	# The real TileSet from world.tscn, so a change to its layout breaks these tests.
-	var world: Node = load("res://src/world.tscn").instantiate()
-	var ts: TileSet = world.get_node("hex_map_layer").tile_set
-	world.free()
-	return ts
-
 
 func _test_coord_round_trip() -> void:
 	var seen := {}
@@ -555,21 +572,22 @@ func _test_coord_round_trip() -> void:
 	_check(HexCoords.axial_to_tile(Vector2i.ZERO) == Vector2i.ZERO, "galaxy center should stay at tile (0, 0)")
 
 
-func _test_axial_neighbors_match_tileset() -> void:
-	var layer := TileMapLayer.new()
-	layer.tile_set = _world_tile_set()
-	# Even, odd and negative columns, including the galaxy edge.
+func _test_axial_neighbors() -> void:
+	# The fixed six directions are exactly the six distance-1 neighbors, and
+	# convert to six distinct tiles. Even, odd and negative columns,
+	# including the galaxy edge.
 	for a in [Vector2i(0, 0), Vector2i(1, 0), Vector2i(-1, 0), Vector2i(4, -3), Vector2i(-5, 2), Vector2i(-15, 7), Vector2i(15, -15), Vector2i(-6, 15)]:
-		var tile := HexCoords.axial_to_tile(a)
-		var godot_neighbors := {}
-		for c in layer.get_surrounding_cells(tile):
-			godot_neighbors[c] = true
 		var ours := {}
 		for d in HexCoords.HEX_DIRS:
 			ours[HexCoords.axial_to_tile(a + d)] = true
-		if not _check(ours == godot_neighbors, "axial %s (tile %s): axial neighbors %s, Godot neighbors %s" % [a, tile, ours.keys(), godot_neighbors.keys()]):
+		var expected := {}
+		for n in HexCoords.cells_around(a, 1):
+			if n != a:
+				expected[HexCoords.axial_to_tile(n)] = true
+		if not _check(ours == expected, "axial %s: HEX_DIRS neighbors %s, expected %s" % [a, ours.keys(), expected.keys()]):
 			break
-	layer.free()
+		if not _check(ours.size() == 6, "axial %s has %d distinct neighbors, expected 6" % [a, ours.size()]):
+			break
 
 
 func _test_standing_order_travels_distant_hex() -> void:
@@ -883,22 +901,24 @@ func _count_visited(galaxy_data: Dictionary) -> int:
 
 
 ## Queues a move to an adjacent tile via the Move button + tile click, then ends
-## the turn so the queued move executes. The direction string maps to a side
-## constant to find the target hex; the actual move goes through the new
+## the turn so the queued move executes. The direction string maps to a
+## neighbor direction to find the target hex; the actual move goes through the
 ## Move button / tile-click interaction rather than a keyboard action.
 func _press_move(action: String, world: Node) -> void:
 	# Orders are per selected ship; select the first ship so the Move To
 	# button state machine runs.
 	world.select_ship(world.ships[0])
+	# Axial neighbor directions in the flat-top odd-q layout: north/south are
+	# straight up/down, the east and west hexes slant half a row.
 	var sides := {
-		"move_north": TileSet.CELL_NEIGHBOR_TOP_SIDE,
-		"move_northeast": TileSet.CELL_NEIGHBOR_TOP_RIGHT_SIDE,
-		"move_southeast": TileSet.CELL_NEIGHBOR_BOTTOM_RIGHT_SIDE,
-		"move_south": TileSet.CELL_NEIGHBOR_BOTTOM_SIDE,
-		"move_southwest": TileSet.CELL_NEIGHBOR_BOTTOM_LEFT_SIDE,
-		"move_northwest": TileSet.CELL_NEIGHBOR_TOP_LEFT_SIDE,
+		"move_north": Vector2i(0, -1),
+		"move_northeast": Vector2i(1, -1),
+		"move_southeast": Vector2i(1, 0),
+		"move_south": Vector2i(0, 1),
+		"move_southwest": Vector2i(-1, 1),
+		"move_northwest": Vector2i(-1, 0),
 	}
-	var target = world.get_node("hex_map_layer").get_neighbor_cell(world.current_hex, sides[action])
+	var target := HexCoords.axial_to_tile(HexCoords.tile_to_axial(world.current_hex) + sides[action])
 	world._on_move_pressed()
 	world._on_tile_clicked(target)
 	world._on_end_turn_pressed()
@@ -919,7 +939,6 @@ func _test_mark_visited() -> void:
 	_check(visits.size() == 1, "second visit emitted again (%d)" % visits.size())
 	_check(_count_visited(applier.galaxy_data) == 1, "%d systems visited, expected 1" % _count_visited(applier.galaxy_data))
 	_check(applier.mark_visited(Vector2i(100, 0)) == null and visits.size() == 1, "off-galaxy tile should return null and not signal")
-	applier.hex_map_layer.free()
 	applier.free()
 
 
@@ -958,44 +977,37 @@ func _test_panel_updates_on_visit() -> void:
 	await process_frame
 
 
-func _test_visited_texture() -> void:
-	var applier := _make_applier()
+func _test_map_marks_visited_cells() -> void:
+	# The map's overlay marks exactly the visited cells.
+	var ctx := await _make_map()
+	var gm = ctx[0]
+	var map: HexMap = ctx[1]
 	var tile := HexCoords.axial_to_tile(Vector2i(-7, 3))  # odd, negative column
-	_check(not applier.cell_state_on_map(tile)[0], "%s marked before any visit" % [tile])
-	applier.mark_visited(tile)
-	_check(applier.cell_state_on_map(tile)[0], "%s not marked after visiting" % [tile])
-	# Every galaxy cell fits in the texture, and only the visited one is marked.
+	_check(not map._visited.has(tile), "%s marked before any visit" % [tile])
+	gm.mark_visited(tile)
+	_check(map._visited.has(tile), "%s not marked after visiting" % [tile])
+	# Only the visited cell is marked, and only when its system is visited.
 	var marked := 0
-	for axial in applier.galaxy_data["systems"]:
-		if applier.cell_state_on_map(HexCoords.axial_to_tile(axial))[0]:
+	for axial in gm.galaxy_data["systems"]:
+		var t := HexCoords.axial_to_tile(axial)
+		if not _check(map._visited.has(t) == gm.galaxy_data["systems"][axial].visited, "cell %s marked=%s visited=%s" % [t, map._visited.has(t), gm.galaxy_data["systems"][axial].visited]):
+			break
+		if map._visited.has(t):
 			marked += 1
 	_check(marked == 1, "%d cells marked, expected 1" % marked)
-	var size := Vector2i(applier.cell_state_image.get_width(), applier.cell_state_image.get_height())
-	for axial in applier.galaxy_data["systems"]:
-		var p: Vector2i = HexCoords.axial_to_tile(axial) - applier.cell_state_origin
-		if not _check(p.x >= 0 and p.y >= 0 and p.x < size.x and p.y < size.y, "cell %s outside the %s texture" % [HexCoords.axial_to_tile(axial), size]):
-			break
-	# The texture the shader samples matches the image. (Headless runs keep no
-	# texture data, so its contents are checked by rendering instead.)
-	_check(Vector2i(applier.cell_state_texture.get_size()) == size, "cell_state_texture is %s, image is %s" % [applier.cell_state_texture.get_size(), size])
-	applier.hex_map_layer.free()
-	applier.free()
+	_free_map(ctx)
 
 
-func _test_world_visited_outline_synced() -> void:
+func _test_world_map_marks_visited() -> void:
 	var world: Node = load("res://src/world.tscn").instantiate()
 	root.add_child(world)
 	await process_frame
 	var gm = world.get_node("GalaxyManager")
-	var layer: TileMapLayer = world.get_node("hex_map_layer")
-	var mat := layer.material as ShaderMaterial
-	if _check(mat != null, "map layer has no ShaderMaterial"):
-		_check(mat.get_shader_parameter("cell_state") == gm.cell_state_texture, "map shader is not using the cell state texture")
-		_check(mat.get_shader_parameter("cell_state_origin") == gm.cell_state_origin, "cell_state_origin %s != %s" % [mat.get_shader_parameter("cell_state_origin"), gm.cell_state_origin])
-		_check(mat.get_shader_parameter("layer_origin") == layer.global_position, "layer_origin %s != %s" % [mat.get_shader_parameter("layer_origin"), layer.global_position])
-	_check(gm.cell_state_on_map(world.current_hex)[0], "starting hex not marked on the map")
+	var map: HexMap = world.get_node("hex_map")
+	_check(map.global_position == gm.MAP_ORIGIN, "map at %s, the background clip assumes %s" % [map.global_position, gm.MAP_ORIGIN])
+	_check(map._visited.has(world.current_hex), "starting hex not marked on the map")
 	await _press_move("move_north", world)
-	_check(gm.cell_state_on_map(world.current_hex)[0], "hex %s not marked on the map after moving there" % [world.current_hex])
+	_check(map._visited.has(world.current_hex), "hex %s not marked on the map after moving there" % [world.current_hex])
 	world.queue_free()
 	await process_frame
 
@@ -1156,17 +1168,16 @@ func _test_sight_closes_panel() -> void:
 func _test_sight_fog_on_map() -> void:
 	var world: Node = await _make_world()
 	var gm = world.get_node("GalaxyManager")
-	var mat := (world.get_node("hex_map_layer") as TileMapLayer).material as ShaderMaterial
-	_check(mat.get_shader_parameter("cell_state") == gm.cell_state_texture, "map shader is not using the cell state texture")
+	var map: HexMap = world.get_node("hex_map")
 	await _press_move("move_north", world)
 	await _press_move("move_north", world)
 	var bad := []
-	for axial in gm.galaxy_data["systems"]:
-		var tile := HexCoords.axial_to_tile(axial)
-		var on_map: Array = gm.cell_state_on_map(tile)
-		if on_map[1] != gm.fog_at_axial(axial) or on_map[0] != gm.galaxy_data["systems"][axial].visited:
-			bad.append([tile, on_map, gm.fog_at_axial(axial)])
-	_check(bad.is_empty(), "texture disagrees for %d cells, first %s" % [bad.size(), bad.slice(0, 3)])
+	for i in map._tiles.size():
+		var tile := map._tiles[i]
+		var visited: bool = gm.galaxy_data["systems"][HexCoords.tile_to_axial(tile)].visited
+		if map._fog[i] != gm.fog_at(tile) or map._visited.has(tile) != visited:
+			bad.append([tile, map._fog[i], gm.fog_at(tile), map._visited.has(tile), visited])
+	_check(bad.is_empty(), "map disagrees for %d cells, first %s" % [bad.size(), bad.slice(0, 3)])
 	world.queue_free()
 	await process_frame
 
