@@ -5,8 +5,8 @@
 # - both wrapped in a CanvasTexture on this Sprite2D, so the scene's
 #   DirectionalLight2D (light layer 2) shades the facets,
 # - an additive child sprite for the engine glow,
-# - a gentle idle bob. The facing is not tracked here: the World points the
-#   ship along its hop once per turn (face_direction).
+# - a gentle idle bob. The facing is turn-based: the World turns the hull
+#   along each hop (turn_toward) and flares the engine glow (play_thrust).
 #
 # Subclasses (CruiserMesh, ScoutMesh, ...) fill _facets in _build_hull(),
 # supply the silhouette through hull_outline() (ShipShadow reads it from the
@@ -18,7 +18,8 @@
 # are assigned through a CanvasTexture. So the "mesh" is a flat sprite
 # whose faceted look is baked into the albedo and normal maps.
 # The ship root (CharacterBody2D, named "Ship%d" by world.gd) stays
-# scriptless and snapped: this node only rotates and bobs in place.
+# scriptless: world.gd glides it between hexes, this node only rotates and
+# bobs in place.
 class_name ShipMesh
 extends Sprite2D
 
@@ -44,6 +45,13 @@ var _idle_time := 0.0
 ## One entry per painted facet: [polygon (mesh space), normal direction,
 ## tilt strength, albedo color].
 var _facets: Array = []
+## The additive engine glow sprite (added in _add_glow); play_thrust
+## re-brightens it while the ship hops.
+var _glow: Sprite2D = null
+## The in-flight hull turn and engine flare; replaced (killed) when a new
+## hop starts.
+var _turn_tween: Tween = null
+var _flare_tween: Tween = null
 
 
 func _ready() -> void:
@@ -69,11 +77,43 @@ func _process(delta: float) -> void:
 	position.y = sin(_idle_time * PI) * BOB_AMP
 
 
-## Point the bow along `dir` (a world-space direction). Called once per
-## turn by the World when the ship hops, so the facing is turn-based
-## instead of continuously tracked.
-func face_direction(dir: Vector2) -> void:
-	rotation = dir.angle() + BOW_OFFSET
+## Turns the bow along `dir` (a world-space direction) over `duration`
+## seconds, taking the short way around (never a long spin). Called once per
+## turn by the World when the ship hops; an in-flight turn is replaced.
+func turn_toward(dir: Vector2, duration: float) -> void:
+	var target := dir.angle() + BOW_OFFSET
+	# Normalize the target into (rotation - PI, rotation + PI] so the tween
+	# always takes the short way around.
+	var delta := fmod(target - rotation + PI, TAU)
+	if delta < 0.0:
+		delta += TAU
+	target = rotation + delta - PI
+	if duration <= 0.0:
+		rotation = target
+		return
+	if _turn_tween != null:
+		_turn_tween.kill()
+	_turn_tween = create_tween()
+	_turn_tween.tween_property(self, "rotation", target, duration)\
+		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+
+
+## The engine flare while the ship hops: the glow surges from its idle
+## brightness to a peak over the first third of `duration`, then fades back
+## over the rest. An in-flight flare is replaced; the glow always settles
+## back at glow_energy().
+func play_thrust(duration: float) -> void:
+	if _glow == null or duration <= 0.0:
+		return
+	var idle := glow_energy()
+	var peak := minf(idle * 3.0, 1.0)
+	if _flare_tween != null:
+		_flare_tween.kill()
+	_flare_tween = create_tween()
+	_flare_tween.tween_property(_glow, "modulate:a", peak, duration / 3.0)\
+		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	_flare_tween.tween_property(_glow, "modulate:a", idle, duration * 2.0 / 3.0)\
+		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 
 
 ## The hull silhouette (bow at -y). ShipShadow draws its silhouette from
@@ -97,6 +137,7 @@ func _add_glow() -> void:
 	glow.material = m
 	glow.light_mask = 0
 	glow.modulate = Color(1, 1, 1, glow_energy())
+	_glow = glow
 	add_child(glow)
 
 
