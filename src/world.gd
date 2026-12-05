@@ -29,6 +29,16 @@ var focus_ship: Ship = null
 ## One scene node per ship, in the same order as ships.
 var ship_nodes: Array[Node2D] = []
 
+## Visual hop duration in seconds. Turn resolution is instant (ship data is
+## authoritative right away); the ship node then glides to its new hex over
+## this long. Purely visual: no RNG, no gameplay state.
+const HOP_DURATION := 0.3
+## How far behind the ship centre the engine trail emits, in px.
+const TRAIL_BACK_OFFSET := 10.0
+## One hop tween per ship node (keyed by the node); a new hop kills the
+## previous tween so rapid End Turns retarget smoothly.
+var _hop_tweens: Dictionary = {}
+
 ## The fleet roster is data, not code: read from this file (name, hex,
 ## fuel, and optional hull_type per ship). Editing the fleet never touches
 ## GDScript. Ship 2's hex (Alpha IV, a star system in seed 42) is five
@@ -137,6 +147,8 @@ func _build_fleet() -> void:
 		ships.append(Ship.new(i, entry["name"], entry["hex"], entry.get("fuel", 200), hull_type))
 		var node: Node2D = _hull_scene_for(hull_type).instantiate()
 		node.name = "Ship%d" % i
+		# First child, so the trail draws behind the shadow and hull.
+		node.add_child(_make_trail())
 		add_child(node)
 		ship_nodes.append(node)
 		_update_ship_position(ships[i])
@@ -229,12 +241,13 @@ func _execute_turn() -> void:
 		var goal_axial := HexCoords.tile_to_axial(ship.standing_order)
 		var path = Pathfinder.find_path(start_axial, goal_axial, func(a: Vector2i) -> bool: return _passable_for_ship(ship, a))
 		if path != null and path.size() > 1:
-			# Update the ship's facing once per turn, along this turn's hop
-			# (computed before the move, while its position still is).
+			# The hop direction is computed before the move, while the ship
+			# still sits on its old hex; the visual glide catches up after
+			# the logic has already resolved.
 			var next_tile := HexCoords.axial_to_tile(path[1])
-			_face_ship(ship, hex_map.center_of(next_tile) - hex_map.center_of(ship.hex))
+			var hop_dir := hex_map.center_of(next_tile) - hex_map.center_of(ship.hex)
 			ship.hex = next_tile
-			_update_ship_position(ship)
+			_animate_hop(ship, hop_dir)
 			_spend_jump_fuel(ship)
 			gm.mark_visited(ship.hex)
 			print("Moved to", ship.hex)
@@ -275,15 +288,94 @@ func _update_ship_position(ship: Ship) -> void:
 	node.global_position = hex_map.center_of(ship.hex)
 
 
-## Points the ship's hull along `dir` (world space). Facing is updated once
-## per turn, at turn resolution, and is kept as-is when a ship does not move.
-func _face_ship(ship: Ship, dir: Vector2) -> void:
+## Purely visual catch-up for a resolved move: glides the ship node from
+## its old hex to its new one over HOP_DURATION (ease-out), turns the hull
+## along the hop, flares the engine glow, and runs the particle trail. The
+## ship data has already moved on — this only moves the node. A new hop on
+## the same ship kills the in-flight tween, so rapid End Turns retarget
+## smoothly instead of queuing.
+func _animate_hop(ship: Ship, dir: Vector2) -> void:
 	var node := _ship_node(ship)
 	if node == null:
 		return
 	var hull := node.get_node_or_null("Hull") as ShipMesh
 	if hull != null:
-		hull.face_direction(dir)
+		hull.turn_toward(dir, HOP_DURATION)
+		hull.play_thrust(HOP_DURATION)
+	var trail := node.get_node_or_null("Trail") as CPUParticles2D
+	if trail != null and dir != Vector2.ZERO:
+		# The root only translates (rotation lives on the Hull), so the
+		# trail's local offset is already world-space-correct.
+		var back := -dir.normalized()
+		trail.position = back * TRAIL_BACK_OFFSET
+		trail.process_material.direction = Vector3(back.x, back.y, 0)
+		trail.emitting = true
+	var old: Tween = _hop_tweens.get(node)
+	if old != null:
+		old.kill()
+	var tween := create_tween()
+	_hop_tweens[node] = tween
+	tween.tween_property(node, "global_position", hex_map.center_of(ship.hex), HOP_DURATION)\
+		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tween.finished.connect(func() -> void:
+		if trail != null and is_instance_valid(trail):
+			trail.emitting = false
+		_hop_tweens.erase(node))
+
+
+## The engine trail: a CPUParticles2D child of the ship root, added as the
+## first child so it draws behind the shadow and hull. Global coordinates
+## (local_coords = false) so particles stay where they were emitted instead
+## of riding along with the ship; it only emits while the ship hops.
+func _make_trail() -> CPUParticles2D:
+	var trail := CPUParticles2D.new()
+	trail.name = "Trail"
+	trail.texture = _make_trail_texture()
+	trail.local_coords = false
+	trail.amount = 24
+	trail.lifetime = 0.35
+	trail.light_mask = 0
+	var pm := ParticleProcessMaterial.new()
+	# direction/gravity are Vector3 (the process material is shared with 3D
+	# particles); the z component stays 0 for 2D.
+	pm.direction = Vector3.UP
+	pm.spread = 12.0
+	pm.gravity = Vector3.ZERO
+	pm.initial_velocity_min = 60.0
+	pm.initial_velocity_max = 120.0
+	pm.scale_min = 2.0
+	pm.scale_max = 4.0
+	# In 4.7 color_ramp takes a Texture2D (was a Gradient before); the docs
+	# say it samples a GradientTexture1D over the particle's lifetime.
+	var grad := Gradient.new()
+	grad.offsets = PackedFloat32Array([0.0, 0.5, 1.0])
+	grad.colors = PackedColorArray([
+		Color(1.0, 0.85, 0.4, 0.9),  # gold at the nozzle
+		Color(1.0, 0.5, 0.15, 0.55),  # orange as it cools
+		Color(1.0, 0.3, 0.05, 0.0),  # gone
+	])
+	var ramp := GradientTexture1D.new()
+	ramp.gradient = grad
+	pm.color_ramp = ramp
+	trail.process_material = pm
+	var m := CanvasItemMaterial.new()
+	m.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
+	trail.material = m
+	return trail
+
+
+## A soft round particle: white with a squared falloff, tinted by the
+## process material's color ramp.
+func _make_trail_texture() -> ImageTexture:
+	const SIZE := 32
+	var img := Image.create_empty(SIZE, SIZE, false, Image.FORMAT_RGBA8)
+	var c := (SIZE - 1) * 0.5
+	for y in SIZE:
+		for x in SIZE:
+			var d := Vector2(x - c, y - c).length() / (SIZE * 0.5)
+			var a := clampf(1.0 - d, 0.0, 1.0)
+			img.set_pixel(x, y, Color(1, 1, 1, a * a))
+	return ImageTexture.create_from_image(img)
 
 
 ## Each jump to a neighbouring hex costs two dice minus one (1 to 11) fuel.
