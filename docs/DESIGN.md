@@ -118,7 +118,7 @@ Resources are generated and shown in the info panel, but the player can't collec
 **Implemented** (`src/world.gd`, `scripts/ship.gd`, `scripts/turn_manager.gd`, `scripts/pathfinding.gd`):
 - **Ships:** each ship is a `Ship` (id, name, hex, fuel, standing order in `scripts/ship.gd`) drawn as a procedural low-poly cruiser (section 9.5). The world owns the roster and spawns one scene node per ship.
 - **Start:** the fleet starts with two ships, five hexes apart: ship 1 on map cell (10, 5) (axial (10, 0)) and ship 2 on map cell (12, 1) (axial (12, −5)). Both starts count as visited.
-- **Selection:** the player selects which ship to give orders to in the **Fleet** menu (section 8). With no ship selected, **Move To** is disabled and the fuel bar is hidden.
+- **Selection:** the player selects which ship to give orders to in the **Fleet** menu (section 8). **Ship 1 is selected by default**, so the ship info panel shows from the start and **Move To** is enabled. With no ship selected (e.g. after inspecting a system), **Move To** is disabled; the ship info panel and the camera keep following the last selected ship.
 - **Standing orders:** orders are per ship. Instead of one adjacent move per turn, the player sets a standing order for the selected ship: click the **Move To** button, then click any hex in the galaxy. The order persists across turns — on each turn the ship moves one hex along the shortest path to its destination, until it arrives and the order completes.
 - **One ship per hex:** a hex occupied by another ship is impassable to the player's ships, so two ships can never share a hex, and an order to an occupied hex is rejected. A ship's own hex stays passable to itself.
 - **Pathfinding:** each ship's route is recomputed at the start of every turn by breadth-first search (`Pathfinder.find_path` in `scripts/pathfinding.gd`), all hops cost 1, in ship id order. Routes are recomputed per ship, so a ship stalled behind a ship that just moved proceeds the following turn. Asteroid fields are impassable, so routes go around them; empty space, star systems and nebulae are passable.
@@ -135,7 +135,7 @@ Resources are generated and shown in the info panel, but the player can't collec
 - **Starting fuel:** 200 per ship. Placing the fleet at its starts is free.
 - **Jump cost:** two six-sided dice minus one, so 1–11 fuel per jump, about 6 on average. A full tank covers about 33 jumps.
 - **Seeded dice:** the dice use their own random stream, seeded from the galaxy seed, shared by the whole fleet and rolled in ship id order when a jump happens. The same seed and the same moves always cost the same fuel; ships that don't move roll nothing.
-- **HUD:** a bar in the top-left corner shows the selected ship's fuel left as a percentage of its 200; it is hidden while no ship is selected.
+- **HUD:** the ship info panel (section 8) in the top-left corner shows the focus ship's fuel left on a gauge as a percentage of its 200, alongside the ship's name, tile coordinates and current order; it is hidden only before any ship has ever been selected (Ship 1 is selected by default).
 
 **Missing:**
 - **Empty tank:** nothing happens at 0. The ship keeps moving and fuel goes negative.
@@ -164,17 +164,17 @@ Resources are generated and shown in the info panel, but the player can't collec
 ## 8. Interface
 
 **Implemented:**
-- **Fuel bar** (top left, 240×100): the last selected ship's fuel as a percentage of 200. It stays visible after a ship is deselected; it is hidden only before any ship has been selected.
+- **Ship info panel** (top left, `src/ui/ship_info_panel.tscn`): the focus ship's (the last selected ship's) name, tile coordinates, fuel gauge (a percentage of 200) and current order, shown as **`Travel to (x, y)`** or **`IDLE`**. It is pinned — no close button, no Esc. It stays visible after a ship is deselected; it is hidden only before any ship has been selected (Ship 1 is selected by default, so it shows from the start).
 - **End Turn button** (bottom left): press to advance the turn; each ship with an active standing order moves one hex along it.
-- **Move To / Cancel button** (bottom left, next to End Turn): drives the standing-order state machine for the selected ship, and is disabled until a ship is selected.
+- **Move To / Cancel button** (bottom left, next to End Turn): drives the standing-order state machine for the selected ship, and is disabled while no ship is selected (Ship 1 is selected by default; inspecting a system deselects it).
   - No order, not selecting: the label is **Move To**. Press to enter destination selection; the label becomes **Cancel**.
   - Selecting: the label is **Cancel**. Click any galaxy hex to set it as the ordered destination, or press the button to abort the selection.
   - Order active, not selecting: the label is **Cancel**. Press to clear the order and its highlight.
   - The ordered destination is highlighted in yellow for the life of the order.
-- **Fleet button** (bottom left, above the End Turn button) and the **Fleet menu** (`src/ui/fleet_menu.tscn`): the menu lists one row per ship with its name, tile position and current order, each with a **Select** button; the selected ship's row is marked. Selecting a row makes that ship the one the player orders and closes the menu; it also closes with its × button or Esc. The **Fleet** button reopens it.
-- **HUD layout:** the End Turn (200×60) and Move To (120×60) buttons sit in a row, and the Fleet (120×60) button sits above the End Turn button. All are scene nodes in `src/world.tscn`, anchored to the bottom-left corner so they stay pinned to the corner at any window size. The fuel bar sits 240×100 in the top left, and the system info panel is 560px wide in the top right.
+- **Fleet button** (bottom left, above the End Turn button) and the **Fleet menu** (`src/ui/fleet_menu.tscn`): the menu lists one row per ship with its name, tile position and current order (**`Travel to (x, y)`** or **`IDLE`**), each with a **Select** button; the selected ship's row is marked. Selecting a row makes that ship the one the player orders and closes the menu; it also closes with its × button or Esc. The **Fleet** button reopens it.
+- **HUD layout:** the End Turn (200×60) and Move To (120×60) buttons sit in a row, and the Fleet (120×60) button sits above the End Turn button. All are scene nodes in `src/world.tscn`, anchored to the bottom-left corner so they stay pinned to the corner at any window size. The ship info panel sits in the top left, and the system info panel is 560px wide in the top right.
 - **Order label** (above the button row): shows the selected ship's order's destination and the remaining distance in hexes; empty when the selected ship has no order. The label and the yellow highlight both track the selected ship.
-- **Clicking a system deselects the current ship**, so inspecting the map takes the controls off the ship until one is picked again. The camera and fuel gauge keep the focus on that ship regardless.
+- **Clicking a system deselects the current ship**, so inspecting the map takes the controls off the ship until one is picked again. The camera and ship info panel keep the focus on that ship regardless.
 - **System info panel** (top right, 560px wide, `src/ui/system_info_panel.tscn`):
   - Opens when the player clicks a hex **in sight**. Clicking a remembered or unseen hex does nothing.
   - A star system shows its name, type, planet, danger (out of 5), resources and status. Other types show only their type and status.
@@ -268,6 +268,7 @@ The title card currently reads *"Property of Vengde Soft — Not for Distributio
 | `src/world.gd` | the fleet roster and per-ship orders, fuel, selection, clicks, wiring between parts |
 | `src/background.gdshader` | clips the starfield background to the galaxy hexagon |
 | `src/ui/system_info_panel.gd` | info panel |
+| `src/ui/ship_info_panel.gd` | ship info panel: pinned top left, the focus ship's name, tile coordinates, fuel gauge and order (`Travel to (x, y)` / `IDLE`) |
 | `src/ui/fleet_menu.gd` | fleet menu: one row per ship with position and order, selection, ×/Esc to close |
 
 **Determinism:** all randomness that affects a run comes from the galaxy seed, and the prototype's generated art is no exception: the starfield and the per-hex map graphics are derived from the seed, so the same seed draws the same galaxy. Pathfinding is deterministic too: the breadth-first search always visits neighbors in the fixed order of `HexCoords.HEX_DIRS`, so the same galaxy and the same order always give the same route.

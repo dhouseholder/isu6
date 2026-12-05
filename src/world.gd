@@ -18,7 +18,8 @@ signal ship_selection_changed
 ## names that are constants), so ship creation never touches the fuel dice
 ## stream. The structures support more than two ships.
 var ships: Array[Ship] = []
-## The ship the player is giving orders to, or null (no default selection).
+## The ship the player is giving orders to. Ship 1 by default; null after a
+## deselect (e.g. inspecting a system) until the fleet menu picks one again.
 var selected_ship: Ship = null
 ## The last ship the player selected. Persists after deselection so the
 ## camera and fuel gauge keep following it until a different ship is
@@ -81,6 +82,10 @@ func _ready() -> void:
 
 	fuel_rng.seed = fuel_seed_for($GalaxyManager.galaxy_seed)
 	_build_fleet()
+	# Ship 1 is selected by default, so the ship info panel shows from the
+	# start and Move To is enabled without an explicit fleet-menu selection.
+	selected_ship = ships[0]
+	focus_ship = ships[0]
 
 	var info_panel = $hud_CanvasLayer/SystemInfoPanel
 	hex_map.tile_clicked.connect(_on_tile_clicked)
