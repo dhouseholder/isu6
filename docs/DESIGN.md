@@ -1,13 +1,13 @@
-# ISU-6 ("Space Shrimp") — Game Design Document
+# ISU-6 ("Space Avatar") — Game Design Document
 
 | | |
 |---|---|
-| **Working title** | ISU-6, also called *Space Shrimp* (from the title card) |
+| **Working title** | ISU-6, also called *Space Avatar* (the title card art still reads "SPACE SHRIMP" until it is redone) |
 | **Studio** | Vengde Soft |
 | **Status** | Tech demo: exploration prototype, not yet a full game loop |
 | **Engine** | Godot 4.7.2 (GL Compatibility renderer) |
 | **Platform** | PC (Windows configured), Android (export presets) |
-| **Document date** | 2026-11-30 |
+| **Document date** | 2026-12-04 |
 
 **How to read this document.** Each section says what is **implemented** today, taken from the code. Anything marked **Proposed** is a design suggestion, not a decision. Section 11 lists known issues, and section 13 lists the open questions that need a decision before the game can be called complete.
 
@@ -16,7 +16,7 @@
 ## 1. Overview
 
 ### 1.1 Concept
-The player pilots a small ship, drawn as a space shrimp, across a procedurally generated hex-grid galaxy. Most of the galaxy is empty space. The player can only see a few hexes around the ship, and every jump costs fuel, so exploring is a series of choices about where to spend a limited budget.
+The player pilots a small low-poly cruiser across a procedurally generated hex-grid galaxy. Most of the galaxy is empty space. The player can only see a few hexes around the ship, and every jump costs fuel, so exploring is a series of choices about where to spend a limited budget.
 
 ### 1.2 Current state
 The demo supports:
@@ -75,7 +75,7 @@ Title screen ──START──▶ World (exploration)
 
 ### 4.1 Shape and coordinates
 - A hexagon of radius 15 hexes around the centre, **721 hexes** in total.
-- The generator works in axial hex coordinates. The map uses Godot's flat-top "odd-q" tile layout. `scripts/hex_coords.gd` converts between them and holds all hex math.
+- The generator works in axial hex coordinates. The map is drawn from those coordinates as flat-top hexes (section 9.5). `scripts/hex_coords.gd` holds all hex math.
 
 ### 4.2 Generation
 `scripts/galaxy_generator.gd` (`GalaxyGenerator`):
@@ -116,7 +116,7 @@ Resources are generated and shown in the info panel, but the player can't collec
 ## 5. Fleet and movement
 
 **Implemented** (`src/world.gd`, `scripts/ship.gd`, `scripts/turn_manager.gd`, `scripts/pathfinding.gd`):
-- **Ships:** each ship is a `Ship` (id, name, hex, fuel, standing order in `scripts/ship.gd`) drawn as a shrimp sprite (`gfx/shrimp.png`, 32×32). The world owns the roster and spawns one scene node per ship.
+- **Ships:** each ship is a `Ship` (id, name, hex, fuel, standing order in `scripts/ship.gd`) drawn as a procedural low-poly cruiser (section 9.5). The world owns the roster and spawns one scene node per ship.
 - **Start:** the fleet starts with two ships, five hexes apart: ship 1 on map cell (10, 5) (axial (10, 0)) and ship 2 on map cell (12, 1) (axial (12, −5)). Both starts count as visited.
 - **Selection:** the player selects which ship to give orders to in the **Fleet** menu (section 8). With no ship selected, **Move To** is disabled and the fuel bar is hidden.
 - **Standing orders:** orders are per ship. Instead of one adjacent move per turn, the player sets a standing order for the selected ship: click the **Move To** button, then click any hex in the galaxy. The order persists across turns — on each turn the ship moves one hex along the shortest path to its destination, until it arrives and the order completes.
@@ -145,17 +145,17 @@ Resources are generated and shown in the info panel, but the player can't collec
 
 ## 7. Fog of war and knowledge
 
-**Implemented** (`src/logic/map_applier.gd`, `src/world.gdshader`):
+**Implemented** (`src/logic/map_applier.gd`, `src/hex_map.gd`):
 
 | State | Meaning | Map shows |
 |---|---|---|
-| Visible | within 3 hexes of any ship now (the union of all ships' discs) | full colour |
-| Seen | in sight at some point, remembered | dimmed, with system icons still shown |
-| Unseen | never in sight | dark fog with a faint grid line, so the galaxy's shape shows |
+| Visible | within 3 hexes of any ship now (the union of all ships' discs) | bright holo tint, with the system graphic at full strength |
+| Seen | in sight at some point, remembered | dimmed to about half strength, with the system graphic still shown |
+| Unseen | never in sight | nearly black navy with a faint outline, so the galaxy's shape shows |
 
 - **Flags:** each system has two. *Explored* means the system has been seen. *Visited* means a ship has been on its hex.
 - **Visited hexes** get a green outline on the map.
-- **Tuning:** the fog's colour, how much remembered hexes are dimmed, and how much grid shows through are settings on the map material (`fog_color`, `seen_dim`, `unseen_outline_strength`).
+- **Tuning:** the fog's colours and dimming are constants at the top of `src/hex_map.gd`.
 
 **Proposed:** nebulae could block or shorten sight. That would give nebulae a gameplay role (section 13).
 
@@ -202,15 +202,14 @@ The map already uses navy space and red hex outlines. Proposed: use orange and g
 
 | Sheet | Contents | Used for |
 |---|---|---|
-| `stars.png` | black hole, stars of several colours and sizes | map icons |
-| `shrimp.png` | the ship | player |
+| `stars.png` | black hole, stars of several colours and sizes | no longer placed on the map (the hex map draws its own graphics, section 9.5) |
+| `shrimp.png` | the old ship sprite | no longer used (replaced by the procedural cruiser, section 9.5) |
 | `derelicts.png` | stations, satellites, debris, asteroid clusters | in the TileSet; not placed on the map |
 | `planets.png` | rocky, lava, ice, earth-like and gas-giant planets, purple clouds | not used yet |
 | `showstuff.png` | 1024×1024 sheet | in the TileSet; not placed on the map |
-| `background2.jpg` | deep-space background | world background, cropped to the galaxy |
+| `background2.jpg` | deep-space background | no longer used (replaced by the procedural starfield, section 9.5) |
 
-- **Mismatched icons:** the map icons don't match the system types. Nebulae show the **black hole** sprite, and asteroid fields show a **blue-white star**.
-- **Proposed fix:** the new artwork (section 9.4) should give each hex type its own icon. Until then, the asteroid clusters in `derelicts.png` and the purple clouds in `planets.png` could stand in for asteroid fields and nebulae.
+- **Mismatched icons (resolved):** the old icon sprites no longer appear on the map; the low-poly prototype draws a distinct procedural graphic per system type (section 9.5). The `stars.png` sheet is unreferenced.
 
 ### 9.3 Audio
 - **Title screen:** `audiocopper-dark-571483.mp3`.
@@ -218,15 +217,15 @@ The map already uses navy space and red hex outlines. Proposed: use orange and g
 - No sound effects yet. All music is placeholder, and the finished game needs new music and sound effects (section 9.4).
 
 ### 9.4 Media status: all placeholder, to be replaced
-All current media is **royalty-free placeholder material**, used to build and test the demo. The finished game needs **all new artwork, sound effects and music**. None of the current files are meant to ship.
+All current media is **royalty-free placeholder material**, used to build and test the demo. The prototype's procedural art (section 9.5) is placeholder in the same spirit: it is generated in code, but it is not final art. The finished game needs **all new artwork, sound effects and music**. None of the current files or generated art are meant to ship.
 
 What has to be replaced:
 
 | Area | Current placeholder | Needed |
 |---|---|---|
-| Ship | `shrimp.png` | player ship sprite (and any animation) |
-| Map icons | `stars.png` | an icon for each hex type: star system, nebula, asteroid field, and any new types such as derelicts |
-| Background | `background2.jpg` | space background for the galaxy |
+| Ship | the procedural cruiser (section 9.5) | player ship art (and any animation) |
+| Map icons | the hex map's procedural graphics (section 9.5) | an icon or graphic for each hex type: star system, nebula, asteroid field, and any new types such as derelicts |
+| Background | the procedural starfield (section 9.5) | space background for the galaxy |
 | Other sheets | `derelicts.png`, `planets.png`, `showstuff.png`, `heic1411a.jpg` | as needed by new features (e.g. planet art in the info panel) |
 | Title screen | `ISU-6-Tech-Demo-aka-SPACE-SHRI-7-30-2026.jpg` | title art and logo |
 | UI | Godot's default theme | a theme in the project palette (section 9.1) for the HUD, info panel and menus |
@@ -234,6 +233,16 @@ What has to be replaced:
 | Sound effects | none | jumps, clicks, panel open and close, low fuel, game over |
 
 The title card currently reads *"Property of Vengde Soft — Not for Distribution"*.
+
+### 9.5 Procedural art (low-poly prototype)
+
+**Implemented** (`src/hex_map.gd`, `src/ship_mesh.gd`, `src/ship_shadow.gd`, `src/starfield_background.gd`): the prototype replaced the TileMap and the image assets with art generated in code, all derived from the galaxy seed so the repeatable-runs pillar still holds.
+
+- **Holo-table map** (`src/hex_map.gd`, `HexMap`): the map is a Node2D drawn entirely in `_draw` — no TileMap, no map shader, and unlit. It draws the 721 hexes, the fog states (section 7), the visited and order-target overlays, and one procedural graphic per occupied hex: a gold-core, orange-rimmed sphere for star systems, a violet blob for nebulae, and grey chunks for asteroid fields. Per-hex colour and shape variation is seeded from the galaxy seed plus the hex's coordinates, so the same seed draws the same map.
+- **Cruiser** (`src/ship_mesh.gd`, `ShipMesh`): a Sprite2D built at `_ready`. Its look is baked into two procedurally painted 128×128 images — an albedo and a per-facet normal map, wrapped in a CanvasTexture (Godot 4.7 lights any textured CanvasItem per pixel; the old Mesh2D/LightingMaterial2D route is gone). The hull is a few dozen flat facets with gold trim, red wing accents and orange engine nozzles; the engine glow is an additive-blend child sprite. The ship bobs and constantly turns toward its standing order's destination.
+- **Lighting:** a DirectionalLight2D "sun" (from the top-left, warm colour, `height` 0.6) lives on light layer 2. Only the cruiser receives it (`light_mask` 2); the map, the drop shadow and the HUD stay on layer 1, so the holo-table is unlit by construction.
+- **Drop shadow** (`src/ship_shadow.gd`, `ShipShadow`): a dark copy of the hull silhouette, offset away from the sun and rotated with the ship, faking a shadow on the holo-table.
+- **Starfield** (`src/starfield_background.gd`): the world background is a 512×512 seamless image generated at `_ready` from the galaxy seed: a deep-navy base, seven soft mottle washes, and about 300 stars (mostly white, a few any hue, some with a sparkle cross). Every star is written modulo the tile and every mottle with all wrapped copies of its centre, so tiling shows no seam. `background.gdshader` still clips it to the galaxy hexagon, and its Parallax2D parent still scrolls it at 1.15× camera speed.
 
 ---
 
@@ -247,18 +256,23 @@ The title card currently reads *"Property of Vengde Soft — Not for Distributio
 | File | Responsibility |
 |---|---|
 | `scripts/galaxy_generator.gd` | `GalaxyGenerator`: builds the galaxy data from a seed |
-| `scripts/hex_coords.gd` | `HexCoords`: hex distance, ranges, axial and tile conversion, and the fixed six-neighbor direction order `HEX_DIRS` |
+| `scripts/hex_coords.gd` | `HexCoords`: hex distance, ranges, axial and tile conversion, the fixed six-neighbor direction order `HEX_DIRS`, and the flat-top drawing geometry (`tile_center`, `tile_at_point`, `hex_points`) used by the HexMap |
 | `scripts/ship.gd` | `Ship`: one ship's data — id, name, hex, fuel and standing order; pure data, no scene and no randomness |
 | `scripts/pathfinding.gd` | `Pathfinder`: pure breadth-first shortest paths over the axial grid; passability is injected as a callable so it has no scene access |
 | `scripts/turn_manager.gd` | `TurnManager`: tracks turn phase (input vs resolve), queues and resolves movement orders |
-| `src/logic/map_applier.gd` | `GalaxyManager`: paints tiles, tracks visited and sight, feeds the map shader; `is_passable_axial` reports which hexes a ship may occupy; `update_fleet_sight` computes the fleet's union sight (visible = within 3 hexes of any ship) |
+| `src/logic/map_applier.gd` | `GalaxyManager`: generates the galaxy, tracks visited and sight, feeds the HexMap; `is_passable_axial` reports which hexes a ship may occupy; `update_fleet_sight` computes the fleet's union sight (visible = within 3 hexes of any ship) |
+| `src/hex_map.gd` | `HexMap`: the unlit holo-table map — hexes, fog of war, visited and order-target overlays, and the per-hex system graphics, all in `_draw` |
+| `src/ship_mesh.gd` | `ShipMesh`: builds the cruiser at `_ready` (painted albedo and normal maps in a CanvasTexture), bobs it and turns it toward its order |
+| `src/ship_shadow.gd` | `ShipShadow`: the fake drop shadow under the cruiser |
+| `src/starfield_background.gd` | generates the seamless 512×512 starfield background from the galaxy seed |
 | `src/world.gd` | the fleet roster and per-ship orders, fuel, selection, clicks, wiring between parts |
-| `src/world.gdshader` | hex outlines, hover, visited outlines, fog of war |
-| `src/background.gdshader` | background crop to the galaxy hexagon |
+| `src/background.gdshader` | clips the starfield background to the galaxy hexagon |
 | `src/ui/system_info_panel.gd` | info panel |
 | `src/ui/fleet_menu.gd` | fleet menu: one row per ship with position and order, selection, ×/Esc to close |
 
-**Determinism:** all randomness that affects a run comes from the galaxy seed. Pathfinding is deterministic too: the breadth-first search always visits neighbors in the fixed order of `HexCoords.HEX_DIRS`, so the same galaxy and the same order always give the same route.
+**Determinism:** all randomness that affects a run comes from the galaxy seed, and the prototype's generated art is no exception: the starfield and the per-hex map graphics are derived from the seed, so the same seed draws the same galaxy. Pathfinding is deterministic too: the breadth-first search always visits neighbors in the fixed order of `HexCoords.HEX_DIRS`, so the same galaxy and the same order always give the same route.
+
+**Godot 4.7 notes:** the 4.7 line removed the `Mesh2D` node and `LightingMaterial2D`; 2D lighting now works by assigning normal/specular maps through a `CanvasTexture` on any textured CanvasItem, and a `DirectionalLight2D` with `height` 0 shines parallel to the screen (normal maps invisible), which is why the sun sits at `height` 0.6. Per-item light control is by `light_mask` (item) vs `range_item_cull_mask` (light).
 
 ### 10.2 Tests
 
@@ -268,6 +282,7 @@ The title card currently reads *"Property of Vengde Soft — Not for Distributio
 - **Watchdog: every test has a 30-second timeout.** If a test is still running when its time is up, the runner kills the process and prints `TIMEOUT <name> — killed by the watchdog after 30s`; the test counts as failed. Single-process runs (the whole suite, or a golden-snapshot update) carry the same per-test timer inside the harness, which aborts the run at the first timeout.
 - **Raising a timeout:** if a test was killed by the watchdog but genuinely needs more than 30 seconds, a contributor may give it a longer timeout: add `"<test name>": <seconds>` to the `TEST_TIMEOUTS` table at the top of `tests/test_galaxy_generator.gd`, with a comment explaining why. The runner reads the per-test timeouts from that table via the suite's `-- --list` output, so the table is the single source of truth.
 - GitHub Actions runs the full suite with Godot 4.7.2 on every pull request and every push to `master`.
+- **The suite currently fails.** The low-poly prototype (section 9.5) removed the TileMap plumbing the suite asserts on, and the tests were out of scope for the prototype, so they were not updated. Until the suite is rewritten against the `HexMap` interface, the CI test job fails.
 
 Code leftovers to clean up are listed in section 11.
 
@@ -286,15 +301,16 @@ Found while writing this document. Each needs a fix or a decision.
 6. **Names can repeat.** There are 80 possible star-system names, so two systems in one galaxy can share a name.
 
 ### 11.2 Presentation
-7. **Map icons don't match the system types.** Nebulae show a black-hole sprite and asteroid fields show a blue-white star; only star systems use a star. New artwork (section 9.4) should give each type its own icon.
+7. **Map icons (resolved by the prototype).** The old icon sprites are no longer on the map; the HexMap draws a distinct procedural graphic per type (section 9.5). What remains is final art (section 9.4).
 8. **All media is placeholder.** See section 9.4.
 
 ### 11.3 Code
 9. **Zoom action names are reversed.** Mouse-wheel zoom works, but `zoom_in` is bound to wheel-down and zooms out, and `zoom_out` is bound to wheel-up and zooms in. Swap the bindings or the names.
-10. **Unused code.** `src/logic/vertSim.gd` is an empty stub, and `src/player.gd` has an unused `fuel` variable and commented-out platformer code.
+10. **Unused code.** `src/logic/vertSim.gd` is an empty stub. `src/player.gd` is no longer attached to any scene (the prototype's ship is the cruiser, section 9.5) and can be deleted outright, along with its unused `fuel` variable and commented-out platformer code.
 11. **Unused files.**
     - `heic1411a.jpg` and `planets.png` aren't used by any scene.
     - `derelicts.png` and `showstuff.png` are in the TileSet but never placed on the map.
+    - The prototype left `gfx/shrimp.png`, `gfx/background2.jpg` and `src/world.gdshader` unreferenced.
     - `docs/llm/` holds a chat log about GitHub automation, unrelated to the game.
 
 ---
@@ -321,7 +337,7 @@ A suggested order, each step building on the last:
    - **Seed choice:** enter a seed, or pick a random one on the title screen.
    - **Seed display:** show the seed in the HUD so runs can be shared.
    - **Saves:** optionally save and load.
-6. **New media.** Replace all placeholder artwork, sound and music (section 9.4): ship, map icons, background, title art, a UI theme in the project palette, music, and sound effects. Add planet art to the info panel and a legend for map icons.
+6. **New media.** Replace all placeholder artwork, sound and music (section 9.4) — including the prototype's procedural art (section 9.5): ship, map graphics, background, title art, a UI theme in the project palette, music, and sound effects. Add planet art to the info panel and a legend for map icons.
 
 ---
 
@@ -340,5 +356,5 @@ These are design decisions to make; the code doesn't answer them yet.
 9. **Seeds:** fixed (42), random each run, or chosen by the player?
 10. **Density:** should every galaxy have exactly the same number of systems, or is the current 20–59 range fine?
 11. **Sight:** should sight radius stay fixed at 3, or be upgradeable?
-12. **The world's story:** who is the shrimp, and what is "ISU-6"? The setting isn't written down anywhere in the project.
+12. **The world's story:** who is the space avatar, and what is "ISU-6"? The setting isn't written down anywhere in the project.
 13. **Fleet growth:** how does the fleet grow past the two starting ships? The data structures already support more than two, but acquisition mechanics (buying, rescuing, building) are out of scope for the current round.
