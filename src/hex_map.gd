@@ -6,8 +6,10 @@
 class_name HexMap
 extends Node2D
 
-## Emitted when the player left-clicks a galaxy hex.
-signal tile_clicked(tile: Vector2i)
+## Emitted when the player left-clicks or touches a galaxy hex. screen_pos
+## is the click/tap position in window (screen) coordinates, for UI that
+## pops up at the pointer.
+signal tile_clicked(tile: Vector2i, screen_pos: Vector2)
 
 const TILE_SIZE := Vector2(48, 48)
 
@@ -111,16 +113,31 @@ func _process(_delta: float) -> void:
 
 
 ## _unhandled_input so HUD controls get the click first (as before).
+## Handles physical mouse clicks and physical touches alike: events with
+## device DEVICE_ID_EMULATION are the synthetic counterparts the engine
+## generates for the other input type (both emulations are on by default),
+## so each tap or click is handled exactly once.
 func _unhandled_input(event: InputEvent) -> void:
-	if not (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT):
+	var pos: Vector2 = Vector2.ZERO
+	if event is InputEventMouseButton:
+		var m: InputEventMouseButton = event
+		if not m.pressed or m.button_index != MOUSE_BUTTON_LEFT or m.device == InputEvent.DEVICE_ID_EMULATION:
+			return
+		pos = m.position
+	elif event is InputEventScreenTouch:
+		var t: InputEventScreenTouch = event
+		if not t.pressed or t.device == InputEvent.DEVICE_ID_EMULATION:
+			return
+		pos = t.position
+	else:
 		return
 	# The event's own position, not the viewport's mouse cache: in real play
 	# the two are identical, but pushed events (tests) never update the cache.
-	var tile := tile_at_point(get_canvas_transform().affine_inverse() * event.position)
+	var tile := tile_at_point(get_canvas_transform().affine_inverse() * pos)
 	if _gm.get_system_at(tile) == null:
 		return
 	get_viewport().set_input_as_handled()
-	tile_clicked.emit(tile)
+	tile_clicked.emit(tile, pos)
 
 
 ## Global position of a tile's hex center.

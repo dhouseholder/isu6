@@ -13,6 +13,7 @@ signal ship_selection_changed
 @onready var end_turn_button: Button = $hud_CanvasLayer/EndTurnButton
 @onready var fleet_button: Button = $hud_CanvasLayer/FleetButton
 @onready var fleet_menu: Control = $hud_CanvasLayer/FleetMenu
+@onready var context_menu: Control = $hud_CanvasLayer/ContextMenu
 
 ## The fleet, in id order. Built in _ready from data/fleet.json (no RNG),
 ## so ship creation never touches the fuel dice stream. The structures
@@ -115,6 +116,7 @@ func _ready() -> void:
 	move_button.pressed.connect(_on_move_pressed)
 	fleet_button.pressed.connect(_on_fleet_pressed)
 	fleet_menu.ship_selected.connect(select_ship)
+	context_menu.background_clicked.connect(_on_context_menu_background_clicked)
 	# Move To is a no-op until a ship is selected.
 	_refresh_move_button()
 
@@ -372,12 +374,19 @@ func _ship_node(ship: Ship) -> Node2D:
 
 ## Only systems in the fleet's sight can be selected; remembered (seen) and
 ## unseen hexes ignore clicks. In order selection mode, clicks bypass the
-## sight check: any galaxy hex may be the destination.
-func _on_tile_clicked(pos: Vector2i) -> void:
+## sight check: any galaxy hex may be the destination. A click in normal
+## mode pops the context menu at the pointer with an order for the
+## selected ship (the info panel still auto-opens for systems in sight).
+func _on_tile_clicked(pos: Vector2i, screen_pos: Vector2 = Vector2.ZERO) -> void:
 	# Check if we're selecting an order target
 	if awaiting_order_target:
 		_select_order_target(pos)
 		return
+
+	if selected_ship != null:
+		context_menu.open_at(screen_pos, [
+			{"label": "Move Here (%s)" % selected_ship.name, "callback": _on_move_here_pressed.bind(pos)},
+		])
 
 	if not $GalaxyManager.is_in_sight(pos):
 		return
@@ -389,6 +398,26 @@ func _on_tile_clicked(pos: Vector2i) -> void:
 		# stays selected, so its orders can always be issued or changed.
 
 
+## The context menu's "Move Here (Ship N)" row: issue the standing order to
+## the selected ship for the tapped tile.
+func _on_move_here_pressed(pos: Vector2i) -> void:
+	if selected_ship == null:
+		return
+	if _try_issue_order(selected_ship, pos):
+		_refresh_move_button()
+
+
+## The context menu's backdrop was tapped: if the tap lands on a galaxy hex
+## the menu reopens there (moving the menu to the new tile in one tap);
+## over empty space it simply stays closed.
+func _on_context_menu_background_clicked(pos: Vector2) -> void:
+	var canvas_pos: Vector2 = hex_map.get_canvas_transform().affine_inverse() * pos
+	var tile := hex_map.tile_at_point(canvas_pos)
+	if $GalaxyManager.get_system_at(tile) == null:
+		return
+	_on_tile_clicked(tile, pos)
+
+
 ## The info panel only shows systems in sight: close it when its system
 ## drops out of view.
 func _on_sight_changed() -> void:
@@ -398,41 +427,46 @@ func _on_sight_changed() -> void:
 			info_panel.close()
 
 
-## The selected ship clicked a hex while in order-target selection mode. A
-## destination is valid if it exists in the galaxy, is passable (not an
-## asteroid field), is not occupied by another ship, and is reachable for
-## the selected ship. Anything else is rejected and exits selection.
+## The selected ship clicked a hex while in order-target selection mode:
+## try to issue the order, then exit selection either way.
 func _select_order_target(pos: Vector2i) -> void:
+	_try_issue_order(_proxy_ship(), pos)
+	_exit_order_selection()
+
+
+## Validates a standing-order destination for `ship` and, if valid, sets
+## the order and refreshes the HUD (label and yellow highlight, when this
+## is the selected ship). A destination is valid if it exists in the galaxy,
+## is passable (not an asteroid field), is not occupied by another ship, and
+## is reachable for the ship. Returns false (printing the reason) otherwise.
+## Shared by the Move To button selection and the tile context menu.
+func _try_issue_order(ship: Ship, pos: Vector2i) -> bool:
 	if not _hex_exists(pos):
 		print("Cannot order travel to empty space")
-		_exit_order_selection()
-		return
+		return false
 
 	var gm = $GalaxyManager
 	var goal_axial := HexCoords.tile_to_axial(pos)
 	if not gm.is_passable_axial(goal_axial):
 		print("Cannot travel there — asteroid fields are impassable")
-		_exit_order_selection()
-		return
+		return false
 
 	if _ship_occupying(goal_axial) != null:
 		print("Cannot travel there — another ship is on that hex")
-		_exit_order_selection()
-		return
+		return false
 
-	var ship := _proxy_ship()
 	var path = Pathfinder.find_path(HexCoords.tile_to_axial(ship.hex), goal_axial, func(a: Vector2i) -> bool: return _passable_for_ship(ship, a))
 	if path == null:
 		print("No route to", pos)
-		_exit_order_selection()
-		return
+		return false
 
-	# Valid destination — accept the standing order
-	standing_order = pos
-	_exit_order_selection()
-	_highlight_order(pos)
-	_update_order_label()
+	# Valid destination — set the standing order
+	ship.standing_order = pos
+	if ship == selected_ship:
+		_highlight_order(pos)
+		_update_order_label()
 	print("Order: move to tile(%d, %d), %d hexes away" % [pos.x, pos.y, path.size() - 1])
+	return true
 
 
 ## Exit selection mode, restoring the button label for the current state.
