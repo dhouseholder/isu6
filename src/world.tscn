@@ -1,4 +1,4 @@
-[gd_scene load_steps=15 format=3 uid="uid://cxv07utupg6q2"]
+[gd_scene load_steps=14 format=3 uid="uid://cxv07utupg6q2"]
 
 [ext_resource type="Script" uid="uid://cnh1eqjr2yp3w" path="res://src/world.gd" id="1_036b0"]
 [ext_resource type="Shader" uid="uid://bo7mv2r1ctbog" path="res://src/background.gdshader" id="2_ioo17"]
@@ -7,9 +7,9 @@
 [ext_resource type="Script" uid="uid://cwdebc7i8155" path="res://src/camera_2d.gd" id="8_gbfbk"]
 [ext_resource type="Script" path="res://src/hex_map.gd" id="9_eemcn"]
 [ext_resource type="AudioStream" uid="uid://cae2rag4l0scc" path="res://audio/mmaudio-the-chase-begins-512528.mp3" id="11_ic0uy"]
-[ext_resource type="Script" uid="uid://dj02ayxrha62n" path="res://src/fuel_bar.gd" id="11_k3n1d"]
 [ext_resource type="PackedScene" path="res://src/ui/system_info_panel.tscn" id="12_sysinfo"]
 [ext_resource type="PackedScene" path="res://src/ui/fleet_menu.tscn" id="13_fleet"]
+[ext_resource type="PackedScene" path="res://src/ui/ship_info_panel.tscn" id="14_shipinfo"]
 
 [sub_resource type="FastNoiseLite" id="FastNoiseLite_wse8f"]
 seed = 11
@@ -27,9 +27,6 @@ shader_parameter/clip_to_galaxy = true
 shader_parameter/layer_origin = Vector2(0, -1)
 shader_parameter/tile_size = Vector2(48, 48)
 shader_parameter/galaxy_radius = 15.0
-
-[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_wse8f"]
-bg_color = Color(0.20832, 0.714789, 0.230468, 1)
 
 [node name="World" type="Node2D"]
 script = ExtResource("1_036b0")
@@ -60,17 +57,7 @@ range_item_cull_mask = 2
 
 [node name="hud_CanvasLayer" type="CanvasLayer" parent="."]
 
-[node name="FuelBar" type="ProgressBar" parent="hud_CanvasLayer"]
-offset_left = 120.0
-offset_top = 120.0
-offset_right = 360.0
-offset_bottom = 220.0
-size_flags_horizontal = 0
-theme_override_colors/font_color = Color(0.838062, 0.119001, 0.238211, 1)
-theme_override_styles/fill = SubResource("StyleBoxFlat_wse8f")
-max_value = 200.0
-fill_mode = 1
-script = ExtResource("11_k3n1d")
+[node name="ShipInfoPanel" parent="hud_CanvasLayer" instance=ExtResource("14_shipinfo")]
 
 [node name="EndTurnButton" type="Button" parent="hud_CanvasLayer"]
 anchors_preset = 2

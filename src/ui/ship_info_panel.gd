@@ -1,0 +1,27 @@
+# ship_info_panel.gd
+# Pinned HUD panel (top left) showing the focus ship (the last ship selected
+# in the fleet menu): name, tile coordinates, fuel gauge and current order.
+# Persists after deselection, like the old fuel bar; it only hides before any
+# ship has ever been selected. No close button, no Esc handling.
+extends PanelContainer
+
+@onready var name_label: Label = $Margin/VBox/Name
+@onready var coords_label: Label = $Margin/VBox/Coords
+@onready var fuel_bar: ProgressBar = $Margin/VBox/FuelBar
+@onready var order_label: Label = $Margin/VBox/Order
+
+
+## Shows the focus ship's data. Refreshed every frame so the panel tracks
+## movement, fuel changes and orders without any signal wiring.
+func _process(_delta) -> void:
+	var world = get_node("/root/World")
+	if world.focus_ship == null:
+		visible = false
+		return
+	visible = true
+	name_label.text = world.focus_ship.name
+	coords_label.text = "(%d, %d)" % [world.focus_ship.hex.x, world.focus_ship.hex.y]
+	fuel_bar.max_value = 200.0
+	fuel_bar.value = world.focus_ship.fuel
+	var order = world.focus_ship.standing_order
+	order_label.text = "Travel to (%d, %d)" % [order.x, order.y] if order != null else "IDLE"
