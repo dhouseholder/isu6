@@ -3,6 +3,7 @@
 ## Before any task
 - Read `docs/DESIGN.md` first. It is the authoritative project doc; don't search the repo for other design docs.
 - For Android builds/exports, follow `docs/ANDROID_BUILD.md`.
+- If asked to "implement the Plan" and there is no plan in the conversation, then use the newest file in 'C:\Users\Shadow\.opencode\plan' as the plan.
 
 ## Git
 1. `git checkout master; git pull`
