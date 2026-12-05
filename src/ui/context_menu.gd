@@ -38,7 +38,7 @@ func open_at(screen_pos: Vector2, entries: Array) -> void:
 		btn.text = str(entry.label)
 		# 2x the default theme font size (16), which doubles the row's height
 		# and widens it to fit the larger text.
-		btn.theme_override_font_sizes/font_size = 32
+		btn.add_theme_font_size_override(&"font_size", 32)
 		btn.focus_mode = Control.FOCUS_NONE
 		btn.pressed.connect(_on_row_pressed.bind(entry.callback))
 		rows.add_child(btn)
