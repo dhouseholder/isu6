@@ -4,13 +4,14 @@ extends Node2D
 ## Emitted when a clicked tile has a system. The HUD's SystemInfoPanel shows it.
 signal system_selected(system: Dictionary)
 
-## Emitted when the selected ship changes in the Fleet menu. The camera and
-## the HUD follow the selected ship.
+## Emitted when the selected ship changes (Fleet menu or the Next Ship
+## button). The camera and the HUD follow the selected ship.
 signal ship_selection_changed
 
 @onready var hex_map: HexMap = $hex_map
 @onready var end_turn_button: Button = $hud_CanvasLayer/EndTurnButton
 @onready var fleet_button: Button = $hud_CanvasLayer/FleetButton
+@onready var next_ship_button: Button = $hud_CanvasLayer/NextShipButton
 @onready var fleet_menu: Control = $hud_CanvasLayer/FleetMenu
 @onready var context_menu: Control = $hud_CanvasLayer/ContextMenu
 
@@ -19,7 +20,8 @@ signal ship_selection_changed
 ## support any number of ships.
 var ships: Array[Ship] = []
 ## The ship the player is giving orders to. Ship 1 by default; only the
-## Fleet menu changes it — clicking a tile or system never deselects it.
+## Fleet menu and the Next Ship button change it — clicking a tile or
+## system never deselects it.
 var selected_ship: Ship = null
 ## The last ship the player selected. The camera and fuel gauge keep
 ## following it; null until the first selection.
@@ -105,10 +107,12 @@ func _ready() -> void:
 		$GalaxyManager.mark_visited(s.hex)
 	$GalaxyManager.update_fleet_sight(_fleet_centers())
 
-	# The Fleet button is anchored to the bottom-left corner, the End Turn
-	# button to the bottom-right corner; wire their pressed signals here.
+	# The Fleet and Next Ship buttons are anchored to the bottom-left
+	# corner, the End Turn button to the bottom-right; wire their pressed
+	# signals here.
 	end_turn_button.pressed.connect(_on_end_turn_pressed)
 	fleet_button.pressed.connect(_on_fleet_pressed)
+	next_ship_button.pressed.connect(_on_next_ship_pressed)
 	fleet_menu.ship_selected.connect(select_ship)
 	context_menu.background_clicked.connect(_on_context_menu_background_clicked)
 
@@ -184,7 +188,8 @@ func _hull_scene_for(hull_type: StringName) -> PackedScene:
 	return HULL_SCENES.get(hull_type, HULL_SCENES[&"cruiser"])
 
 
-## Sets the selected ship the player is giving orders to (Fleet menu).
+## Sets the selected ship the player is giving orders to (Fleet menu or the
+## Next Ship button).
 ## A null selection keeps focus on the previous ship so the camera and
 ## fuel gauge do not jump to the first ship. Emits
 ## ship_selection_changed.
@@ -199,6 +204,16 @@ func select_ship(ship: Ship) -> void:
 ## Opens the fleet menu, listing every ship with its position and order.
 func _on_fleet_pressed() -> void:
 	fleet_menu.refresh(ships, selected_ship)
+
+
+## The Next Ship button: selects the next ship in the roster, wrapping
+## around to the first ship after the last. A no-op with fewer than two
+## ships.
+func _on_next_ship_pressed() -> void:
+	if ships.size() < 2:
+		return
+	var idx := ships.find(selected_ship)
+	select_ship(ships[(idx + 1) % ships.size()])
 
 
 func _execute_turn() -> void:
@@ -369,9 +384,13 @@ func _on_context_menu_background_clicked(pos: Vector2) -> void:
 	# While the menu is open its full-screen backdrop covers the HUD corner
 	# buttons, so a tap on them never reaches the button itself. Those taps
 	# must not fall through to the tiles behind the buttons either: a tap on
-	# the Fleet button opens the fleet menu, a tap on End Turn is ignored.
+	# the Fleet button opens the fleet menu, a tap on Next Ship cycles the
+	# selection, a tap on End Turn is ignored.
 	if fleet_button.get_global_rect().has_point(pos):
 		_on_fleet_pressed()
+		return
+	if next_ship_button.get_global_rect().has_point(pos):
+		_on_next_ship_pressed()
 		return
 	if end_turn_button.get_global_rect().has_point(pos):
 		return

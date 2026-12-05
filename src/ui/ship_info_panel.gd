@@ -1,6 +1,6 @@
 # ship_info_panel.gd
-# Pinned HUD panel (top left) showing the focus ship (the last ship selected
-# in the fleet menu): name, tile coordinates, fuel gauge and current order,
+# Pinned HUD panel (top left) showing the focus ship (the last ship
+# selected): name, tile coordinates, fuel gauge and current order,
 # plus a Cancel Orders button that clears the focus ship's standing order.
 # Persists after deselection, like the old fuel bar; it only hides before any
 # ship has ever been selected. No close button, no Esc handling.

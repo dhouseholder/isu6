@@ -1,7 +1,7 @@
 extends Camera2D
 
 ## Follows the fleet's focus ship (World.get_focus_ship_node): the last
-## ship selected in the fleet menu, or the first ship before any selection.
+## ship selected, or the first ship before any selection.
 ## Deselecting (e.g. by inspecting a system) does not move the focus.
 
 
