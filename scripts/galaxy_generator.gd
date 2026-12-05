@@ -84,8 +84,9 @@ func generate_system(pos: Vector2i) -> Dictionary:
 		system.danger_level = rng.randi_range(0, 5)
 
 	# Stamped after the rolls: it consumes no RNG, so the generated galaxy is
-	# unchanged by it.
-	system.galaxy_id = _galaxy_id
+	# unchanged by it. Bracket assignment keeps the key a String like the rest
+	# of the dictionary's keys (dot assignment would store a StringName).
+	system["galaxy_id"] = _galaxy_id
 
 	return system
 
