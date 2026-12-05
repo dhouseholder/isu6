@@ -110,8 +110,9 @@ func _ready() -> void:
 		$GalaxyManager.mark_visited(s.hex)
 	$GalaxyManager.update_fleet_sight(_fleet_centers())
 
-	# The End Turn, Move To and Fleet buttons are scene nodes anchored to the
-	# bottom-left corner; wire their pressed signals here.
+	# The Move To and Fleet buttons are anchored to the bottom-left corner,
+	# the End Turn button to the bottom-right corner; wire their pressed
+	# signals here.
 	end_turn_button.pressed.connect(_on_end_turn_pressed)
 	move_button.pressed.connect(_on_move_pressed)
 	fleet_button.pressed.connect(_on_fleet_pressed)
