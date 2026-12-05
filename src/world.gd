@@ -28,11 +28,19 @@ var focus_ship: Ship = null
 var ship_nodes: Array[Node2D] = []
 
 ## The starting roster: name and hex in tile coordinates. Ship 2's hex
-## (Alpha IV, a star system in seed 42) is five hexes from Ship 1.
+## (Alpha IV, a star system in seed 42) is five hexes from Ship 1. Ship 2
+## is a scout, so the game starts showing one of each hull type.
 const FLEET_ROSTER := [
 	{"name": "Ship 1", "hex": Vector2i(10, 5)},
-	{"name": "Ship 2", "hex": Vector2i(12, 1)},
+	{"name": "Ship 2", "hex": Vector2i(12, 1), "hull_type": &"scout"},
 ]
+
+## The hull_type-to-scene table: which scene each hull type draws as. The
+## Ship only carries the hull_type key (scripts/ship.gd).
+const HULL_SCENES := {
+	&"cruiser": preload("res://src/ships/cruiser.tscn"),
+	&"scout": preload("res://src/ships/scout.tscn"),
+}
 
 ## Rolls the fuel-cost dice. Seeded from the galaxy seed in _ready, so the
 ## same galaxy and the same moves always cost the same fuel. Shared by every
@@ -133,17 +141,23 @@ func _process(_delta: float) -> void:
 	pass
 
 
-## Builds the roster from FLEET_ROSTER and spawns one sprite node per ship.
+## Builds the roster from FLEET_ROSTER and spawns one hull scene per ship,
+## picked from HULL_SCENES by the ship's hull_type.
 func _build_fleet() -> void:
-	var sprite := preload("res://src/player.tscn")
 	for i in FLEET_ROSTER.size():
 		var entry: Dictionary = FLEET_ROSTER[i]
-		ships.append(Ship.new(i, entry["name"], entry["hex"]))
-		var node: Node2D = sprite.instantiate()
+		var hull_type: StringName = entry.get("hull_type", &"cruiser")
+		ships.append(Ship.new(i, entry["name"], entry["hex"], entry.get("fuel", 200), hull_type))
+		var node: Node2D = _hull_scene_for(hull_type).instantiate()
 		node.name = "Ship%d" % i
 		add_child(node)
 		ship_nodes.append(node)
 		_update_ship_position(ships[i])
+
+
+## The hull scene for a hull_type; unknown types fall back to the cruiser.
+func _hull_scene_for(hull_type: StringName) -> PackedScene:
+	return HULL_SCENES.get(hull_type, HULL_SCENES[&"cruiser"])
 
 
 ## Sets the selected ship the player is giving orders to (Fleet menu).
@@ -246,9 +260,9 @@ func _face_ship(ship: Ship, dir: Vector2) -> void:
 	var node := _ship_node(ship)
 	if node == null:
 		return
-	var cruiser := node.get_node_or_null("Cruiser") as ShipMesh
-	if cruiser != null:
-		cruiser.face_direction(dir)
+	var hull := node.get_node_or_null("Hull") as ShipMesh
+	if hull != null:
+		hull.face_direction(dir)
 
 
 ## Each jump to a neighbouring hex costs two dice minus one (1 to 11) fuel.

@@ -2,39 +2,38 @@
 # The ship's fake drop shadow. The holo-table map is unlit by design, so a
 # real 2D shadow cannot land on it; instead a dark copy of the hull
 # silhouette is drawn offset away from the sun (top-left), beneath the mesh.
+# Shared by every hull type: the silhouette is read from the sibling Hull
+# node (a ShipMesh subclass), so each type gets the right shadow for free.
 class_name ShipShadow
 extends Node2D
-
-## The hull outline the mesh is built from (bow at -y), shared with
-## ship_mesh.gd. (Instance-level: packed arrays are not constant
-## expressions.)
-var HULL_OUTLINE: PackedVector2Array = PackedVector2Array([
-	Vector2(0, -22), Vector2(10, -10), Vector2(11, 4), Vector2(8, 14),
-	Vector2(6, 20), Vector2(-6, 20), Vector2(-8, 14), Vector2(-11, 4),
-	Vector2(-10, -10),
-])
 
 ## World-space offset, pointing away from the sun in the top-left.
 const SHADOW_OFFSET := Vector2(6, 5)
 const SHADOW_COLOR := Color(0.0, 0.0, 0.0, 0.35)
 
-var _cruiser: Node2D = null
+var _hull: ShipMesh = null
+var _outline: PackedVector2Array = PackedVector2Array()
 
 
 func _ready() -> void:
-	_cruiser = get_node_or_null("../Cruiser") as Node2D
+	# The Hull node sits alongside this one in the ship scene. Its
+	# hull_outline() is pure data, so it is safe to read before the mesh
+	# paints itself in its own _ready.
+	_hull = get_node_or_null("../Hull") as ShipMesh
+	if _hull != null:
+		_outline = _hull.hull_outline()
 
 
 func _process(_delta: float) -> void:
-	if _cruiser == null:
+	if _hull == null:
 		return
 	# Keep the silhouette's facing and size in sync with the hull, so the two
 	# read as one ship when the hull turns toward its order.
-	if rotation != _cruiser.rotation:
-		rotation = _cruiser.rotation
+	if rotation != _hull.rotation:
+		rotation = _hull.rotation
 		queue_redraw()
-	if scale != _cruiser.scale:
-		scale = _cruiser.scale
+	if scale != _hull.scale:
+		scale = _hull.scale
 
 
 func _draw() -> void:
@@ -43,6 +42,6 @@ func _draw() -> void:
 	# shadow still points bottom-right however the ship turns.
 	var offset := SHADOW_OFFSET.rotated(-rotation)
 	var pts := PackedVector2Array()
-	for p in HULL_OUTLINE:
+	for p in _outline:
 		pts.append(p + offset)
 	draw_colored_polygon(pts, SHADOW_COLOR)

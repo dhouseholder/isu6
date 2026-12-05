@@ -116,8 +116,8 @@ Resources are generated and shown in the info panel, but the player can't collec
 ## 5. Fleet and movement
 
 **Implemented** (`src/world.gd`, `scripts/ship.gd`, `scripts/turn_manager.gd`, `scripts/pathfinding.gd`):
-- **Ships:** each ship is a `Ship` (id, name, hex, fuel, standing order in `scripts/ship.gd`) drawn as a procedural low-poly cruiser (section 9.5). The world owns the roster and spawns one scene node per ship.
-- **Start:** the fleet starts with two ships, five hexes apart: ship 1 on map cell (10, 5) (axial (10, 0)) and ship 2 on map cell (12, 1) (axial (12, −5)). Both starts count as visited.
+- **Ships:** each ship is a `Ship` (id, name, hex, fuel, standing order and hull type in `scripts/ship.gd`) drawn as a procedural low-poly hull (section 9.5). The `hull_type` is a `StringName` key that determines the ship's graphic: the world owns the hull_type-to-scene table and spawns the matching scene node per ship, falling back to the cruiser for an unknown type.
+- **Start:** the fleet starts with two ships, five hexes apart: ship 1 on map cell (10, 5) (axial (10, 0)) and ship 2 on map cell (12, 1) (axial (12, −5)). Both starts count as visited. Ship 2 is a scout, so the game starts showing one of each hull type.
 - **Selection:** the player selects which ship to give orders to in the **Fleet** menu (section 8). **Ship 1 is selected by default**, so the ship info panel shows from the start and **Move To** is enabled. With no ship selected (e.g. after inspecting a system), **Move To** is disabled; the ship info panel and the camera keep following the last selected ship.
 - **Standing orders:** orders are per ship. Instead of one adjacent move per turn, the player sets a standing order for the selected ship: click the **Move To** button, then click any hex in the galaxy. The order persists across turns — on each turn the ship moves one hex along the shortest path to its destination, until it arrives and the order completes.
 - **One ship per hex:** a hex occupied by another ship is impassable to the player's ships, so two ships can never share a hex, and an order to an occupied hex is rejected. A ship's own hex stays passable to itself.
@@ -236,12 +236,14 @@ The title card currently reads *"Property of Vengde Soft — Not for Distributio
 
 ### 9.5 Procedural art (low-poly prototype)
 
-**Implemented** (`src/hex_map.gd`, `src/ship_mesh.gd`, `src/ship_shadow.gd`, `src/starfield_background.gd`): the prototype replaced the TileMap and the image assets with art generated in code, all derived from the galaxy seed so the repeatable-runs pillar still holds.
+**Implemented** (`src/hex_map.gd`, `src/ships/ship_mesh.gd`, `src/ships/cruiser_mesh.gd`, `src/ships/scout_mesh.gd`, `src/ships/ship_shadow.gd`, `src/starfield_background.gd`): the prototype replaced the TileMap and the image assets with art generated in code, all derived from the galaxy seed so the repeatable-runs pillar still holds.
 
 - **Holo-table map** (`src/hex_map.gd`, `HexMap`): the map is a Node2D drawn entirely in `_draw` — no TileMap, no map shader, and unlit. It draws the 721 hexes, the fog states (section 7), the visited and order-target overlays, and one procedural graphic per occupied hex: a gold-core, orange-rimmed sphere for star systems, a violet blob for nebulae, and grey chunks for asteroid fields. Per-hex colour and shape variation is seeded from the galaxy seed plus the hex's coordinates, so the same seed draws the same map.
-- **Cruiser** (`src/ship_mesh.gd`, `ShipMesh`): a Sprite2D built at `_ready`. Its look is baked into two procedurally painted 128×128 images — an albedo and a per-facet normal map, wrapped in a CanvasTexture (Godot 4.7 lights any textured CanvasItem per pixel; the old Mesh2D/LightingMaterial2D route is gone). The hull is a few dozen flat facets with gold trim, red wing accents and orange engine nozzles; the engine glow is an additive-blend child sprite. The ship bobs; its facing is turn-based — at turn resolution it snaps along the hex it hops that turn, and it keeps that facing when it does not move (shipped idle and on arrival alike).
-- **Lighting:** a DirectionalLight2D "sun" (from the top-left, warm colour, `height` 0.6) lives on light layer 2. Only the cruiser receives it (`light_mask` 2); the map, the drop shadow and the HUD stay on layer 1, so the holo-table is unlit by construction.
-- **Drop shadow** (`src/ship_shadow.gd`, `ShipShadow`): a dark copy of the hull silhouette, offset away from the sun and rotated with the ship, faking a shadow on the holo-table.
+- **Hull types** (`src/ships/ship_mesh.gd`, `ShipMesh`): one shared base class and one subclass + scene per hull type. Each hull is a Sprite2D built at `_ready`. The base owns the paint pipeline — two procedurally painted 128×128 images (an albedo and a per-facet normal map) wrapped in a CanvasTexture (Godot 4.7 lights any textured CanvasItem per pixel; the old Mesh2D/LightingMaterial2D route is gone), the additive-blend engine glow, the idle bob and the turn-based facing (at turn resolution the ship snaps along the hex it hops that turn, and keeps that facing when it does not move, shipped idle and on arrival alike). A subclass fills `_facets` in `_build_hull()`, supplies the silhouette through `hull_outline()`, and may add trims and glow cores; `world.gd` picks the scene per ship from the `hull_type` in its `HULL_SCENES` table (unknown types fall back to the cruiser).
+  - **Cruiser** (`src/ships/cruiser_mesh.gd`, `CruiserMesh`, in `src/ships/cruiser.tscn`): the original broad hull — flat facets ringed by wing strakes, a bridge block, gold trim, red wing accents and three orange engine nozzles.
+  - **Scout** (`src/ships/scout_mesh.gd`, `ScoutMesh`, in `src/ships/scout.tscn`): a small, slim ship that reads as fast and cheap next to the cruiser — ~30 px long vs 44, a sharp narrow bow, a tapered stern, small dorsal fins instead of wing strakes, a slim bridge sliver and a single nozzle. The same palette in a shifted mix: more gold deck and trim, a lighter steel hull, an orange single-nozzle core and a dimmer gold engine glow. Ship 2 is a scout.
+- **Lighting:** a DirectionalLight2D "sun" (from the top-left, warm colour, `height` 0.6) lives on light layer 2. Only the ship hulls receive it (`light_mask` 2); the map, the drop shadow and the HUD stay on layer 1, so the holo-table is unlit by construction.
+- **Drop shadow** (`src/ships/ship_shadow.gd`, `ShipShadow`): a shared node — a dark copy of the hull silhouette, offset away from the sun and rotated with the ship, faking a shadow on the holo-table. It reads the silhouette from its sibling Hull node (`hull_outline()`), so every hull type gets the right shadow for free.
 - **Starfield** (`src/starfield_background.gd`): the world background is a 512×512 seamless image generated at `_ready` from the galaxy seed: a deep-navy base, seven soft mottle washes, and about 300 stars (mostly white, a few any hue, some with a sparkle cross). Every star is written modulo the tile and every mottle with all wrapped copies of its centre, so tiling shows no seam. `background.gdshader` still clips it to the galaxy hexagon, and its Parallax2D parent still scrolls it at 1.15× camera speed.
 
 ---
@@ -257,15 +259,17 @@ The title card currently reads *"Property of Vengde Soft — Not for Distributio
 |---|---|
 | `scripts/galaxy_generator.gd` | `GalaxyGenerator`: builds the galaxy data from a seed |
 | `scripts/hex_coords.gd` | `HexCoords`: hex distance, ranges, axial and tile conversion, the fixed six-neighbor direction order `HEX_DIRS`, and the flat-top drawing geometry (`tile_center`, `tile_at_point`, `hex_points`) used by the HexMap |
-| `scripts/ship.gd` | `Ship`: one ship's data — id, name, hex, fuel and standing order; pure data, no scene and no randomness |
+| `scripts/ship.gd` | `Ship`: one ship's data — id, name, hex, fuel, standing order and `hull_type` (the key for the hull graphic); pure data, no scene and no randomness |
 | `scripts/pathfinding.gd` | `Pathfinder`: pure breadth-first shortest paths over the axial grid; passability is injected as a callable so it has no scene access |
 | `scripts/turn_manager.gd` | `TurnManager`: tracks turn phase (input vs resolve), queues and resolves movement orders |
 | `src/logic/map_applier.gd` | `GalaxyManager`: generates the galaxy, tracks visited and sight, feeds the HexMap; `is_passable_axial` reports which hexes a ship may occupy; `update_fleet_sight` computes the fleet's union sight (visible = within 3 hexes of any ship) |
 | `src/hex_map.gd` | `HexMap`: the unlit holo-table map — hexes, fog of war, visited and order-target overlays, and the per-hex system graphics, all in `_draw` |
-| `src/ship_mesh.gd` | `ShipMesh`: builds the cruiser at `_ready` (painted albedo and normal maps in a CanvasTexture), bobs it and turns it toward its order |
-| `src/ship_shadow.gd` | `ShipShadow`: the fake drop shadow under the cruiser |
+| `src/ships/ship_mesh.gd` | `ShipMesh`: the shared hull base — builds the painted albedo and normal maps in a CanvasTexture at `_ready` (facets come from the subclass's `_build_hull`), bobs the ship and turns it toward its order, and exposes `hull_outline()` for the shadow |
+| `src/ships/cruiser_mesh.gd` | `CruiserMesh`: the cruiser hull — outline, facets, palette and the three-nozzle engine glow |
+| `src/ships/scout_mesh.gd` | `ScoutMesh`: the scout hull — a slim single-nozzle ship with a gold-tinged palette and a dimmer glow |
+| `src/ships/ship_shadow.gd` | `ShipShadow`: the fake drop shadow; reads its silhouette from the sibling Hull node so every hull type gets the right shadow |
 | `src/starfield_background.gd` | generates the seamless 512×512 starfield background from the galaxy seed |
-| `src/world.gd` | the fleet roster and per-ship orders, fuel, selection, clicks, wiring between parts |
+| `src/world.gd` | the fleet roster and per-ship orders, fuel, selection, clicks, wiring between parts; owns the `HULL_SCENES` table that spawns each ship's hull scene from its `hull_type` |
 | `src/background.gdshader` | clips the starfield background to the galaxy hexagon |
 | `src/ui/system_info_panel.gd` | info panel |
 | `src/ui/ship_info_panel.gd` | ship info panel: pinned top left, the focus ship's name, tile coordinates, fuel gauge and order (`Travel to (x, y)` / `IDLE`) |
