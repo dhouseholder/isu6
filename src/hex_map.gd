@@ -114,7 +114,9 @@ func _process(_delta: float) -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if not (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT):
 		return
-	var tile := tile_at_point(get_global_mouse_position())
+	# The event's own position, not the viewport's mouse cache: in real play
+	# the two are identical, but pushed events (tests) never update the cache.
+	var tile := tile_at_point(get_canvas_transform().affine_inverse() * event.position)
 	if _gm.get_system_at(tile) == null:
 		return
 	get_viewport().set_input_as_handled()

@@ -384,8 +384,8 @@ func _test_map_has_graphic_for_every_type() -> void:
 	# Every non-empty system gets its own graphic on the map; catches a new
 	# type added to the generator but not to the HexMap.
 	var ctx := await _make_map()
-	var map: HexMap = ctx[1]
-	var systems: Dictionary = ctx[0].galaxy_data["systems"]
+	var map: HexMap = ctx["map"]
+	var systems: Dictionary = ctx["gm"].galaxy_data["systems"]
 	var types_on_map := {}
 	for g in map._graphics:
 		types_on_map[g.system.type] = true
@@ -401,7 +401,7 @@ func _test_map_has_graphic_for_every_type() -> void:
 func _test_map_graphics_on_hex_centers() -> void:
 	# Each system graphic sits at the center of its system's hex.
 	var ctx := await _make_map()
-	var map: HexMap = ctx[1]
+	var map: HexMap = ctx["map"]
 	_check(map._graphics.size() > 0, "no system graphics at all")
 	for g in map._graphics:
 		var tile := HexCoords.axial_to_tile(g.system.position)
@@ -412,9 +412,9 @@ func _test_map_graphics_on_hex_centers() -> void:
 
 
 ## A GalaxyManager with a HexMap sibling, the world scene's layout, with the
-## seed 42 galaxy already generated. Returns [container, gm, map];
-## _free_map() cleans it up.
-func _make_map() -> Array:
+## seed 42 galaxy already generated. Returns a Dictionary with keys
+## container/gm/map; _free_map() cleans it up.
+func _make_map() -> Dictionary:
 	var container := Node2D.new()
 	root.add_child(container)
 	var gm = Applier.new()
@@ -423,11 +423,11 @@ func _make_map() -> Array:
 	var map: HexMap = HexMap.new()
 	container.add_child(map)
 	await process_frame
-	return [container, gm, map]
+	return {"container": container, "gm": gm, "map": map}
 
 
-func _free_map(ctx: Array) -> void:
-	ctx[0].queue_free()
+func _free_map(ctx: Dictionary) -> void:
+	ctx["container"].queue_free()
 	await process_frame
 
 
@@ -442,7 +442,7 @@ func _test_map_covers_every_hex() -> void:
 	# The map draws exactly the galaxy: every axial system on its converted
 	# odd-q tile, once each, and nothing else.
 	var ctx := await _make_map()
-	var map: HexMap = ctx[1]
+	var map: HexMap = ctx["map"]
 	_check(map._tiles.size() == EXPECTED_HEX_COUNT, "map has %d cells, expected %d" % [map._tiles.size(), EXPECTED_HEX_COUNT])
 	var tiles := {}
 	for t in map._tiles:
@@ -489,22 +489,21 @@ func _test_get_system_at() -> void:
 # ---------------------------------------------------------------- world scene
 
 ## Clicks the middle of a map tile in a running world scene.
-## Pushed input events carry window (screen) coordinates, but the tile's
-## position is computed in canvas coordinates; with the canvas_items stretch
-## the two differ (headless: a 64x64 window over a 1600x1600 canvas at scale
-## 0.04), so convert with the root window's final transform before pushing.
-## The camera is stopped and centered on the tile first so the click lands
-## on it at any window size.
+## The tile center is computed in canvas coordinates (camera + stretch
+## applied), but pushed input events carry window (pixel) coordinates, so
+## the root window's final transform converts before pushing. The camera is
+## stopped and centered on the tile first so the click lands on it at any
+## window size.
 func _click_tile(world: Node, tile: Vector2i) -> void:
-	var layer: TileMapLayer = world.get_node("hex_map_layer")
+	var map: HexMap = world.get_node("hex_map")
 	var cam: Camera2D = world.get_node("Camera2D")
 	cam.set_process(false)
-	cam.global_position = layer.to_global(layer.map_to_local(tile))
+	cam.global_position = map.center_of(tile)
 	await process_frame
 	await process_frame
-	var screen_pos: Vector2 = layer.get_global_transform_with_canvas() * layer.map_to_local(tile)
-	_check(root.get_visible_rect().has_point(screen_pos), "click on %s at %s is outside the window %s" % [tile, screen_pos, root.get_visible_rect()])
-	_click_at(root.get_final_transform() * screen_pos)
+	var canvas_pos: Vector2 = map.get_global_transform_with_canvas() * HexCoords.tile_center(tile, map.TILE_SIZE)
+	_check(root.get_visible_rect().has_point(canvas_pos), "click on %s at %s is outside the window %s" % [tile, canvas_pos, root.get_visible_rect()])
+	_click_at(root.get_final_transform() * canvas_pos)
 	await process_frame
 
 
@@ -520,18 +519,18 @@ func _click_at(viewport_pos: Vector2) -> void:
 
 func _test_world_click_selects_system() -> void:
 	# End to end: real world.tscn, a real mouse event pushed into the viewport,
-	# through the GUI (background TextureRect, HUD) to hex_map_layer -> world.
+	# through the GUI (background TextureRect, HUD) to hex_map -> world.
 	var world: Node = load("res://src/world.tscn").instantiate()
 	root.add_child(world)
 	await process_frame
 	await process_frame
 
-	var layer: TileMapLayer = world.get_node("hex_map_layer")
-	_check(layer.tile_clicked.is_connected(world._on_tile_clicked), "world is not connected to tile_clicked")
+	var map: HexMap = world.get_node("hex_map")
+	_check(map.tile_clicked.is_connected(world._on_tile_clicked), "world is not connected to tile_clicked")
 
 	var clicked_tiles := []
 	var selected := []
-	layer.tile_clicked.connect(func(t): clicked_tiles.append(t))
+	map.tile_clicked.connect(func(t): clicked_tiles.append(t))
 	world.system_selected.connect(func(s): selected.append(s))
 
 	var tile: Vector2i = world.current_hex
@@ -541,11 +540,11 @@ func _test_world_click_selects_system() -> void:
 		var expected = world.get_node("GalaxyManager").get_system_at(tile)
 		_check(selected.size() == 1 and selected[0] == expected, "system_selected got %s" % [selected])
 
-	# A click on a cell with no tile emits nothing.
+	# A click on a hex with no system emits nothing.
 	clicked_tiles.clear()
 	selected.clear()
 	var empty_tile := Vector2i(40, 40)
-	_check(layer.get_cell_source_id(empty_tile) == -1, "%s unexpectedly has a tile" % [empty_tile])
+	_check(world.get_node("GalaxyManager").get_system_at(empty_tile) == null, "%s unexpectedly has a system" % [empty_tile])
 	await _click_tile(world, empty_tile)
 	_check(clicked_tiles.is_empty() and selected.is_empty(), "click on empty cell emitted %s / %s" % [clicked_tiles, selected])
 
@@ -599,7 +598,7 @@ func _test_standing_order_travels_distant_hex() -> void:
 	root.add_child(world)
 	await process_frame
 	world.select_ship(world.ships[0])  # orders are per selected ship
-	var mat := (world.get_node("hex_map_layer") as TileMapLayer).material as ShaderMaterial
+	var map: HexMap = world.get_node("hex_map")
 	var start: Vector2i = world.current_hex
 	var target := Vector2i(10, -5)
 	var fuel_before: int = world.fuel
@@ -611,7 +610,7 @@ func _test_standing_order_travels_distant_hex() -> void:
 	world._on_tile_clicked(target)
 	_check(world.standing_order == target, "order not set to %s" % [target])
 	_check(world.move_button.text == "Cancel", "button should read Cancel while the order is active")
-	_check(mat.get_shader_parameter("has_move_target") == true, "destination not highlighted")
+	_check(map._order_target == target, "destination not highlighted")
 
 	var turns := 0
 	while world.standing_order != null and turns < 30:
@@ -624,7 +623,7 @@ func _test_standing_order_travels_distant_hex() -> void:
 	_check(world.current_hex == target, "ship at %s, expected %s" % [world.current_hex, target])
 	_check(world.standing_order == null, "order not cleared on arrival")
 	_check(world.move_button.text == "Move To", "button should read Move To after arrival, reads '%s'" % world.move_button.text)
-	_check(mat.get_shader_parameter("has_move_target") == false, "highlight not cleared on arrival")
+	_check(map._order_target == Vector2i(-1, -1), "highlight not cleared on arrival")
 	_check(world.order_label.text == "", "order label not cleared on arrival")
 	_check(world.fuel < fuel_before, "fuel did not decrease over the trip")
 	world.queue_free()
@@ -701,7 +700,7 @@ func _test_move_button_cancels() -> void:
 	root.add_child(world)
 	await process_frame
 	world.select_ship(world.ships[0])  # orders are per selected ship
-	var mat := (world.get_node("hex_map_layer") as TileMapLayer).material as ShaderMaterial
+	var map: HexMap = world.get_node("hex_map")
 	var start: Vector2i = world.current_hex
 	var fuel_before: int = world.fuel
 
@@ -713,7 +712,7 @@ func _test_move_button_cancels() -> void:
 	_check(not world.awaiting_order_target, "still awaiting after cancel")
 	_check(world.standing_order == null, "order set by a cancelled selection")
 	_check(world.move_button.text == "Move To", "button should read Move To after cancel")
-	_check(mat.get_shader_parameter("has_move_target") == false, "highlight set without an order")
+	_check(map._order_target == Vector2i(-1, -1), "highlight set without an order")
 
 	# An active order: the button reads Cancel and clears the order.
 	var target := Vector2i(10, -5)
@@ -724,7 +723,7 @@ func _test_move_button_cancels() -> void:
 	world._on_move_pressed()  # cancel the active order
 	_check(world.standing_order == null, "order not cleared")
 	_check(world.move_button.text == "Move To", "button should read Move To after clearing the order")
-	_check(mat.get_shader_parameter("has_move_target") == false, "highlight not cleared with the order")
+	_check(map._order_target == Vector2i(-1, -1), "highlight not cleared with the order")
 	_check(world.order_label.text == "", "order label not cleared with the order")
 
 	world._on_end_turn_pressed()
@@ -741,11 +740,11 @@ func _test_world_cells_match_galaxy() -> void:
 	var world: Node = load("res://src/world.tscn").instantiate()
 	root.add_child(world)
 	await process_frame
-	var layer: TileMapLayer = world.get_node("hex_map_layer")
+	var map: HexMap = world.get_node("hex_map")
 	var galaxy := {}
 	for axial in world.get_node("GalaxyManager").galaxy_data["systems"]:
 		galaxy[HexCoords.axial_to_tile(axial)] = true
-	var cells := layer.get_used_cells()
+	var cells := map._tiles
 	_check(cells.size() == EXPECTED_HEX_COUNT, "%d map cells, expected %d" % [cells.size(), EXPECTED_HEX_COUNT])
 	for c in cells:
 		if not _check(galaxy.has(c), "map cell %s is outside the galaxy" % [c]):
@@ -756,21 +755,24 @@ func _test_world_cells_match_galaxy() -> void:
 
 func _test_background_clip_synced() -> void:
 	# The background shader clips to the galaxy using these values; they must
-	# match the real tile layer and generator, or the clip drifts off the hexes.
+	# match the hex grid and generator, or the clip drifts off the hexes.
 	# (Headless runs can't execute the shader itself; it is checked by rendering.)
 	var world: Node = load("res://src/world.tscn").instantiate()
 	root.add_child(world)
 	await process_frame
-	var layer: TileMapLayer = world.get_node("hex_map_layer")
-	var bg: CanvasItem = world.get_node("GalaxyManager/background")
+	var gm = world.get_node("GalaxyManager")
+	var map: HexMap = world.get_node("hex_map")
+	var bg: CanvasItem = gm.get_node("background")
 	var mat := bg.material as ShaderMaterial
 	if _check(mat != null, "background has no ShaderMaterial"):
 		_check(mat.get_shader_parameter("clip_to_galaxy") == true, "clip_to_galaxy is off")
-		_check(mat.get_shader_parameter("layer_origin") == layer.global_position, "layer_origin %s != layer %s" % [mat.get_shader_parameter("layer_origin"), layer.global_position])
-		_check(mat.get_shader_parameter("tile_size") == Vector2(layer.tile_set.tile_size), "tile_size %s != %s" % [mat.get_shader_parameter("tile_size"), layer.tile_set.tile_size])
+		_check(mat.get_shader_parameter("layer_origin") == gm.MAP_ORIGIN, "layer_origin %s != %s" % [mat.get_shader_parameter("layer_origin"), gm.MAP_ORIGIN])
+		_check(mat.get_shader_parameter("tile_size") == gm.TILE_SIZE, "tile_size %s != %s" % [mat.get_shader_parameter("tile_size"), gm.TILE_SIZE])
 		_check(is_equal_approx(mat.get_shader_parameter("galaxy_radius"), Gen.HEX_RADIUS), "galaxy_radius %s != %s" % [mat.get_shader_parameter("galaxy_radius"), Gen.HEX_RADIUS])
-		# The shader's clip assumes this tile layout.
-		_check(layer.tile_set.tile_shape == TileSet.TILE_SHAPE_HEXAGON and layer.tile_set.tile_offset_axis == TileSet.TILE_OFFSET_AXIS_VERTICAL and layer.tile_set.tile_layout == TileSet.TILE_LAYOUT_STACKED, "tile layout changed; update background.gdshader")
+		# The grid the clip is drawn against must use the same origin and
+		# tile size, or it drifts off the hexes.
+		_check(map.global_position == gm.MAP_ORIGIN, "map at %s, clip assumes %s" % [map.global_position, gm.MAP_ORIGIN])
+		_check(map.TILE_SIZE == gm.TILE_SIZE, "map tile size %s != %s" % [map.TILE_SIZE, gm.TILE_SIZE])
 	world.queue_free()
 	await process_frame
 
@@ -980,8 +982,8 @@ func _test_panel_updates_on_visit() -> void:
 func _test_map_marks_visited_cells() -> void:
 	# The map's overlay marks exactly the visited cells.
 	var ctx := await _make_map()
-	var gm = ctx[0]
-	var map: HexMap = ctx[1]
+	var gm = ctx["gm"]
+	var map: HexMap = ctx["map"]
 	var tile := HexCoords.axial_to_tile(Vector2i(-7, 3))  # odd, negative column
 	_check(not map._visited.has(tile), "%s marked before any visit" % [tile])
 	gm.mark_visited(tile)
@@ -1218,7 +1220,7 @@ func _test_fleet_roster_starts() -> void:
 	root.add_child(world)
 	await process_frame
 	var gm = world.get_node("GalaxyManager")
-	var layer: TileMapLayer = world.get_node("hex_map_layer")
+	var map: HexMap = world.get_node("hex_map")
 	_check(world.ships.size() == 2, "fleet has %d ships, expected 2" % world.ships.size())
 	_check(world.ships[0].hex == Vector2i(10, 5), "ship 1 at %s, expected (10, 5)" % [world.ships[0].hex])
 	_check(world.ships[1].hex == Vector2i(12, 1), "ship 2 at %s, expected (12, 1)" % [world.ships[1].hex])
@@ -1228,7 +1230,7 @@ func _test_fleet_roster_starts() -> void:
 		var axial := HexCoords.tile_to_axial(world.ships[i].hex)
 		_check(gm.is_passable_axial(axial), "ship %d starts on impassable %s" % [i, axial])
 		_check(gm.get_system_at(world.ships[i].hex).visited, "ship %d start %s not visited" % [i, world.ships[i].hex])
-		var expect: Vector2 = layer.to_global(layer.map_to_local(world.ships[i].hex))
+		var expect: Vector2 = map.center_of(world.ships[i].hex)
 		_check(world.ship_nodes[i].global_position.distance_to(expect) < 0.01, "ship %d node at %s, expected %s" % [i, world.ship_nodes[i].global_position, expect])
 	_check(world.selected_ship == null, "a ship is selected before the player picks one")
 	_check(world.move_button.disabled, "Move To should be disabled with no selection")
@@ -1323,21 +1325,21 @@ func _test_fleet_order_display_follows_selection() -> void:
 	var world: Node = load("res://src/world.tscn").instantiate()
 	root.add_child(world)
 	await process_frame
-	var mat := (world.get_node("hex_map_layer") as TileMapLayer).material as ShaderMaterial
+	var map: HexMap = world.get_node("hex_map")
 	world.select_ship(world.ships[0])
 	var t1 := Vector2i(10, -5)
 	world._on_move_pressed()
 	world._on_tile_clicked(t1)
-	_check(mat.get_shader_parameter("has_move_target") == true, "ship 1's order not highlighted")
+	_check(map._order_target == t1, "ship 1's order not highlighted")
 	_check(world.order_label.text != "", "order label empty for ship 1's active order")
 	world.select_ship(world.ships[1])
-	_check(mat.get_shader_parameter("has_move_target") == false, "highlight not cleared for ship 2 (no order)")
+	_check(map._order_target == Vector2i(-1, -1), "highlight not cleared for ship 2 (no order)")
 	_check(world.order_label.text == "", "label still shows ship 1's order: '%s'" % world.order_label.text)
 	var t2 := _find_target(world, 1, 2)
 	_check(t2 != Vector2i.MIN, "fixture: no valid target for ship 2 in seed 42")
 	world._on_move_pressed()
 	world._on_tile_clicked(t2)
-	_check(mat.get_shader_parameter("has_move_target") == true, "ship 2's order not highlighted")
+	_check(map._order_target == t2, "ship 2's order not highlighted")
 	_check(world.order_label.text.contains("(%d, %d)" % [t2.x, t2.y]), "label '%s' does not show ship 2's target" % world.order_label.text)
 	world.select_ship(world.ships[0])
 	_check(world.order_label.text.contains("(%d, %d)" % [t1.x, t1.y]), "label '%s' does not show ship 1's target after switching back" % world.order_label.text)
@@ -1526,5 +1528,4 @@ func _test_path_real_galaxy() -> void:
 	var p2 = Pathfinder.find_path(start_axial, near_goal, passable)
 	if _check(p2 != null, "no path to the hex beside the asteroid field"):
 		_check_path_valid(p2, start_axial, near_goal, {Vector2i(7, -5): true})
-	applier.hex_map_layer.free()
 	applier.free()
