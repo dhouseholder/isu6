@@ -1,7 +1,29 @@
-Project documentation is in docs\DESIGN.md
-Godot binaries are in D:\.godot\bin\
-Build Runbook can be found in docs\ANDROID_BUILD.md
-Agent has no visual input: must NOT claim visual correctness; must ask the user for visual feedback and iterate.
-Git: Before the first edit, do a 'git checkout master; git pull' and then use gh to check for any pending PRs on master. If there are unapplied PRs on master then halt and ask the user for guidance. Then create a branch from master. Do not make any changes to tracked files in master. You are not allowed to edit master.
-PowerShell — && is not supported (old version of PowerShell). Either use ; or run the commands separately. The execution policy prevents running scripts; bypass the execution policy.
-Focus on completing tasks one step at a time and iterating. Don't read too far ahead. Don't try to create tests if the feature has not been implemented yet.
+# Agent instructions
+
+## Before any task
+- Read `docs/DESIGN.md` first. It is the authoritative project doc; don't search the repo for other design docs.
+- For Android builds/exports, follow `docs/ANDROID_BUILD.md`.
+
+## Git
+1. `git checkout master; git pull`
+2. `gh pr list --base master --state open`. If any PRs are open, stop and ask the user for guidance.
+3. Create a branch from master (`feat/…`, `fix/…`, `chore/…`, `docs/…`). Never edit or commit to master.
+4. After making changes: commit, push the branch and open a PR to master **before** running tests locally. CI runs the test suite on every PR.
+
+## Tools
+- Godot 4.7.2 only. Use `D:/.godot/bin/Godot_v4.7.2-stable_win64_console.exe` for command-line and headless runs. Don't use the 4.4 binaries in the same folder.
+- Import first so new `class_name` scripts are registered:
+  `D:/.godot/bin/Godot_v4.7.2-stable_win64_console.exe --headless --path . --import`
+- Shell is Windows PowerShell 5.1: no `&&` (use `;`), use forward slashes in paths.
+- Run scripts with `powershell -ExecutionPolicy Bypass -File <script>.ps1`.
+
+## Tests
+- The suite is in `tests/` (see `docs/DESIGN.md` §10.2).
+- Run all tests: `powershell -ExecutionPolicy Bypass -File tools/run_tests.ps1`
+- Every test has a 30-second watchdog. Only raise a timeout via `TEST_TIMEOUTS` in `tests/test_galaxy_generator.gd`, with a comment explaining why.
+- Regenerate the golden snapshot (`-- --update-golden`) only when a change to generation is intentional.
+- Only write tests for features that already exist.
+
+## Working style
+- You cannot see the game. Never claim something looks right. Check the Godot output and logs, then ask the user for visual feedback and iterate.
+- Work one step at a time; don't implement beyond the current step.
