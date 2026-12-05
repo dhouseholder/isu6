@@ -317,7 +317,7 @@ The test APK is distributed by putting it on Google Drive, not a Play track. rcl
   & "D:\.godot\tools\rclone\rclone.exe" copy "build\test\Space Avatar (debug).apk" "gdrive:ISU-6/"
   ```
 
-  The APK keeps its local file name, so each build overwrites the previous one on Drive — the version bump (section 12) is what distinguishes builds.
+  `copy` **overwrites** any existing file with the same name on Drive — that is the default and the desired behavior; do **not** add `--ignore-existing`, which would silently keep the stale APK. The APK keeps its local file name, so each build replaces the previous one — the version bump (section 12) is what distinguishes builds on Drive.
 - **Verify the upload.** `rclone copy` exits 0 only on success, but confirm the remote file matches the local one byte-for-byte:
 
   ```powershell
