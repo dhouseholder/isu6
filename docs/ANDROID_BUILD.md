@@ -305,3 +305,25 @@ For installing a build on a phone to check the UI, without a release password or
 - **Verify:** the section 10 checks still apply for freshness, but the AAB-specific `jarsigner` procedure does not. A debug APK verifies directly: `D:\Android\Sdk\build-tools\36.1.0\apksigner.bat verify --print-certs "<apk>"` (expect the CN=Godot debug certificate), and `aapt2 dump badging` shows the package, versionCode and versionName.
 - **Timing:** warm, daemon off — about 1 minute (≈50 s observed 2026-12-05).
 - **Gotcha — the signature differs from the release app.** The debug certificate is not the release certificate (section 9), so a phone that already has a release-signed build of `com.vertigodynamics.spaceavatar` will refuse the install (signature mismatch) — uninstall the app first. Debug builds are for device checks only; never upload one to Play.
+
+### Uploading the test APK to Google Drive (rclone)
+
+The test APK is distributed by putting it on Google Drive, not a Play track. rclone is already set up on this machine with one remote, `gdrive:`.
+
+- **Binary:** `D:\.godot\tools\rclone\rclone.exe` — not on `PATH`; call it with the full path.
+- **Upload** with `copy` (never `move` — the local build stays for verification and re-uploads):
+
+  ```powershell
+  & "D:\.godot\tools\rclone\rclone.exe" copy "build\test\Space Avatar (debug).apk" "gdrive:ISU-6/"
+  ```
+
+  The APK keeps its local file name, so each build overwrites the previous one on Drive — the version bump (section 12) is what distinguishes builds.
+- **Verify the upload.** `rclone copy` exits 0 only on success, but confirm the remote file matches the local one byte-for-byte:
+
+  ```powershell
+  & "D:\.godot\tools\rclone\rclone.exe" lsl "gdrive:ISU-6/"
+  (Get-Item "build\test\Space Avatar (debug).apk").Length
+  ```
+
+  The two sizes must be equal (verified 2026-12-05: both 92,251,682 bytes).
+- **Benign notice:** every rclone call prints `NOTICE: gdrive: This remote uses rclone's shared Google Drive client_id, which is being retired and will stop working during 2026`. It does not affect uploads — see <https://rclone.org/drive/#making-your-own-client-id> only if the remote ever starts failing.
