@@ -6,7 +6,8 @@
 # - both wrapped in a CanvasTexture on this Sprite2D, so the scene's
 #   DirectionalLight2D (light layer 2) shades the facets,
 # - an additive child sprite for the engine glow,
-# - a gentle idle bob and a constant-rate turn toward the standing order.
+# - a gentle idle bob. The facing is not tracked here: the World points the
+#   ship along its hop once per turn (face_direction).
 #
 # Godot 4.7 removed the Mesh2D node and LightingMaterial2D: 2D lighting is
 # now a per-pixel pass over textured CanvasItems, and normal/specular maps
@@ -50,9 +51,8 @@ const ENGINE_ORANGE := Color("#F77F00")
 ## Overall intensity of the additive engine glow (glow sprite modulate).
 const GLOW_ENERGY := 0.35
 const BOB_AMP := 1.0
-const TURN_RATE := 3.0  # rad/s
-## The bow points at -y (angle -PI/2), so facing a target means rotating
-## PI/2 past the angle to it.
+## The bow points at -y (angle -PI/2), so facing a direction means rotating
+## PI/2 past the angle of it.
 const BOW_OFFSET := PI / 2
 
 
@@ -84,28 +84,12 @@ func _process(delta: float) -> void:
 	# hull reads as hovering over it.
 	position.y = sin(_idle_time * PI) * BOB_AMP
 
-	# Turn toward the standing-order destination at a constant rate (no
-	# tween). Facing is kept when an order is cleared or completed.
-	var ship_root := get_parent()
-	if ship_root == null:
-		return
-	var world := ship_root.get_parent()
-	if world == null or not world is World:
-		return
-	var w: World = world
-	var ships: Array = w.ships
-	var idx := ship_root.name.substr(4).to_int()
-	if idx >= ships.size():
-		return
-	var ship = ships[idx]
-	if ship.standing_order == null or w.hex_map == null:
-		return
-	var target: Vector2 = w.hex_map.center_of(ship.standing_order)
-	var angle := (target - global_position).angle() + BOW_OFFSET
-	var d := fmod(angle - rotation + PI, TAU) - PI
-	if d <= -PI:
-		d += TAU
-	rotation += clampf(d, -TURN_RATE * delta, TURN_RATE * delta)
+
+## Point the bow along `dir` (a world-space direction). Called once per
+## turn by the World when the ship hops, so the facing is turn-based
+## instead of continuously tracked.
+func face_direction(dir: Vector2) -> void:
+	rotation = dir.angle() + BOW_OFFSET
 
 
 ## The additive engine glow: a child sprite blended with BLEND_MODE_ADD so
