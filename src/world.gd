@@ -4,8 +4,8 @@ extends Node2D
 ## Emitted when a clicked tile has a system. The HUD's SystemInfoPanel shows it.
 signal system_selected(system: Dictionary)
 
-## Emitted when the selected ship changes (Fleet menu selection or
-## deselection). The camera and the HUD follow the selected ship.
+## Emitted when the selected ship changes in the Fleet menu. The camera and
+## the HUD follow the selected ship.
 signal ship_selection_changed
 
 @onready var hex_map: HexMap = $hex_map
@@ -18,12 +18,11 @@ signal ship_selection_changed
 ## names that are constants), so ship creation never touches the fuel dice
 ## stream. The structures support more than two ships.
 var ships: Array[Ship] = []
-## The ship the player is giving orders to. Ship 1 by default; null after a
-## deselect (e.g. inspecting a system) until the fleet menu picks one again.
+## The ship the player is giving orders to. Ship 1 by default; only the
+## Fleet menu changes it — clicking a tile or system never deselects it.
 var selected_ship: Ship = null
-## The last ship the player selected. Persists after deselection so the
-## camera and fuel gauge keep following it until a different ship is
-## selected in the fleet menu; null until the first selection.
+## The last ship the player selected. The camera and fuel gauge keep
+## following it; null until the first selection.
 var focus_ship: Ship = null
 ## One scene node per ship, in the same order as ships.
 var ship_nodes: Array[Node2D] = []
@@ -147,9 +146,9 @@ func _build_fleet() -> void:
 		_update_ship_position(ships[i])
 
 
-## Sets the selected ship the player is giving orders to. null deselects
-## (e.g. when a system is inspected), but keeps focus on that ship so the
-## camera and fuel gauge do not jump to the first ship. Emits
+## Sets the selected ship the player is giving orders to (Fleet menu).
+## A null selection keeps focus on the previous ship so the camera and
+## fuel gauge do not jump to the first ship. Emits
 ## ship_selection_changed.
 func select_ship(ship: Ship) -> void:
 	if ship != null:
@@ -314,8 +313,8 @@ func _on_tile_clicked(pos: Vector2i) -> void:
 	if system != null:
 		print("Clicked:", system.name, "Type:", system.type)
 		system_selected.emit(system)
-		# Inspecting a system deselects the current ship.
-		select_ship(null)
+		# Inspecting a system only opens the info panel: the current ship
+		# stays selected, so its orders can always be issued or changed.
 
 
 ## The info panel only shows systems in sight: close it when its system

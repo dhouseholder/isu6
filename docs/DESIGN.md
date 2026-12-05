@@ -164,9 +164,9 @@ Resources are generated and shown in the info panel, but the player can't collec
 ## 8. Interface
 
 **Implemented:**
-- **Ship info panel** (top left, `src/ui/ship_info_panel.tscn`): the focus ship's (the last selected ship's) name, tile coordinates, fuel gauge (a percentage of 200) and current order, shown as **`Travel to (x, y)`** or **`IDLE`**. It is pinned — no close button, no Esc. It stays visible after a ship is deselected; it is hidden only before any ship has been selected (Ship 1 is selected by default, so it shows from the start).
+- **Ship info panel** (top left, `src/ui/ship_info_panel.tscn`): the focus ship's (the last selected ship's) name, tile coordinates, fuel gauge (a percentage of 200) and current order, shown as **`Travel to (x, y)`** or **`IDLE`**. It is pinned — no close button, no Esc. It is hidden only before any ship has been selected (Ship 1 is selected by default, so it shows from the start).
 - **End Turn button** (bottom left): press to advance the turn; each ship with an active standing order moves one hex along it.
-- **Move To / Cancel button** (bottom left, next to End Turn): drives the standing-order state machine for the selected ship, and is disabled while no ship is selected (Ship 1 is selected by default; inspecting a system deselects it).
+- **Move To / Cancel button** (bottom left, next to End Turn): drives the standing-order state machine for the selected ship. Ship 1 is selected by default and the selection only ever changes through the Fleet menu, so the button is always enabled.
   - No order, not selecting: the label is **Move To**. Press to enter destination selection; the label becomes **Cancel**.
   - Selecting: the label is **Cancel**. Click any galaxy hex to set it as the ordered destination, or press the button to abort the selection.
   - Order active, not selecting: the label is **Cancel**. Press to clear the order and its highlight.
@@ -174,7 +174,7 @@ Resources are generated and shown in the info panel, but the player can't collec
 - **Fleet button** (bottom left, above the End Turn button) and the **Fleet menu** (`src/ui/fleet_menu.tscn`): the menu lists one row per ship with its name, tile position and current order (**`Travel to (x, y)`** or **`IDLE`**), each with a **Select** button; the selected ship's row is marked. Selecting a row makes that ship the one the player orders and closes the menu; it also closes with its × button or Esc. The **Fleet** button reopens it.
 - **HUD layout:** the End Turn (200×60) and Move To (120×60) buttons sit in a row, and the Fleet (120×60) button sits above the End Turn button. All are scene nodes in `src/world.tscn`, anchored to the bottom-left corner so they stay pinned to the corner at any window size. The ship info panel sits in the top left, and the system info panel is 560px wide in the top right.
 - **Order label** (above the button row): shows the selected ship's order's destination and the remaining distance in hexes; empty when the selected ship has no order. The label and the yellow highlight both track the selected ship.
-- **Clicking a system deselects the current ship**, so inspecting the map takes the controls off the ship until one is picked again. The camera and ship info panel keep the focus on that ship regardless.
+- **Clicking a tile or system never deselects the current ship**: inspecting a system only opens the system info panel, and the selected ship's orders can always be issued or changed. Ship selection changes only through the Fleet menu.
 - **System info panel** (top right, 560px wide, `src/ui/system_info_panel.tscn`):
   - Opens when the player clicks a hex **in sight**. Clicking a remembered or unseen hex does nothing.
   - A star system shows its name, type, planet, danger (out of 5), resources and status. Other types show only their type and status.
