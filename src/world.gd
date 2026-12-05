@@ -9,7 +9,6 @@ signal system_selected(system: Dictionary)
 signal ship_selection_changed
 
 @onready var hex_map: HexMap = $hex_map
-@onready var move_button: Button = $hud_CanvasLayer/MoveButton
 @onready var end_turn_button: Button = $hud_CanvasLayer/EndTurnButton
 @onready var fleet_button: Button = $hud_CanvasLayer/FleetButton
 @onready var fleet_menu: Control = $hud_CanvasLayer/FleetMenu
@@ -50,10 +49,6 @@ var fuel_rng := RandomNumberGenerator.new()
 ## Turn-based movement system
 var turn_manager: TurnManager
 
-## Order selection state
-var awaiting_order_target := false
-var order_label: Label = null
-
 
 ## The ship the single-ship proxies refer to: the selected ship, or the
 ## first ship when nothing is selected, so reads before any selection
@@ -90,7 +85,7 @@ func _ready() -> void:
 	fuel_rng.seed = fuel_seed_for($GalaxyManager.galaxy_seed)
 	_build_fleet()
 	# Ship 1 is selected by default, so the ship info panel shows from the
-	# start and Move To is enabled without an explicit fleet-menu selection.
+	# start without an explicit fleet-menu selection.
 	# (Skipped if the roster file failed to load and the fleet is empty.)
 	if not ships.is_empty():
 		selected_ship = ships[0]
@@ -110,16 +105,12 @@ func _ready() -> void:
 		$GalaxyManager.mark_visited(s.hex)
 	$GalaxyManager.update_fleet_sight(_fleet_centers())
 
-	# The Move To and Fleet buttons are anchored to the bottom-left corner,
-	# the End Turn button to the bottom-right corner; wire their pressed
-	# signals here.
+	# The Fleet button is anchored to the bottom-left corner, the End Turn
+	# button to the bottom-right corner; wire their pressed signals here.
 	end_turn_button.pressed.connect(_on_end_turn_pressed)
-	move_button.pressed.connect(_on_move_pressed)
 	fleet_button.pressed.connect(_on_fleet_pressed)
 	fleet_menu.ship_selected.connect(select_ship)
 	context_menu.background_clicked.connect(_on_context_menu_background_clicked)
-	# Move To is a no-op until a ship is selected.
-	_refresh_move_button()
 
 	# The camera starts centered on the fleet instead of panning in from the
 	# origin.
@@ -127,21 +118,8 @@ func _ready() -> void:
 	if camera != null and not ship_nodes.is_empty():
 		camera.global_position = ship_nodes[0].global_position
 
-	# Label above the button row showing the active standing order. Anchored
-	# to the bottom-left corner like the buttons, so it tracks the corner
-	# instead of a fixed pixel position.
-	order_label = Label.new()
-	order_label.anchor_top = 1.0
-	order_label.anchor_bottom = 1.0
-	order_label.offset_left = 20.0
-	order_label.offset_top = -130.0
-	order_label.offset_right = 620.0
-	order_label.offset_bottom = -88.0
-	$hud_CanvasLayer.add_child(order_label)
-
 
 func _process(_delta: float) -> void:
-	# Keyboard movement removed; use the Move To button + tile click instead
 	pass
 
 
@@ -215,7 +193,6 @@ func select_ship(ship: Ship) -> void:
 		focus_ship = ship
 	selected_ship = ship
 	ship_selection_changed.emit()
-	_refresh_move_button()
 	_refresh_order_display()
 
 
@@ -249,8 +226,6 @@ func _execute_turn() -> void:
 			if ship.hex == ship.standing_order:
 				# Arrived: the order is done
 				_clear_standing_order(ship)
-			elif ship == selected_ship:
-				_update_order_label()
 		elif path != null:
 			# Already at the destination (defensive: orders are validated at
 			# order time, so this is not expected to happen)
@@ -268,29 +243,6 @@ func _execute_turn() -> void:
 
 func _on_end_turn_pressed() -> void:
 	turn_manager.end_player_turn()
-
-
-## The Move To / Cancel button drives the standing-order state machine for
-## the selected ship:
-## no order, not selecting: "Move To" (press to enter selection).
-## Selecting: "Cancel" (press to abort the selection).
-## Order active, not selecting: "Cancel" (press to clear the order).
-## It is a no-op until a ship is selected (the button is disabled then).
-func _on_move_pressed() -> void:
-	if selected_ship == null:
-		print("Select a ship in the Fleet menu first")
-		return
-	if awaiting_order_target:
-		_exit_order_selection()
-		return
-	if standing_order != null:
-		_clear_standing_order(selected_ship)
-		return
-
-	# Enter destination selection mode
-	awaiting_order_target = true
-	move_button.text = "Cancel"
-	print("Select any hex as the travel destination")
 
 
 func _update_ship_position(ship: Ship) -> void:
@@ -374,16 +326,10 @@ func _ship_node(ship: Ship) -> Node2D:
 
 
 ## Only systems in the fleet's sight can be selected; remembered (seen) and
-## unseen hexes ignore clicks. In order selection mode, clicks bypass the
-## sight check: any galaxy hex may be the destination. A click in normal
-## mode pops the context menu at the pointer with an order for the
-## selected ship (the info panel still auto-opens for systems in sight).
+## unseen hexes ignore clicks. A click pops the context menu at the pointer
+## with an order for the selected ship (the info panel still auto-opens for
+## systems in sight).
 func _on_tile_clicked(pos: Vector2i, screen_pos: Vector2 = Vector2.ZERO) -> void:
-	# Check if we're selecting an order target
-	if awaiting_order_target:
-		_select_order_target(pos)
-		return
-
 	if selected_ship != null:
 		context_menu.open_at(screen_pos, [
 			{"label": "Move Here (%s)" % selected_ship.name, "callback": _on_move_here_pressed.bind(pos)},
@@ -405,7 +351,7 @@ func _on_move_here_pressed(pos: Vector2i) -> void:
 	if selected_ship == null:
 		return
 	if _try_issue_order(selected_ship, pos):
-		_refresh_move_button()
+		_refresh_order_display()
 
 
 ## The context menu's backdrop was tapped: if the tap lands on a galaxy hex
@@ -428,19 +374,12 @@ func _on_sight_changed() -> void:
 			info_panel.close()
 
 
-## The selected ship clicked a hex while in order-target selection mode:
-## try to issue the order, then exit selection either way.
-func _select_order_target(pos: Vector2i) -> void:
-	_try_issue_order(_proxy_ship(), pos)
-	_exit_order_selection()
-
-
 ## Validates a standing-order destination for `ship` and, if valid, sets
-## the order and refreshes the HUD (label and yellow highlight, when this
-## is the selected ship). A destination is valid if it exists in the galaxy,
-## is passable (not an asteroid field), is not occupied by another ship, and
-## is reachable for the ship. Returns false (printing the reason) otherwise.
-## Shared by the Move To button selection and the tile context menu.
+## the order and refreshes the HUD (yellow highlight, when this is the
+## selected ship). A destination is valid if it exists in the galaxy, is
+## passable (not an asteroid field), is not occupied by another ship, and is
+## reachable for the ship. Returns false (printing the reason) otherwise.
+## Shared by the tile context menu.
 func _try_issue_order(ship: Ship, pos: Vector2i) -> bool:
 	if not _hex_exists(pos):
 		print("Cannot order travel to empty space")
@@ -465,54 +404,26 @@ func _try_issue_order(ship: Ship, pos: Vector2i) -> bool:
 	ship.standing_order = pos
 	if ship == selected_ship:
 		_highlight_order(pos)
-		_update_order_label()
 	print("Order: move to tile(%d, %d), %d hexes away" % [pos.x, pos.y, path.size() - 1])
 	return true
 
 
-## Exit selection mode, restoring the button label for the current state.
-func _exit_order_selection() -> void:
-	awaiting_order_target = false
-	_refresh_move_button()
-
-
-## Clear the active standing order of `ship` (cancelled or arrived). The HUD
-## (label, highlight, button) tracks the selected ship, so it is refreshed
-## only when `ship` is the one selected.
+## Clear the active standing order of `ship` (cancelled or arrived). The
+## destination highlight tracks the selected ship, so it is refreshed only
+## when `ship` is the one selected.
 func _clear_standing_order(ship: Ship) -> void:
 	ship.standing_order = null
 	if ship == selected_ship:
 		_refresh_order_display()
-		_refresh_move_button()
 
 
-## Button label for the state: "Cancel" while selecting or while the
-## selected ship has an order, "Move To" otherwise. The button is disabled
-## until a ship is selected.
-func _refresh_move_button() -> void:
-	move_button.text = "Cancel" if (awaiting_order_target or standing_order != null) else "Move To"
-	move_button.disabled = selected_ship == null
-
-
-## The label and the yellow destination highlight show the selected ship's
-## order; both clear when there is no selection or no order.
+## The yellow destination highlight shows the selected ship's order; it
+## clears when there is no selection or no order.
 func _refresh_order_display() -> void:
 	if selected_ship == null or selected_ship.standing_order == null:
 		_clear_highlight()
-		order_label.text = ""
 		return
 	_highlight_order(selected_ship.standing_order)
-	_update_order_label()
-
-
-## Shows the selected ship's order and its remaining distance; empty when
-## there is no selected ship with an order.
-func _update_order_label() -> void:
-	if selected_ship == null or selected_ship.standing_order == null:
-		order_label.text = ""
-		return
-	var remaining := HexCoords.distance(HexCoords.tile_to_axial(selected_ship.hex), HexCoords.tile_to_axial(selected_ship.standing_order))
-	order_label.text = "Order: travel to (%d, %d), %d hexes left" % [selected_ship.standing_order.x, selected_ship.standing_order.y, remaining]
 
 
 ## Show yellow highlight on the ordered destination hex. It stays up for the
@@ -521,6 +432,6 @@ func _highlight_order(pos: Vector2i) -> void:
 	hex_map.set_order_target(pos)
 
 
-## Clear the destination highlight (leaves the order and its label alone).
+## Clear the destination highlight (leaves the order itself alone).
 func _clear_highlight() -> void:
 	hex_map.set_order_target(null)

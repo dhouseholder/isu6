@@ -84,25 +84,14 @@ theme_override_styles/pressed = SubResource("StyleBoxFlat_endturn")
 theme_override_styles/normal = SubResource("StyleBoxFlat_endturn")
 text = "End Turn"
 
-[node name="MoveButton" type="Button" parent="hud_CanvasLayer"]
-anchors_preset = 2
-anchor_top = 1.0
-anchor_bottom = 1.0
-offset_left = 230.0
-offset_top = -80.0
-offset_right = 350.0
-offset_bottom = -20.0
-grow_vertical = 0
-text = "Move To"
-
 [node name="FleetButton" type="Button" parent="hud_CanvasLayer"]
 anchors_preset = 2
 anchor_top = 1.0
 anchor_bottom = 1.0
 offset_left = 20.0
-offset_top = -150.0
-offset_right = 140.0
-offset_bottom = -90.0
+offset_top = -140.0
+offset_right = 260.0
+offset_bottom = -20.0
 grow_vertical = 0
 text = "Fleet"
 
