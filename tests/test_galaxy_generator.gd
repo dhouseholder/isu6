@@ -133,7 +133,7 @@ func _tests(update_golden: bool) -> Array:
 		["fleet: ordering to another ship's hex is rejected", _test_fleet_order_to_occupied_hex_rejected],
 		["fleet: hexes are blocked for the other ships only", _test_fleet_passability],
 		["fleet: a ship's trip executes over multiple turns", _test_fleet_ship2_trip],
-		["fleet: clicking a system deselects the ship", _test_fleet_click_deselects],
+		["fleet: clicking a system keeps the ship selected", _test_fleet_click_keeps_selection],
 		["pathfinder: straight line, determinism, start == goal", _test_path_straight_line],
 		["pathfinder: detours around blocked hexes", _test_path_detour],
 		["pathfinder: impassable and enclosed goals give null", _test_path_unreachable],
@@ -1411,7 +1411,7 @@ func _test_fleet_ship2_trip() -> void:
 	await process_frame
 
 
-func _test_fleet_click_deselects() -> void:
+func _test_fleet_click_keeps_selection() -> void:
 	var world: Node = load("res://src/world.tscn").instantiate()
 	root.add_child(world)
 	await process_frame
@@ -1420,10 +1420,15 @@ func _test_fleet_click_deselects() -> void:
 	_check(not world.move_button.disabled, "Move To disabled for a selected ship")
 	_check(gm.get_system_at(world.ships[1].hex) != null, "fixture: no system on ship 2's hex")
 	world._on_tile_clicked(world.ships[1].hex)
-	_check(world.selected_ship == null, "clicking a system should deselect the ship")
-	_check(world.move_button.disabled, "Move To should be disabled after deselection")
-	# Deselecting must not move the camera focus back to ship 1.
-	_check(world.focus_ship == world.ships[1], "camera focus should stay on ship 2 after deselecting")
+	# Clicking a system only inspects it: the selection is unchanged, so the
+	# Move To / Cancel button stays usable.
+	_check(world.selected_ship == world.ships[1], "clicking a system should keep the ship selected")
+	_check(not world.move_button.disabled, "Move To should stay enabled after clicking a system")
+	var info_panel = world.get_node("hud_CanvasLayer/SystemInfoPanel")
+	_check(info_panel.visible, "info panel should show the clicked system")
+	_check(info_panel.system == gm.get_system_at(world.ships[1].hex), "info panel should show the clicked system's data")
+	# Camera focus stays on the selected ship.
+	_check(world.focus_ship == world.ships[1], "camera focus should stay on ship 2 after clicking a system")
 	_check(world.get_focus_ship_node() == world.ship_nodes[1], "camera focus node should stay on ship 2")
 	world.queue_free()
 	await process_frame
