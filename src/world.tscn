@@ -119,6 +119,20 @@ theme_override_styles/hover = SubResource("StyleBoxFlat_fleet_hover")
 theme_override_styles/pressed = SubResource("StyleBoxFlat_fleet_pressed")
 text = "Fleet"
 
+[node name="NextShipButton" type="Button" parent="hud_CanvasLayer"]
+anchors_preset = 2
+anchor_top = 1.0
+anchor_bottom = 1.0
+offset_left = 20.0
+offset_top = -280.0
+offset_right = 260.0
+offset_bottom = -160.0
+grow_vertical = 0
+theme_override_styles/normal = SubResource("StyleBoxFlat_fleet_normal")
+theme_override_styles/hover = SubResource("StyleBoxFlat_fleet_hover")
+theme_override_styles/pressed = SubResource("StyleBoxFlat_fleet_pressed")
+text = "Next Ship"
+
 [node name="FleetMenu" parent="hud_CanvasLayer" instance=ExtResource("13_fleet")]
 
 [node name="SystemInfoPanel" parent="hud_CanvasLayer" instance=ExtResource("12_sysinfo")]

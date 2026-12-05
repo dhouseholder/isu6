@@ -132,6 +132,7 @@ func _tests(update_golden: bool) -> Array:
 		["fleet: hexes are blocked for the other ships only", _test_fleet_passability],
 		["fleet: a ship's trip executes over multiple turns", _test_fleet_ship2_trip],
 		["fleet: clicking a system keeps the ship selected", _test_fleet_click_keeps_selection],
+		["fleet: the Next Ship button cycles selection", _test_next_ship_button],
 		["pathfinder: straight line, determinism, start == goal", _test_path_straight_line],
 		["pathfinder: detours around blocked hexes", _test_path_detour],
 		["pathfinder: impassable and enclosed goals give null", _test_path_unreachable],
@@ -1365,6 +1366,40 @@ func _test_fleet_click_keeps_selection() -> void:
 	# Camera focus stays on the selected ship.
 	_check(world.focus_ship == world.ships[1], "camera focus should stay on ship 2 after clicking a system")
 	_check(world.get_focus_ship_node() == world.ship_nodes[1], "camera focus node should stay on ship 2")
+	world.queue_free()
+	await process_frame
+
+
+func _test_next_ship_button() -> void:
+	var world: Node = load("res://src/world.tscn").instantiate()
+	root.add_child(world)
+	await process_frame
+	await process_frame
+	var button: Button = world.get_node("hud_CanvasLayer/NextShipButton")
+	# Orders are per ship: ship 1 (selected by default) gets an order...
+	var t1 := Vector2i(10, -5)
+	world._on_move_here_pressed(t1)
+	_check(world.standing_order == t1, "fixture: ship 1's order not set")
+	# ...and the button selects the next ship in the roster, moving the
+	# focus (camera, ship info panel) with it.
+	button.pressed.emit()
+	_check(world.selected_ship == world.ships[1], "Next Ship selected '%s', expected ship 2" % [world.selected_ship])
+	_check(world.focus_ship == world.ships[1], "Next Ship did not move the focus to ship 2")
+	_check(world.get_focus_ship_node() == world.ship_nodes[1], "camera focus node did not move to ship 2")
+	# Orders follow the ship: ship 2 is idle and ship 1 kept its order.
+	_check(world.standing_order == null, "ship 2 shows ship 1's order after switching")
+	world.select_ship(world.ships[0])
+	_check(world.standing_order == t1, "ship 1's order was lost by switching ships")
+	# A tap on the button while the context menu is open still cycles the
+	# selection: the menu's full-screen backdrop must not swallow it.
+	world._on_tile_clicked(world.ships[0].hex, Vector2(300.0, 300.0))
+	var ctx_menu: Control = world.get_node("hud_CanvasLayer/ContextMenu")
+	_check(ctx_menu.visible, "fixture: the context menu did not open")
+	world._on_context_menu_background_clicked(button.get_global_rect().get_center())
+	_check(world.selected_ship == world.ships[1], "a backdrop tap over Next Ship did not cycle the selection")
+	# After the last ship the button wraps around to the first.
+	button.pressed.emit()
+	_check(world.selected_ship == world.ships[0], "Next Ship did not wrap around to ship 1, selected '%s'" % [world.selected_ship])
 	world.queue_free()
 	await process_frame
 
