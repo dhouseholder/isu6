@@ -245,6 +245,14 @@ func _on_end_turn_pressed() -> void:
 	turn_manager.end_player_turn()
 
 
+## The ship info panel's "Cancel Orders" button: clears the standing order
+## of the ship the panel shows (the focus ship) and its destination
+## highlight.
+func cancel_focus_ship_order() -> void:
+	if focus_ship != null and focus_ship.standing_order != null:
+		_clear_standing_order(focus_ship)
+
+
 func _update_ship_position(ship: Ship) -> void:
 	var node := _ship_node(ship)
 	if node == null:
@@ -358,6 +366,15 @@ func _on_move_here_pressed(pos: Vector2i) -> void:
 ## the menu reopens there (moving the menu to the new tile in one tap);
 ## over empty space it simply stays closed.
 func _on_context_menu_background_clicked(pos: Vector2) -> void:
+	# While the menu is open its full-screen backdrop covers the HUD corner
+	# buttons, so a tap on them never reaches the button itself. Those taps
+	# must not fall through to the tiles behind the buttons either: a tap on
+	# the Fleet button opens the fleet menu, a tap on End Turn is ignored.
+	if fleet_button.get_global_rect().has_point(pos):
+		_on_fleet_pressed()
+		return
+	if end_turn_button.get_global_rect().has_point(pos):
+		return
 	var canvas_pos: Vector2 = hex_map.get_canvas_transform().affine_inverse() * pos
 	var tile := hex_map.tile_at_point(canvas_pos)
 	if $GalaxyManager.get_system_at(tile) == null:
