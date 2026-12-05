@@ -426,10 +426,12 @@ func get_focus_ship_node() -> Node2D:
 
 
 ## Every ship's hex, in id order: the centers of the fleet's union sight.
+## Each center carries the ship's galaxy id; every ship is in galaxy 0 for
+## now (ships become galaxy-aware in a later step of the multi-galaxy work).
 func _fleet_centers() -> Array:
 	var centers: Array = []
 	for s in ships:
-		centers.append(s.hex)
+		centers.append({"galaxy_id": 0, "tile": s.hex})
 	return centers
 
 

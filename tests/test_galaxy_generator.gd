@@ -100,6 +100,8 @@ func _tests(update_golden: bool) -> Array:
 		["map graphics sit on hex centers", _test_map_graphics_on_hex_centers],
 		["map covers every galaxy hex", _test_map_covers_every_hex],
 		["applier stores generated galaxy", _test_applier_stores_galaxy],
+		["applier: active galaxy and accessors", _test_applier_active_galaxy],
+		["applier: fog is per galaxy", _test_applier_per_galaxy_fog],
 		["get_system_at lookups", _test_get_system_at],
 		["axial/tile conversion round-trips", _test_coord_round_trip],
 		["axial neighbors are the six adjacent hexes", _test_axial_neighbors],
@@ -490,6 +492,93 @@ func _test_applier_stores_galaxy() -> void:
 	var applier := _make_applier()
 	var expected := _make_galaxy()
 	_check(_serialize(applier.galaxy_data) == _serialize(expected), "galaxy_data differs from generator output")
+	# galaxies holds every galaxy: the generator's output plus "id" and "name".
+	_check(applier.galaxies.size() == applier.galaxy_count, "galaxies holds %d, expected %d" % [applier.galaxies.size(), applier.galaxy_count])
+	_check(applier.galaxies[0]["id"] == 0 and applier.galaxies[0]["name"] == "Galaxy 1",
+			"galaxy 0 metadata is %s/%s" % [applier.galaxies[0].get("id"), applier.galaxies[0].get("name")])
+	_check(_serialize(applier.galaxies[0]) == _serialize(expected), "galaxies[0] differs from generator output")
+	# Galaxy 1 comes from the seed derived for it, and differs from galaxy 0.
+	var expected2 := Gen.new().generate_galaxy(Gen.seed_for_galaxy(GALAXY_SEED, 1), 1)
+	_check(_serialize(applier.galaxies[1]) == _serialize(expected2), "galaxies[1] differs from the derived-seed generation")
+	_check(applier.galaxies[1]["id"] == 1 and applier.galaxies[1]["name"] == "Galaxy 2",
+			"galaxy 1 metadata is %s/%s" % [applier.galaxies[1].get("id"), applier.galaxies[1].get("name")])
+	_check(_serialize(applier.galaxies[1]) != _serialize(expected), "galaxy 1 should differ from galaxy 0")
+	applier.free()
+
+
+func _test_applier_active_galaxy() -> void:
+	# Accessors and set_active_galaxy(): galaxy 0 starts active, switching
+	# emits active_galaxy_changed once (plus sight_changed) and moves
+	# galaxy_data with it; unknown or already-active ids are no-ops.
+	var applier := _make_applier()
+	_check(applier.active_galaxy_id == 0, "active galaxy should start at 0, is %d" % applier.active_galaxy_id)
+	_check(applier.has_galaxy(0) and applier.has_galaxy(1), "both galaxies should exist")
+	_check(not applier.has_galaxy(2), "galaxy 2 was not generated (galaxy_count is %d)" % applier.galaxy_count)
+	_check(applier.galaxy_name(0) == "Galaxy 1" and applier.galaxy_name(1) == "Galaxy 2",
+			"names are %s / %s" % [applier.galaxy_name(0), applier.galaxy_name(1)])
+	_check(applier.galaxy_name(5) == "", "an unknown galaxy should have an empty name")
+	_check(applier.galaxy_seed_of(0) == GALAXY_SEED, "galaxy 0 seed is %d, expected %d" % [applier.galaxy_seed_of(0), GALAXY_SEED])
+	_check(applier.galaxy_seed_of(1) == Gen.seed_for_galaxy(GALAXY_SEED, 1), "galaxy 1 seed should be the derived one")
+	_check(applier.galaxy_seed_of(5) == -1, "an unknown galaxy's seed should be -1")
+
+	var switched := []
+	var sight_emits := []
+	applier.active_galaxy_changed.connect(func(id): switched.append(id))
+	applier.sight_changed.connect(func(): sight_emits.append(true))
+	applier.set_active_galaxy(0)  # already active: no-op
+	_check(switched.is_empty() and sight_emits.is_empty(), "switching to the active galaxy should not emit")
+	applier.set_active_galaxy(7)  # does not exist: no-op
+	_check(switched.is_empty() and sight_emits.is_empty(), "switching to an unknown galaxy should not emit")
+	applier.set_active_galaxy(1)
+	_check(switched == [1], "expected exactly one active_galaxy_changed(1), got %s" % [switched])
+	_check(sight_emits.size() == 1, "switching should emit sight_changed once, got %d" % sight_emits.size())
+	_check(applier.active_galaxy_id == 1, "active galaxy should be 1 after switching")
+	# galaxy_data follows the active galaxy.
+	_check(_serialize(applier.galaxy_data) == _serialize(applier.galaxies[1]), "galaxy_data should be the active galaxy's record")
+	applier.set_active_galaxy(0)
+	_check(_serialize(applier.galaxy_data) == _serialize(_make_galaxy()), "galaxy_data should follow back to galaxy 0")
+	applier.free()
+
+
+func _test_applier_per_galaxy_fog() -> void:
+	# Fog is per galaxy: a center's sight touches its own galaxy only, -1
+	# (the default) reads the active galaxy, explored memory survives with no
+	# ship nearby, and mark_visited/get_system_at take the galaxy too.
+	var applier := _make_applier()
+	var g0: Dictionary = applier.galaxies[0]["systems"]
+	var center := HexCoords.axial_to_tile(Vector2i.ZERO)  # exists in both galaxies
+
+	# Sight from a galaxy-1 center touches galaxy 1 only.
+	applier.update_fleet_sight([{"galaxy_id": 1, "tile": center}])
+	var g0_explored := 0
+	for axial in g0:
+		if g0[axial].explored:
+			g0_explored += 1
+	_check(g0_explored == 0, "galaxy 0 got %d explored hexes from a galaxy-1 center" % g0_explored)
+	_check(applier.fog_at_axial(Vector2i.ZERO, 1) == applier.Fog.VISIBLE, "the galaxy-1 center should be visible")
+	_check(applier.fog_at(center, 1) == applier.Fog.VISIBLE and applier.fog_at(center) == applier.Fog.UNSEEN,
+			"fog_at should resolve per galaxy (-1 reads the active galaxy)")
+
+	# A center in a galaxy that does not exist is ignored, and the explored
+	# memory of galaxy 1 survives with no ship in it: seen, not unseen.
+	applier.update_fleet_sight([{"galaxy_id": 7, "tile": center}])
+	_check(applier.fog_at_axial(Vector2i.ZERO, 1) == applier.Fog.SEEN, "galaxy 1 should remember its explored hexes")
+	_check(applier.fog_at_axial(Vector2i.ZERO) == applier.Fog.UNSEEN, "galaxy 0 should still be unseen")
+
+	# -1 follows the active galaxy after a switch.
+	applier.set_active_galaxy(1)
+	_check(applier.fog_at_axial(Vector2i.ZERO) == applier.Fog.SEEN, "the default should read the newly active galaxy")
+	applier.set_active_galaxy(0)
+
+	# mark_visited and get_system_at take the galaxy too.
+	var tile := HexCoords.axial_to_tile(Vector2i(3, -2))
+	var s0 = applier.get_system_at(tile, 0)
+	var s1 = applier.get_system_at(tile, 1)
+	_check(s0 != null and s1 != null and s0 != s1, "the same tile should hold each galaxy's own system")
+	_check(s0.galaxy_id == 0 and s1.galaxy_id == 1, "systems should be stamped with their galaxy id")
+	applier.mark_visited(tile, 1)
+	_check(s1.visited and not s0.visited, "mark_visited should touch only the given galaxy")
+	_check(applier.mark_visited(HexCoords.axial_to_tile(Vector2i(99, 99)), 1) == null, "visiting a non-system tile should return null")
 	applier.free()
 
 
