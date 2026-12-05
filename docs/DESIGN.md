@@ -1,8 +1,8 @@
-# ISU-6 ("Space Shrimp") — Game Design Document
+# ISU-6 ("Space Avatar") — Game Design Document
 
 | | |
 |---|---|
-| **Working title** | ISU-6, also called *Space Shrimp* (from the title card) |
+| **Working title** | ISU-6, also called *Space Avatar* (the title card art still reads "SPACE SHRIMP" until it is redone) |
 | **Studio** | Vengde Soft |
 | **Status** | Tech demo: exploration prototype, not yet a full game loop |
 | **Engine** | Godot 4.7.2 (GL Compatibility renderer) |
@@ -356,5 +356,5 @@ These are design decisions to make; the code doesn't answer them yet.
 9. **Seeds:** fixed (42), random each run, or chosen by the player?
 10. **Density:** should every galaxy have exactly the same number of systems, or is the current 20–59 range fine?
 11. **Sight:** should sight radius stay fixed at 3, or be upgradeable?
-12. **The world's story:** who is the shrimp, and what is "ISU-6"? The setting isn't written down anywhere in the project.
+12. **The world's story:** who is the space avatar, and what is "ISU-6"? The setting isn't written down anywhere in the project.
 13. **Fleet growth:** how does the fleet grow past the two starting ships? The data structures already support more than two, but acquisition mechanics (buying, rescuing, building) are out of scope for the current round.

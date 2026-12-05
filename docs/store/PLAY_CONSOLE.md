@@ -35,14 +35,14 @@ Tab: **Store listing → Phone**.
 - **App name**: `Space Avatar`
 - **Short description** (paste as-is, 78 chars):
 
-  > Pilot a space shrimp across a seeded hex-galaxy. Turn-based jumps, fuel, fog of war.
+  > Pilot a space avatar across a seeded hex-galaxy. Turn-based jumps, fuel, fog of war.
 
 - **Full description** (paste as-is):
 
   ```text
-  SPACE AVATAR (working title; also known as "Space Shrimp" / ISU-6) is an early tech demo of a turn-based space exploration game, built in Godot 4.7.
+  SPACE AVATAR (working title; previously "Space Shrimp" / ISU-6) is an early tech demo of a turn-based space exploration game, built in Godot 4.7.
 
-  You pilot a small ship — drawn, for now, as a space shrimp — across a procedurally generated galaxy of 721 hexes. Most of the galaxy is empty space. You can only see 3 hexes around the ship, and every jump burns fuel, so exploring is a series of choices about where to spend a limited budget.
+  You pilot a small ship — drawn, for now, as a space avatar — across a procedurally generated galaxy of 721 hexes. Most of the galaxy is empty space. You can only see 3 hexes around the ship, and every jump burns fuel, so exploring is a series of choices about where to spend a limited budget.
 
   HOW IT PLAYS
   • Seeded, deterministic galaxies: the same seed always generates the same map, the same systems and the same fuel costs.
