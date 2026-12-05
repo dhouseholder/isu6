@@ -1232,8 +1232,9 @@ func _test_fleet_roster_starts() -> void:
 		_check(gm.get_system_at(world.ships[i].hex).visited, "ship %d start %s not visited" % [i, world.ships[i].hex])
 		var expect: Vector2 = map.center_of(world.ships[i].hex)
 		_check(world.ship_nodes[i].global_position.distance_to(expect) < 0.01, "ship %d node at %s, expected %s" % [i, world.ship_nodes[i].global_position, expect])
-	_check(world.selected_ship == null, "a ship is selected before the player picks one")
-	_check(world.move_button.disabled, "Move To should be disabled with no selection")
+	_check(world.selected_ship == world.ships[0], "ship 1 not selected by default")
+	_check(world.focus_ship == world.ships[0], "ship 1 not focused by default")
+	_check(not world.move_button.disabled, "Move To should be enabled with the default selection")
 	world.queue_free()
 	await process_frame
 
@@ -1303,11 +1304,9 @@ func _test_fleet_fuel_gauge() -> void:
 	root.add_child(world)
 	await process_frame
 	await process_frame
-	var bar: ProgressBar = world.get_node("hud_CanvasLayer/FuelBar")
-	_check(not bar.visible, "fuel gauge visible with no ship selected")
-	world.select_ship(world.ships[0])
-	await process_frame
-	_check(bar.visible, "fuel gauge not showing for the selected ship")
+	var bar: ProgressBar = world.get_node("hud_CanvasLayer/ShipInfoPanel/Margin/VBox/FuelBar")
+	# Ship 1 is selected by default, so the gauge shows from the start.
+	_check(bar.visible, "fuel gauge not showing for the default selection")
 	_check(int(bar.value) == world.ships[0].fuel, "gauge %s != ship 1 fuel %d" % [bar.value, world.ships[0].fuel])
 	world.select_ship(world.ships[1])
 	await process_frame
