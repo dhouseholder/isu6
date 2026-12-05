@@ -1,0 +1,84 @@
+# DESIGN.md Summary (sections 2–10)
+
+Condensed from `docs/DESIGN.md` (the authoritative document). Read the full doc when you need details beyond this summary, especially sections 11–13 (known issues, roadmap, open questions) which are only referenced here.
+
+## 2. Game flow
+- Title screen (`src/title_screen.tscn`): title card fades in, then QUIT/START buttons; music plays.
+- World (`src/world.tscn`): the exploration screen; no exit or end state, runs until the window closes. HUD includes the system info panel and fleet menu (section 8).
+- Missing: pause menu, game-over/win screens, way back to title.
+
+## 3. Core loop
+1. **Look** — everything within 3 hexes of any ship is visible.
+2. **Inspect** — click a visible hex to see its system in the info panel.
+3. **Set an order** — pick a ship in the Fleet menu, click a hex, choose **Move Here (Ship)** from the tile context menu; the destination is highlighted yellow. Asteroid fields, hexes occupied by another ship, and routeless hexes are rejected.
+4. **End turn** — each ship with a standing order moves one hex along its shortest path (id order); orders persist until arrival.
+5. **Pay** — each jump costs 1–11 fuel from that ship's tank.
+6. **Reveal** — the view follows the selected ship; hexes left behind stay remembered.
+
+Proposed: the loop needs a reason to jump and a way to recover fuel (e.g. visiting a system refills the tank).
+
+## 4. The galaxy
+- **Shape:** hexagon of radius 15 around the centre, 721 hexes; axial coordinates, flat-top drawing (`scripts/hex_coords.gd`).
+- **Generation** (`scripts/galaxy_generator.gd`): one integer seed (`GalaxyManager.galaxy_seed`, default 42) determines everything; hexes are generated in a fixed order so rolls are reproducible.
+- **Hex contents:** ~95% empty space; ~2.5% star systems; ~1.25% nebulae; ~1.25% asteroid fields. Measured: ~20–59 occupied hexes per galaxy (median 5%), set by `GalaxyGenerator.OCCUPIED_SHARE`. The "star-rich"/"dangerous frontier" regions barely vary and have no practical effect.
+- **Star systems:** name = prefix (Alpha–Kappa) + suffix (Prime, Minor, Major, Secundus, Tertius, IV–VI) → 80 possible names, duplicates possible; planet type (Habitable, Desert, Gas giant, Ice world); danger 0–5 (unused); resources per planet type — Habitable: Water 70% (10–50) / Food 60% (5–25); Desert: Minerals 70% (15–40); Gas giant: Helium-3 80% (20–60); Ice world: Ice 70% (15–45); any type: Fuel 50% (5–20). Resources are shown but not collectible yet.
+
+## 5. Fleet and movement
+- **Ships** (`src/world.gd`, `scripts/ship.gd`, `scripts/turn_manager.gd`, `scripts/pathfinding.gd`, `data/fleet.json`): each `Ship` has id, name, hex, fuel, standing order, and `hull_type` (StringName key picking its hull scene; unknown types fall back to cruiser). The starting roster is data in `data/fleet.json`; an invalid file logs an error and starts with no ships.
+- **Start:** two ships five hexes apart — ship 1 at map cell (10, 5), ship 2 at (12, 1), both visited; ship 2 is a scout so both hull types appear from the start.
+- **Selection:** via the Fleet menu or the **Next Ship** button (wraps around). Ship 1 is selected by default. With no ship selected no orders can be issued; the panel and camera keep following the last selected ship.
+- **Standing orders:** set for the selected ship on any hex; persists across turns, one hex per turn until arrival.
+- **Hop animation:** turn resolution is instant; the ship node then glides to its new hex over 0.3 s (ease-out) with smooth turning (short way around), engine-glow flare and particle trail. Purely visual — no RNG, no gameplay state, determinism unaffected. Rapid End Turns retarget the glide.
+- **Passability:** one ship per hex (occupied hexes impassable, own hex passable); asteroid fields impassable; empty space, star systems and nebulae passable. A ship can't leave the galaxy.
+- **Pathfinding:** BFS per ship at the start of every turn (`Pathfinder.find_path`, all hops cost 1), in ship id order, so ships stalled behind movers proceed next turn. "No route" is permanent (static galaxy).
+- **Rejected orders:** off-galaxy, asteroid, occupied, or routeless — rejected at order time with a message.
+- **Fuel:** each one-hex jump costs 2d6−1 (1–11) from the seeded dice stream, out of that ship's own tank.
+- **Camera:** follows the last selected ship smoothly; mouse wheel zooms.
+
+## 6. Fuel
+- Starting fuel 200 per ship; placing the fleet at its starts is free.
+- Jump cost 2d6−1 (1–11, ~6 average) → a full tank ≈ 33 jumps.
+- **Seeded dice:** own random stream seeded from the galaxy seed, shared by the fleet, rolled in ship id order; same seed + same moves = same costs. Ships that don't move roll nothing.
+- **HUD:** the ship info panel shows the focus ship's fuel gauge as a percentage of 200.
+- Missing: nothing happens at 0 fuel (it goes negative, ship keeps moving); no way to refuel.
+
+## 7. Fog of war and knowledge
+| State | Meaning | Map shows |
+|---|---|---|
+| Visible | within 3 hexes of any ship now (union of all ships' discs) | bright holo tint, full-strength graphics |
+| Seen | in sight at some point | dimmed to ~half strength, graphics still shown |
+| Unseen | never in sight | nearly black navy with faint outline |
+
+- Flags per system: *Explored* (seen) and *Visited* (ship was on the hex); shown in the info panel's status line, no map overlay.
+- Fog colours/dimming are constants at the top of `src/hex_map.gd`.
+- Proposed: nebulae could block or shorten sight.
+
+## 8. Interface
+- **Ship info panel** (top left, pinned): focus ship's name, tile coordinates, fuel gauge, order (`Travel to (x, y)` or `IDLE`). Hidden only before any ship has been selected.
+- **End Turn button** (bottom right, 400×120, dark yellow): advances the turn.
+- **Tile context menu** (`src/ui/context_menu.tscn`): click a hex → menu with **Move Here (Ship)**; destination highlighted yellow for the order's life. Tapping another hex reopens the menu there; empty space closes it.
+- **Fleet button/menu** (bottom left): one row per ship (name, position, order) with a Select button; selected row marked; closes on selection, × or Esc.
+- **Next Ship button** (bottom left, above Fleet): cycles selection, wrapping around.
+- **Layout:** HUD controls are scene nodes in `src/world.tscn`, corner-anchored; ship info panel top left, system info panel 560px wide top right.
+- Clicking a tile or system never deselects the current ship; selection changes only via Fleet menu or Next Ship.
+- **System info panel** (top right): opens on clicking a hex in sight (remembered/unseen do nothing); star systems show name, type, planet, danger /5, resources, status; closes with × or Esc, or automatically when the system leaves sight; status updates on arrival.
+- Hover highlight on the hex under the mouse.
+
+## 9. Art direction
+- **Palette** (from `gfx/isu6.png`): deep navy `#003049`, red `#D62828`, orange `#F77F00`, gold `#FCBF49`. Map uses navy space and red outlines; orange/gold proposed for UI highlights.
+- **Sprites:** old sheets (`stars.png`, `shrimp.png`, `background2.jpg`, `derelicts.png`, `planets.png`, `showstuff.png`) are unused, TileSet-only, or superseded by procedural art.
+- **Audio:** placeholder tracks only (`audiocopper-dark-571483.mp3` title, `mmaudio-the-chase-begins-512528.mp3` world); no sound effects.
+- **All media is placeholder** and none of it is meant to ship — the finished game needs all new artwork, SFX and music (ships, map icons, background, title art, UI theme, planet art, legend).
+- **Procedural art (low-poly prototype, implemented):** everything is generated in code from the galaxy seed, so repeatable runs still hold:
+  - **Holo-table map** (`src/hex_map.gd`, `HexMap`): Node2D drawn entirely in `_draw` — unlit, no TileMap/shader. Draws the 721 hexes, fog states, visited/order overlays, and one seeded procedural graphic per occupied hex (gold-core/orange-rim sphere for systems, violet blob for nebulae, grey chunks for asteroids). Per-hex variation seeded from galaxy seed + coordinates.
+  - **Hull types** (`src/ships/ship_mesh.gd` + subclasses): shared base builds a painted 128×128 albedo + per-facet normal map wrapped in a CanvasTexture (Godot 4.7 lights textured CanvasItems per pixel), additive engine glow, idle bob, smooth turn-based facing, `play_thrust` flare; subclasses fill `_facets` and `hull_outline()`. **Cruiser** (`cruiser_mesh.gd`): broad hull, wing strakes, bridge block, gold trim, red accents, three nozzles. **Scout** (`scout_mesh.gd`): ~30 px slim fast ship, sharp bow, dorsal fins, single nozzle, gold-tinged palette, dimmer glow. `world.gd` spawns scenes via its `HULL_SCENES` table from `hull_type`.
+  - **Lighting:** DirectionalLight2D "sun" (top-left, warm, height 0.6) on light layer 2; only hulls receive it (`light_mask` 2) so the holo-table stays unlit.
+  - **Drop shadow** (`src/ships/ship_shadow.gd`): shared node, dark silhouette copy offset away from the sun, reads silhouette from its sibling Hull node.
+  - **Starfield** (`src/starfield_background.gd`): 512×512 seamless image generated at `_ready` from the seed (navy base, mottle washes, ~300 stars, all wrap-safe); `background.gdshader` clips it to the galaxy hexagon; Parallax2D parent scrolls at 1.15× camera speed.
+
+## 10. Technical design
+- Godot 4.7.2, GDScript, GL Compatibility renderer. Base resolution 1600×900 stretched with `canvas_items` (aspect expand, fractional); desktop window overridden to 1920×1080; handhelds locked landscape. UI sized 2× on top (default font 32 via `gui/theme/default_theme_scale=2`, doubled HUD sizes/margins).
+- **Key scripts:** `scripts/galaxy_generator.gd` (galaxy data from seed), `scripts/hex_coords.gd` (hex math, `HEX_DIRS`, flat-top drawing), `scripts/ship.gd` (pure ship data), `scripts/pathfinding.gd` (pure BFS, passability injected as callable), `scripts/turn_manager.gd` (turn phase, order queue/resolution), `src/logic/map_applier.gd` (`GalaxyManager`: generation, visited/sight, `is_passable_axial`, `update_fleet_sight`), `src/hex_map.gd` (`HexMap` holo-table), `src/ships/*` (hull base, cruiser, scout, shadow), `src/starfield_background.gd`, `src/world.gd` (fleet roster, orders, fuel, selection, clicks, `HULL_SCENES`, hop animation, particle trail), `data/fleet.json` (starting roster), `src/background.gdshader`, `src/ui/*` (system info panel, ship info panel, fleet menu).
+- **Determinism:** all run-affecting randomness comes from the galaxy seed, including generated art; BFS visits neighbours in fixed `HEX_DIRS` order so routes are deterministic.
+- **Godot 4.7 notes:** `Mesh2D` and `LightingMaterial2D` are gone; 2D lighting uses normal/specular maps via `CanvasTexture` on textured CanvasItems; `DirectionalLight2D` with `height` 0 is parallel to the screen (why the sun sits at 0.6); per-item light control via `light_mask` vs `range_item_cull_mask`.
+- **Tests (§10.2):** `tests/test_galaxy_generator.gd` runs headless and covers generation (golden snapshot for seed 42), coordinates, map, clicks, info panels, fuel, fog, standing orders, fleet, and pathfinding. Clicks are pushed in window coordinates (converted via the root window's final transform). Local runs use one Godot process per test via `tools/run_tests.ps1`; every test has a 30-second watchdog (raise per-test timeouts only via `TEST_TIMEOUTS` in the test file, with a comment); CI runs the full suite on every PR and push to master; a `SCRIPT ERROR` in the log fails the test even if exit code is 0.
