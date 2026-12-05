@@ -345,8 +345,10 @@ func _make_trail() -> CPUParticles2D:
 	trail.gravity = Vector2.ZERO
 	trail.initial_velocity_min = 60.0
 	trail.initial_velocity_max = 120.0
-	trail.scale_amount_min = 2.0
-	trail.scale_amount_max = 4.0
+	# 1/3 scale: the particles were hex-sized blobs (64-128px) that read as
+	# one big glow; at a third of that the trail is a thin streak.
+	trail.scale_amount_min = 2.0 / 3.0
+	trail.scale_amount_max = 4.0 / 3.0
 	trail.emitting = false
 	var grad := Gradient.new()
 	grad.offsets = PackedFloat32Array([0.0, 0.5, 1.0])
