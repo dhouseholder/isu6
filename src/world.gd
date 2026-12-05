@@ -177,7 +177,11 @@ func _execute_turn() -> void:
 		var goal_axial := HexCoords.tile_to_axial(ship.standing_order)
 		var path = Pathfinder.find_path(start_axial, goal_axial, func(a: Vector2i) -> bool: return _passable_for_ship(ship, a))
 		if path != null and path.size() > 1:
-			ship.hex = HexCoords.axial_to_tile(path[1])
+			# Update the ship's facing once per turn, along this turn's hop
+			# (computed before the move, while its position still is).
+			var next_tile := HexCoords.axial_to_tile(path[1])
+			_face_ship(ship, hex_map.center_of(next_tile) - hex_map.center_of(ship.hex))
+			ship.hex = next_tile
 			_update_ship_position(ship)
 			_spend_jump_fuel(ship)
 			gm.mark_visited(ship.hex)
@@ -234,6 +238,17 @@ func _update_ship_position(ship: Ship) -> void:
 	if node == null:
 		return
 	node.global_position = hex_map.center_of(ship.hex)
+
+
+## Points the ship's hull along `dir` (world space). Facing is updated once
+## per turn, at turn resolution, and is kept as-is when a ship does not move.
+func _face_ship(ship: Ship, dir: Vector2) -> void:
+	var node := _ship_node(ship)
+	if node == null:
+		return
+	var cruiser := node.get_node_or_null("Cruiser") as ShipMesh
+	if cruiser != null:
+		cruiser.face_direction(dir)
 
 
 ## Each jump to a neighbouring hex costs two dice minus one (1 to 11) fuel.
