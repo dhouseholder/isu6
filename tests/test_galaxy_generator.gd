@@ -530,7 +530,7 @@ func _test_world_click_selects_system() -> void:
 
 	var clicked_tiles := []
 	var selected := []
-	map.tile_clicked.connect(func(t): clicked_tiles.append(t))
+	map.tile_clicked.connect(func(t, _p): clicked_tiles.append(t))
 	world.system_selected.connect(func(s): selected.append(s))
 
 	var tile: Vector2i = world.current_hex
