@@ -1,0 +1,15 @@
+{
+  "ships": [
+    {
+      "name": "Ship 1",
+      "hex": [10, 5],
+      "fuel": 200
+    },
+    {
+      "name": "Ship 2",
+      "hex": [12, 1],
+      "fuel": 200,
+      "hull_type": "scout"
+    }
+  ]
+}
