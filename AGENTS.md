@@ -11,6 +11,8 @@
 3. Create a branch from master (`feat/…`, `fix/…`, `chore/…`, `docs/…`). Never edit or commit to master.
 4. After making changes: commit, push the branch and open a PR to master **before** running tests locally. CI runs the test suite on every PR.
 
+Debug export APKs (`docs/ANDROID_BUILD.md` §12): the `version/code`/`version/name` bump in `export_presets.cfg` is the only tracked change a debug build makes — do it on a branch and open a PR after the bump. The APK output is gitignored. Never bump versions directly on master.
+
 ## Tools
 - Godot 4.7.2 only. Use `D:/.godot/bin/Godot_v4.7.2-stable_win64_console.exe` for command-line and headless runs. Don't use the 4.4 binaries in the same folder.
 - Import first so new `class_name` scripts are registered:
