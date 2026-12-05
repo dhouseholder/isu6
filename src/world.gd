@@ -14,9 +14,9 @@ signal ship_selection_changed
 @onready var fleet_button: Button = $hud_CanvasLayer/FleetButton
 @onready var fleet_menu: Control = $hud_CanvasLayer/FleetMenu
 
-## The fleet, in id order. Built in _ready from a fixed roster (no RNG, and
-## names that are constants), so ship creation never touches the fuel dice
-## stream. The structures support more than two ships.
+## The fleet, in id order. Built in _ready from data/fleet.json (no RNG),
+## so ship creation never touches the fuel dice stream. The structures
+## support any number of ships.
 var ships: Array[Ship] = []
 ## The ship the player is giving orders to. Ship 1 by default; only the
 ## Fleet menu changes it — clicking a tile or system never deselects it.
@@ -27,13 +27,12 @@ var focus_ship: Ship = null
 ## One scene node per ship, in the same order as ships.
 var ship_nodes: Array[Node2D] = []
 
-## The starting roster: name and hex in tile coordinates. Ship 2's hex
-## (Alpha IV, a star system in seed 42) is five hexes from Ship 1. Ship 2
-## is a scout, so the game starts showing one of each hull type.
-const FLEET_ROSTER := [
-	{"name": "Ship 1", "hex": Vector2i(10, 5)},
-	{"name": "Ship 2", "hex": Vector2i(12, 1), "hull_type": &"scout"},
-]
+## The fleet roster is data, not code: read from this file (name, hex,
+## fuel, and optional hull_type per ship). Editing the fleet never touches
+## GDScript. Ship 2's hex (Alpha IV, a star system in seed 42) is five
+## hexes from Ship 1, and Ship 2 is a scout, so the game starts showing one
+## of each hull type.
+const FLEET_DATA_PATH := "res://data/fleet.json"
 
 ## The hull_type-to-scene table: which scene each hull type draws as. The
 ## Ship only carries the hull_type key (scripts/ship.gd).
@@ -91,8 +90,10 @@ func _ready() -> void:
 	_build_fleet()
 	# Ship 1 is selected by default, so the ship info panel shows from the
 	# start and Move To is enabled without an explicit fleet-menu selection.
-	selected_ship = ships[0]
-	focus_ship = ships[0]
+	# (Skipped if the roster file failed to load and the fleet is empty.)
+	if not ships.is_empty():
+		selected_ship = ships[0]
+		focus_ship = ships[0]
 
 	var info_panel = $hud_CanvasLayer/SystemInfoPanel
 	hex_map.tile_clicked.connect(_on_tile_clicked)
@@ -141,11 +142,12 @@ func _process(_delta: float) -> void:
 	pass
 
 
-## Builds the roster from FLEET_ROSTER and spawns one hull scene per ship,
-## picked from HULL_SCENES by the ship's hull_type.
+## Builds the roster from data/fleet.json and spawns one hull scene per
+## ship, picked from HULL_SCENES by the ship's hull_type.
 func _build_fleet() -> void:
-	for i in FLEET_ROSTER.size():
-		var entry: Dictionary = FLEET_ROSTER[i]
+	var roster := _load_fleet()
+	for i in roster.size():
+		var entry: Dictionary = roster[i]
 		var hull_type: StringName = entry.get("hull_type", &"cruiser")
 		ships.append(Ship.new(i, entry["name"], entry["hex"], entry.get("fuel", 200), hull_type))
 		var node: Node2D = _hull_scene_for(hull_type).instantiate()
@@ -153,6 +155,47 @@ func _build_fleet() -> void:
 		add_child(node)
 		ship_nodes.append(node)
 		_update_ship_position(ships[i])
+
+
+## Reads the fleet roster from FLEET_DATA_PATH. Each JSON entry becomes
+## {"name": String, "hex": Vector2i, "fuel": int, "hull_type": StringName},
+## with fuel and hull_type defaulted when absent. Returns an empty roster
+## (and an error) if the file is missing, unreadable, or its "ships" list
+## is not a valid array — there is no built-in fallback, so a broken roster
+## file starts the game with no ships.
+func _load_fleet() -> Array:
+	if not FileAccess.file_exists(FLEET_DATA_PATH):
+		push_error("Fleet data not found at %s — starting with no ships" % FLEET_DATA_PATH)
+		return []
+	var file := FileAccess.open(FLEET_DATA_PATH, FileAccess.READ)
+	if file == null:
+		push_error("Fleet data could not be opened (%s) — starting with no ships" % FLEET_DATA_PATH)
+		return []
+	var parsed: Variant = JSON.parse_string(file.get_as_text())
+	if not parsed is Dictionary:
+		push_error("Fleet data is not a JSON object — starting with no ships")
+		return []
+	var raw_ships: Variant = parsed.get("ships")
+	if not raw_ships is Array or raw_ships.is_empty():
+		push_error("Fleet data has no 'ships' array — starting with no ships")
+		return []
+	var roster: Array = []
+	for raw in raw_ships:
+		if not raw is Dictionary:
+			push_error("Fleet data entry is not an object — starting with no ships")
+			return []
+		var entry: Dictionary = raw
+		var hex_raw: Variant = entry.get("hex")
+		if not hex_raw is Array or hex_raw.size() != 2:
+			push_error("Fleet data entry has no valid 'hex' [x, y] — starting with no ships")
+			return []
+		roster.append({
+			"name": str(entry.get("name", "Ship")),
+			"hex": Vector2i(int(hex_raw[0]), int(hex_raw[1])),
+			"fuel": int(entry.get("fuel", 200)),
+			"hull_type": StringName(str(entry.get("hull_type", "cruiser"))),
+		})
+	return roster
 
 
 ## The hull scene for a hull_type; unknown types fall back to the cruiser.

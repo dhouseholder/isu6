@@ -115,9 +115,9 @@ Resources are generated and shown in the info panel, but the player can't collec
 
 ## 5. Fleet and movement
 
-**Implemented** (`src/world.gd`, `scripts/ship.gd`, `scripts/turn_manager.gd`, `scripts/pathfinding.gd`):
-- **Ships:** each ship is a `Ship` (id, name, hex, fuel, standing order and hull type in `scripts/ship.gd`) drawn as a procedural low-poly hull (section 9.5). The `hull_type` is a `StringName` key that determines the ship's graphic: the world owns the hull_type-to-scene table and spawns the matching scene node per ship, falling back to the cruiser for an unknown type.
-- **Start:** the fleet starts with two ships, five hexes apart: ship 1 on map cell (10, 5) (axial (10, 0)) and ship 2 on map cell (12, 1) (axial (12, −5)). Both starts count as visited. Ship 2 is a scout, so the game starts showing one of each hull type.
+**Implemented** (`src/world.gd`, `scripts/ship.gd`, `scripts/turn_manager.gd`, `scripts/pathfinding.gd`, `data/fleet.json`):
+- **Ships:** each ship is a `Ship` (id, name, hex, fuel, standing order and hull type in `scripts/ship.gd`) drawn as a procedural low-poly hull (section 9.5). The `hull_type` is a `StringName` key that determines the ship's graphic: the world owns the hull_type-to-scene table and spawns the matching scene node per ship, falling back to the cruiser for an unknown type. The starting roster (names, hexes, fuel, hull types) is data, not code: it lives in `data/fleet.json`, and the world reads and validates it at startup — a missing or invalid file logs an error and the game starts with no ships.
+- **Start:** the fleet starts with the two ships defined in `data/fleet.json`, five hexes apart: ship 1 on map cell (10, 5) (axial (10, 0)) and ship 2 on map cell (12, 1) (axial (12, −5)). Both starts count as visited. Ship 2 is a scout, so the game starts showing one of each hull type.
 - **Selection:** the player selects which ship to give orders to in the **Fleet** menu (section 8). **Ship 1 is selected by default**, so the ship info panel shows from the start and **Move To** is enabled. With no ship selected (e.g. after inspecting a system), **Move To** is disabled; the ship info panel and the camera keep following the last selected ship.
 - **Standing orders:** orders are per ship. Instead of one adjacent move per turn, the player sets a standing order for the selected ship: click the **Move To** button, then click any hex in the galaxy. The order persists across turns — on each turn the ship moves one hex along the shortest path to its destination, until it arrives and the order completes.
 - **One ship per hex:** a hex occupied by another ship is impassable to the player's ships, so two ships can never share a hex, and an order to an occupied hex is rejected. A ship's own hex stays passable to itself.
@@ -269,7 +269,8 @@ The title card currently reads *"Property of Vengde Soft — Not for Distributio
 | `src/ships/scout_mesh.gd` | `ScoutMesh`: the scout hull — a slim single-nozzle ship with a gold-tinged palette and a dimmer glow |
 | `src/ships/ship_shadow.gd` | `ShipShadow`: the fake drop shadow; reads its silhouette from the sibling Hull node so every hull type gets the right shadow |
 | `src/starfield_background.gd` | generates the seamless 512×512 starfield background from the galaxy seed |
-| `src/world.gd` | the fleet roster and per-ship orders, fuel, selection, clicks, wiring between parts; owns the `HULL_SCENES` table that spawns each ship's hull scene from its `hull_type` |
+| `src/world.gd` | the fleet roster and per-ship orders, fuel, selection, clicks, wiring between parts; reads the starting roster from `data/fleet.json` and owns the `HULL_SCENES` table that spawns each ship's hull scene from its `hull_type` |
+| `data/fleet.json` | the starting fleet roster (name, hex, fuel, and optional hull type per ship) — data, not code; a missing or invalid file logs an error and starts the game with no ships |
 | `src/background.gdshader` | clips the starfield background to the galaxy hexagon |
 | `src/ui/system_info_panel.gd` | info panel |
 | `src/ui/ship_info_panel.gd` | ship info panel: pinned top left, the focus ship's name, tile coordinates, fuel gauge and order (`Travel to (x, y)` / `IDLE`) |
