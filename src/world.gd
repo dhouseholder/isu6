@@ -144,7 +144,7 @@ func _build_fleet() -> void:
 	for i in roster.size():
 		var entry: Dictionary = roster[i]
 		var hull_type: StringName = entry.get("hull_type", &"cruiser")
-		ships.append(Ship.new(i, entry["name"], entry["hex"], entry.get("fuel", 200), hull_type))
+		ships.append(Ship.new(i, entry["name"], entry["hex"], entry.get("fuel", 200), hull_type, entry.get("galaxy", 0)))
 		var node: Node2D = _hull_scene_for(hull_type).instantiate()
 		node.name = "Ship%d" % i
 		# First child, so the trail draws behind the shadow and hull.
@@ -155,11 +155,12 @@ func _build_fleet() -> void:
 
 
 ## Reads the fleet roster from FLEET_DATA_PATH. Each JSON entry becomes
-## {"name": String, "hex": Vector2i, "fuel": int, "hull_type": StringName},
-## with fuel and hull_type defaulted when absent. Returns an empty roster
-## (and an error) if the file is missing, unreadable, or its "ships" list
-## is not a valid array — there is no built-in fallback, so a broken roster
-## file starts the game with no ships.
+## {"name": String, "hex": Vector2i, "fuel": int, "hull_type": StringName,
+## "galaxy": int}, with fuel, hull_type and galaxy defaulted when absent.
+## Returns an empty roster (and an error) if the file is missing,
+## unreadable, its "ships" list is not a valid array, or an entry names a
+## galaxy that does not exist — there is no built-in fallback, so a broken
+## roster file starts the game with no ships.
 func _load_fleet() -> Array:
 	if not FileAccess.file_exists(FLEET_DATA_PATH):
 		push_error("Fleet data not found at %s — starting with no ships" % FLEET_DATA_PATH)
@@ -186,11 +187,16 @@ func _load_fleet() -> Array:
 		if not hex_raw is Array or hex_raw.size() != 2:
 			push_error("Fleet data entry has no valid 'hex' [x, y] — starting with no ships")
 			return []
+		var galaxy: int = int(entry.get("galaxy", 0))
+		if galaxy < 0 or galaxy >= $GalaxyManager.galaxy_count:
+			push_error("Fleet data entry has an out-of-range galaxy id %d — starting with no ships" % galaxy)
+			return []
 		roster.append({
 			"name": str(entry.get("name", "Ship")),
 			"hex": Vector2i(int(hex_raw[0]), int(hex_raw[1])),
 			"fuel": int(entry.get("fuel", 200)),
 			"hull_type": StringName(str(entry.get("hull_type", "cruiser"))),
+			"galaxy": galaxy,
 		})
 	return roster
 
