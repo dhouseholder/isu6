@@ -95,6 +95,8 @@ The first Gradle run downloads the Gradle distribution and the Android Gradle Pl
 
 If the export runs backgrounded or its shell report is missing, verify the result with `Test-AabBuild` (section 10) — never trust the background report.
 
+For a quick on-device check instead of a Play upload, see section 12 (debug test APK — no release password needed).
+
 ## 6. Verifying the AAB
 
 1. **Signature.** `jarsigner -verify "build\Space Avatar.aab"` must end with `jar verified.` (the AAB-level signature covers `BundleConfig.pb`, the module set, and all bundle metadata).
@@ -279,3 +281,27 @@ Get-CimInstance Win32_Process -Filter "Name='java.exe'" |
 ```
 
 `gradlew.bat --stop` from `android/build` does the same thing politely. Either way, verify the artifact per section 10 afterwards — while this hang is in play, the shell's exit code is not a signal.
+
+---
+
+## 12. Debug export — a test APK for on-device visual confirmation
+
+For installing a build on a phone to check the UI, without a release password or a Play upload. (The section 5 flow builds the release AAB; this is the test-APK variant of it.)
+
+- **Preset:** `Android (test APK)` (preset.1 in `export_presets.cfg`) — Gradle build, **APK** (`export_format=0`), output `build/test/Space Avatar (debug).apk`, its own `version/code` + `version/name` (kept separate from the release preset).
+- **Command:** the same env vars as section 5 **minus the release-keystore ones**, plus `--export-debug` instead of `--export-release`:
+
+  ```powershell
+  $env:JAVA_HOME = "C:\Program Files\Eclipse Adoptium\jdk-17.0.21.10002-hotspot"
+  $env:ANDROID_HOME = "D:\Android\Sdk"
+  $env:ANDROID_SDK_ROOT = "D:\Android\Sdk"
+  $env:GRADLE_OPTS = "-Dorg.gradle.daemon=false"
+  New-Item -ItemType Directory -Force -Path build\test | Out-Null
+  godot --headless --path . --export-debug "Android (test APK)" "build/test/Space Avatar (debug).apk"
+  ```
+
+- **Signing:** no keystore password needed. The `keystore/*` fields are left empty and a debug export signs with Godot's auto-generated debug keystore at `%APPDATA%\Godot\keystores\debug.keystore` (CN=Godot, O=Stichting Godot).
+- **Version:** bump `version/code` (and `version/name`) in the *test* preset before exporting — a device won't install a lower code over what it has.
+- **Verify:** the section 10 checks still apply for freshness, but the AAB-specific `jarsigner` procedure does not. A debug APK verifies directly: `D:\Android\Sdk\build-tools\36.1.0\apksigner.bat verify --print-certs "<apk>"` (expect the CN=Godot debug certificate), and `aapt2 dump badging` shows the package, versionCode and versionName.
+- **Timing:** warm, daemon off — about 1 minute (≈50 s observed 2026-12-05).
+- **Gotcha — the signature differs from the release app.** The debug certificate is not the release certificate (section 9), so a phone that already has a release-signed build of `com.vertigodynamics.spaceavatar` will refuse the install (signature mismatch) — uninstall the app first. Debug builds are for device checks only; never upload one to Play.

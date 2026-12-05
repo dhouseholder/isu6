@@ -6,7 +6,15 @@
 #
 #   TIMEOUT  <name> - killed by the watchdog after <N>s
 #
-# and counts as failed. Per-test timeouts come from the TEST_TIMEOUTS table
+# and counts as failed. A test whose process logs a Godot script error also
+# counts as failed, even when every check passed and the process exited 0:
+#
+#   FAIL  <name> - N script error(s) in the test output
+#
+# (a script error aborts the test mid-way, so the remaining checks never ran
+# — e.g. a test written against a deleted or renamed API)
+#
+# Per-test timeouts come from the TEST_TIMEOUTS table
 # at the top of tests/test_galaxy_generator.gd (default 30s), read via the
 # suite's `-- --list` output.
 #
@@ -94,13 +102,23 @@ for ($i = 0; $i -lt $tests.Count; $i++) {
 		$p.WaitForExit()
 		$killed = $true
 	}
+	# A script error aborts the test mid-way, so the remaining checks never
+	# ran; fail the test on any "SCRIPT ERROR" in its output even when every
+	# check that did run passed and the process exited 0.
+	$scriptErrors = 0
+	foreach ($line in (($outTask.Result -split "`n") + ($errTask.Result -split "`n"))) {
+		if ($line -match "SCRIPT ERROR") { $scriptErrors++ }
+	}
 	if ($killed) {
 		$timedOut++
 		Write-Host "TIMEOUT  $($t.Name) - killed by the watchdog after ${cap}s (test was still running)"
-	} elseif ($p.ExitCode -eq 0) {
+	} elseif ($p.ExitCode -eq 0 -and $scriptErrors -eq 0) {
 		$passed++
 	} else {
 		$failed++
+		if ($p.ExitCode -eq 0 -and $scriptErrors -gt 0) {
+			Write-Host "FAIL   $($t.Name) - $scriptErrors script error(s) in the test output"
+		}
 	}
 	Set-Content -Path $outFile -Value $outTask.Result -Encoding UTF8
 	Set-Content -Path $errFile -Value $errTask.Result -Encoding UTF8

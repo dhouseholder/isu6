@@ -55,3 +55,7 @@ fill_mode = 1
 [node name="Order" type="Label" parent="Margin/VBox"]
 layout_mode = 2
 text = "IDLE"
+
+[node name="CancelOrders" type="Button" parent="Margin/VBox"]
+layout_mode = 2
+text = "Cancel Orders"

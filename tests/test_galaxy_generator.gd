@@ -105,7 +105,7 @@ func _tests(update_golden: bool) -> Array:
 		["world.gd standing order travels a distant hex", _test_standing_order_travels_distant_hex],
 		["world: order to an asteroid field is rejected", _test_order_rejected_on_asteroid_field],
 		["world: order to an unreachable hex is rejected", _test_order_rejected_when_no_route],
-		["world: Move To/Cancel button state machine", _test_move_button_cancels],
+		["world: cancel orders clears the active order", _test_cancel_orders_clears_order],
 		["world: map cells are exactly the galaxy", _test_world_cells_match_galaxy],
 		["world: background clip matches the galaxy", _test_background_clip_synced],
 		["world: clicking a tile selects its system", _test_world_click_selects_system],
@@ -116,8 +116,6 @@ func _tests(update_golden: bool) -> Array:
 		["mark_visited sets flags and signals once", _test_mark_visited],
 		["world: start and moves mark hexes visited", _test_world_marks_visited],
 		["world: open panel updates when its hex is visited", _test_panel_updates_on_visit],
-		["map marks exactly the visited cells", _test_map_marks_visited_cells],
-		["world: map marks visited hexes", _test_world_map_marks_visited],
 		["world: fuel costs repeat for the same seed", _test_fuel_repeats_for_seed],
 		["world: fuel costs differ for another seed", _test_fuel_differs_by_seed],
 		["sight: radius 3 is visible, the rest unseen", _test_sight_initial],
@@ -590,10 +588,10 @@ func _test_axial_neighbors() -> void:
 
 
 func _test_standing_order_travels_distant_hex() -> void:
-	# A distant order via the Move To button + tile click. The order persists:
-	# each ended turn moves the ship one hex along the shortest path until it
-	# arrives. In seed 42 the corridor from the start to tile (10, -5) is
-	# clear, so the trip takes exactly 10 turns.
+	# A distant order via the tile context menu's "Move Here" row. The order
+	# persists: each ended turn moves the ship one hex along the shortest
+	# path until it arrives. In seed 42 the corridor from the start to tile
+	# (10, -5) is clear, so the trip takes exactly 10 turns.
 	var world: Node = load("res://src/world.tscn").instantiate()
 	root.add_child(world)
 	await process_frame
@@ -605,11 +603,8 @@ func _test_standing_order_travels_distant_hex() -> void:
 	var dist: int = HexCoords.distance(HexCoords.tile_to_axial(start), HexCoords.tile_to_axial(target))
 	_check(dist == 10, "fixture: start is %d hexes from target, expected 10" % dist)
 
-	world._on_move_pressed()
-	_check(world.move_button.text == "Cancel", "Move To should read Cancel while selecting")
-	world._on_tile_clicked(target)
+	world._on_move_here_pressed(target)
 	_check(world.standing_order == target, "order not set to %s" % [target])
-	_check(world.move_button.text == "Cancel", "button should read Cancel while the order is active")
 	_check(map._order_target == target, "destination not highlighted")
 
 	var turns := 0
@@ -622,9 +617,7 @@ func _test_standing_order_travels_distant_hex() -> void:
 	_check(turns == 10, "trip took %d turns, expected 10" % turns)
 	_check(world.current_hex == target, "ship at %s, expected %s" % [world.current_hex, target])
 	_check(world.standing_order == null, "order not cleared on arrival")
-	_check(world.move_button.text == "Move To", "button should read Move To after arrival, reads '%s'" % world.move_button.text)
 	_check(map._order_target == Vector2i(-1, -1), "highlight not cleared on arrival")
-	_check(world.order_label.text == "", "order label not cleared on arrival")
 	_check(world.fuel < fuel_before, "fuel did not decrease over the trip")
 	world.queue_free()
 	await process_frame
@@ -632,7 +625,7 @@ func _test_standing_order_travels_distant_hex() -> void:
 
 func _test_order_rejected_on_asteroid_field() -> void:
 	# Asteroid fields are impassable: ordering to one is rejected at order
-	# time, the selection exits, and the ship never moves.
+	# time and the ship never moves.
 	var world: Node = load("res://src/world.tscn").instantiate()
 	root.add_child(world)
 	await process_frame
@@ -645,12 +638,8 @@ func _test_order_rejected_on_asteroid_field() -> void:
 	var system = gm.get_system_at(asteroid_tile)
 	_check(system != null and system.type == GalaxyGenerator.SystemType.ASTEROID_FIELD, "fixture: %s is not an asteroid field" % [asteroid_tile])
 
-	world._on_move_pressed()
-	_check(world.awaiting_order_target, "Move To did not enter selection mode")
-	world._on_tile_clicked(asteroid_tile)
+	world._on_move_here_pressed(asteroid_tile)
 	_check(world.standing_order == null, "order to an asteroid field was accepted")
-	_check(not world.awaiting_order_target, "still in selection mode after rejection")
-	_check(world.move_button.text == "Move To", "button should read Move To after rejection, reads '%s'" % world.move_button.text)
 
 	world._on_end_turn_pressed()
 	await process_frame
@@ -678,11 +667,8 @@ func _test_order_rejected_when_no_route() -> void:
 	_check(gm.is_passable_axial(target_axial), "fixture: the goal itself should stay passable")
 	_check(not gm.is_passable_axial(target_axial + Vector2i(0, 1)), "fixture: the enclosing ring should be impassable")
 
-	world._on_move_pressed()
-	world._on_tile_clicked(target)
+	world._on_move_here_pressed(target)
 	_check(world.standing_order == null, "order to an unreachable hex was accepted")
-	_check(not world.awaiting_order_target, "still in selection mode after rejection")
-	_check(world.move_button.text == "Move To", "button should read Move To after rejection, reads '%s'" % world.move_button.text)
 
 	world._on_end_turn_pressed()
 	await process_frame
@@ -692,39 +678,33 @@ func _test_order_rejected_when_no_route() -> void:
 	await process_frame
 
 
-func _test_move_button_cancels() -> void:
-	# The Move To / Cancel button state machine: Move To -> Cancel (selecting);
-	# Cancel again exits the selection. An active order shows Cancel and is
-	# cleared by pressing it, so the ship then moves nowhere.
+func _test_cancel_orders_clears_order() -> void:
+	# The ship info panel's Cancel Orders button: it clears the focus ship's
+	# standing order and its destination highlight, so the ship then moves
+	# nowhere.
 	var world: Node = load("res://src/world.tscn").instantiate()
 	root.add_child(world)
 	await process_frame
-	world.select_ship(world.ships[0])  # orders are per selected ship
+	world.select_ship(world.ships[0])  # the panel shows the focus ship
 	var map: HexMap = world.get_node("hex_map")
+	var order_label: Label = world.get_node("hud_CanvasLayer/ShipInfoPanel/Margin/VBox/Order")
 	var start: Vector2i = world.current_hex
 	var fuel_before: int = world.fuel
 
-	_check(world.move_button.text == "Move To", "button should start as Move To, reads '%s'" % world.move_button.text)
-	world._on_move_pressed()
-	_check(world.awaiting_order_target, "not in selection mode after Move To")
-	_check(world.move_button.text == "Cancel", "button should read Cancel during selection")
-	world._on_move_pressed()  # second click cancels the selection
-	_check(not world.awaiting_order_target, "still awaiting after cancel")
-	_check(world.standing_order == null, "order set by a cancelled selection")
-	_check(world.move_button.text == "Move To", "button should read Move To after cancel")
-	_check(map._order_target == Vector2i(-1, -1), "highlight set without an order")
-
-	# An active order: the button reads Cancel and clears the order.
+	# An active order: highlighted on the map and shown in the panel.
 	var target := Vector2i(10, -5)
-	world._on_move_pressed()
-	world._on_tile_clicked(target)
+	world._on_move_here_pressed(target)
 	_check(world.standing_order == target, "order not set to %s" % [target])
-	_check(world.move_button.text == "Cancel", "button should read Cancel while an order is active")
-	world._on_move_pressed()  # cancel the active order
+	_check(map._order_target == target, "order not highlighted")
+	await process_frame
+	_check(order_label.text.contains("(%d, %d)" % [target.x, target.y]), "panel '%s' does not show the active order" % order_label.text)
+
+	# Cancel Orders clears the order, the highlight and the panel's line.
+	world.cancel_focus_ship_order()
 	_check(world.standing_order == null, "order not cleared")
-	_check(world.move_button.text == "Move To", "button should read Move To after clearing the order")
 	_check(map._order_target == Vector2i(-1, -1), "highlight not cleared with the order")
-	_check(world.order_label.text == "", "order label not cleared with the order")
+	await process_frame
+	_check(order_label.text == "IDLE", "panel still shows the order: '%s'" % order_label.text)
 
 	world._on_end_turn_pressed()
 	await process_frame
@@ -902,13 +882,11 @@ func _count_visited(galaxy_data: Dictionary) -> int:
 	return n
 
 
-## Queues a move to an adjacent tile via the Move button + tile click, then ends
-## the turn so the queued move executes. The direction string maps to a
-## neighbor direction to find the target hex; the actual move goes through the
-## Move button / tile-click interaction rather than a keyboard action.
+## Queues a move to an adjacent tile via the tile context menu's "Move Here"
+## row, then ends the turn so the queued order executes. The direction string
+## maps to a neighbor direction to find the target hex.
 func _press_move(action: String, world: Node) -> void:
-	# Orders are per selected ship; select the first ship so the Move To
-	# button state machine runs.
+	# Orders are per selected ship; select the first ship so its order runs.
 	world.select_ship(world.ships[0])
 	# Axial neighbor directions in the flat-top odd-q layout: north/south are
 	# straight up/down, the east and west hexes slant half a row.
@@ -921,8 +899,7 @@ func _press_move(action: String, world: Node) -> void:
 		"move_northwest": Vector2i(-1, 0),
 	}
 	var target := HexCoords.axial_to_tile(HexCoords.tile_to_axial(world.current_hex) + sides[action])
-	world._on_move_pressed()
-	world._on_tile_clicked(target)
+	world._on_move_here_pressed(target)
 	world._on_end_turn_pressed()
 	await process_frame
 
@@ -975,41 +952,6 @@ func _test_panel_updates_on_visit() -> void:
 	await _press_move("move_south", world)
 	_check(world.current_hex == target, "move_south went to %s, expected %s" % [world.current_hex, target])
 	_check(panel.status_label.text == "Explored, visited", "after visiting: '%s'" % panel.status_label.text)
-	world.queue_free()
-	await process_frame
-
-
-func _test_map_marks_visited_cells() -> void:
-	# The map's overlay marks exactly the visited cells.
-	var ctx := await _make_map()
-	var gm = ctx["gm"]
-	var map: HexMap = ctx["map"]
-	var tile := HexCoords.axial_to_tile(Vector2i(-7, 3))  # odd, negative column
-	_check(not map._visited.has(tile), "%s marked before any visit" % [tile])
-	gm.mark_visited(tile)
-	_check(map._visited.has(tile), "%s not marked after visiting" % [tile])
-	# Only the visited cell is marked, and only when its system is visited.
-	var marked := 0
-	for axial in gm.galaxy_data["systems"]:
-		var t := HexCoords.axial_to_tile(axial)
-		if not _check(map._visited.has(t) == gm.galaxy_data["systems"][axial].visited, "cell %s marked=%s visited=%s" % [t, map._visited.has(t), gm.galaxy_data["systems"][axial].visited]):
-			break
-		if map._visited.has(t):
-			marked += 1
-	_check(marked == 1, "%d cells marked, expected 1" % marked)
-	_free_map(ctx)
-
-
-func _test_world_map_marks_visited() -> void:
-	var world: Node = load("res://src/world.tscn").instantiate()
-	root.add_child(world)
-	await process_frame
-	var gm = world.get_node("GalaxyManager")
-	var map: HexMap = world.get_node("hex_map")
-	_check(map.global_position == gm.MAP_ORIGIN, "map at %s, the background clip assumes %s" % [map.global_position, gm.MAP_ORIGIN])
-	_check(map._visited.has(world.current_hex), "starting hex not marked on the map")
-	await _press_move("move_north", world)
-	_check(map._visited.has(world.current_hex), "hex %s not marked on the map after moving there" % [world.current_hex])
 	world.queue_free()
 	await process_frame
 
@@ -1176,9 +1118,8 @@ func _test_sight_fog_on_map() -> void:
 	var bad := []
 	for i in map._tiles.size():
 		var tile := map._tiles[i]
-		var visited: bool = gm.galaxy_data["systems"][HexCoords.tile_to_axial(tile)].visited
-		if map._fog[i] != gm.fog_at(tile) or map._visited.has(tile) != visited:
-			bad.append([tile, map._fog[i], gm.fog_at(tile), map._visited.has(tile), visited])
+		if map._fog[i] != gm.fog_at(tile):
+			bad.append([tile, map._fog[i], gm.fog_at(tile)])
 	_check(bad.is_empty(), "map disagrees for %d cells, first %s" % [bad.size(), bad.slice(0, 3)])
 	world.queue_free()
 	await process_frame
@@ -1234,7 +1175,6 @@ func _test_fleet_roster_starts() -> void:
 		_check(world.ship_nodes[i].global_position.distance_to(expect) < 0.01, "ship %d node at %s, expected %s" % [i, world.ship_nodes[i].global_position, expect])
 	_check(world.selected_ship == world.ships[0], "ship 1 not selected by default")
 	_check(world.focus_ship == world.ships[0], "ship 1 not focused by default")
-	_check(not world.move_button.disabled, "Move To should be enabled with the default selection")
 	world.queue_free()
 	await process_frame
 
@@ -1278,18 +1218,15 @@ func _test_fleet_selection_retargets_orders() -> void:
 	await process_frame
 	world.select_ship(world.ships[0])
 	var t1 := Vector2i(10, -5)
-	world._on_move_pressed()
-	world._on_tile_clicked(t1)
+	world._on_move_here_pressed(t1)
 	_check(world.standing_order == t1, "ship 1's order not set to %s" % [t1])
 	# Switching ships re-targets the order API at the other ship.
 	world.select_ship(world.ships[1])
 	_check(world.standing_order == null, "proxy still shows ship 1's order after selecting ship 2")
-	_check(world.move_button.text == "Move To", "button should read Move To for ship 2, reads '%s'" % world.move_button.text)
 	# Ship 2 gets its own order.
 	var t2 := _find_target(world, 1, 2)
 	_check(t2 != Vector2i.MIN, "fixture: no valid target for ship 2 in seed 42")
-	world._on_move_pressed()
-	world._on_tile_clicked(t2)
+	world._on_move_here_pressed(t2)
 	_check(world.standing_order == t2, "ship 2's order not set to %s" % [t2])
 	# Back to ship 1: its order survived the switch.
 	world.select_ship(world.ships[0])
@@ -1325,23 +1262,27 @@ func _test_fleet_order_display_follows_selection() -> void:
 	root.add_child(world)
 	await process_frame
 	var map: HexMap = world.get_node("hex_map")
+	# The ship info panel's order line shows the focus ship's target.
+	var order_label: Label = world.get_node("hud_CanvasLayer/ShipInfoPanel/Margin/VBox/Order")
 	world.select_ship(world.ships[0])
 	var t1 := Vector2i(10, -5)
-	world._on_move_pressed()
-	world._on_tile_clicked(t1)
+	world._on_move_here_pressed(t1)
 	_check(map._order_target == t1, "ship 1's order not highlighted")
-	_check(world.order_label.text != "", "order label empty for ship 1's active order")
+	await process_frame
+	_check(order_label.text.contains("(%d, %d)" % [t1.x, t1.y]), "panel '%s' does not show ship 1's target" % order_label.text)
 	world.select_ship(world.ships[1])
 	_check(map._order_target == Vector2i(-1, -1), "highlight not cleared for ship 2 (no order)")
-	_check(world.order_label.text == "", "label still shows ship 1's order: '%s'" % world.order_label.text)
+	await process_frame
+	_check(order_label.text == "IDLE", "panel still shows ship 1's order: '%s'" % order_label.text)
 	var t2 := _find_target(world, 1, 2)
 	_check(t2 != Vector2i.MIN, "fixture: no valid target for ship 2 in seed 42")
-	world._on_move_pressed()
-	world._on_tile_clicked(t2)
+	world._on_move_here_pressed(t2)
 	_check(map._order_target == t2, "ship 2's order not highlighted")
-	_check(world.order_label.text.contains("(%d, %d)" % [t2.x, t2.y]), "label '%s' does not show ship 2's target" % world.order_label.text)
+	await process_frame
+	_check(order_label.text.contains("(%d, %d)" % [t2.x, t2.y]), "panel '%s' does not show ship 2's target" % order_label.text)
 	world.select_ship(world.ships[0])
-	_check(world.order_label.text.contains("(%d, %d)" % [t1.x, t1.y]), "label '%s' does not show ship 1's target after switching back" % world.order_label.text)
+	await process_frame
+	_check(order_label.text.contains("(%d, %d)" % [t1.x, t1.y]), "panel '%s' does not show ship 1's target after switching back" % order_label.text)
 	world.queue_free()
 	await process_frame
 
@@ -1353,11 +1294,8 @@ func _test_fleet_order_to_occupied_hex_rejected() -> void:
 	world.select_ship(world.ships[0])
 	var start: Vector2i = world.ships[0].hex
 	var fuel_before: int = world.ships[0].fuel
-	world._on_move_pressed()
-	world._on_tile_clicked(world.ships[1].hex)
+	world._on_move_here_pressed(world.ships[1].hex)
 	_check(world.standing_order == null, "order to ship 2's hex was accepted")
-	_check(not world.awaiting_order_target, "still in selection mode after rejection")
-	_check(world.move_button.text == "Move To", "button should read Move To, reads '%s'" % world.move_button.text)
 	world._on_end_turn_pressed()
 	await process_frame
 	_check(world.ships[0].hex == start, "ship 1 moved to %s without a valid order" % [world.ships[0].hex])
@@ -1394,8 +1332,7 @@ func _test_fleet_ship2_trip() -> void:
 	var target := _find_target(world, 1, 2)
 	_check(target != Vector2i.MIN, "fixture: no valid target for ship 2 in seed 42")
 	var fuel_before: int = world.ships[1].fuel
-	world._on_move_pressed()
-	world._on_tile_clicked(target)
+	world._on_move_here_pressed(target)
 	_check(world.ships[1].standing_order == target, "order not set to %s" % [target])
 	var turns := 0
 	while world.ships[1].standing_order != null and turns < 10:
@@ -1417,13 +1354,11 @@ func _test_fleet_click_keeps_selection() -> void:
 	await process_frame
 	var gm = world.get_node("GalaxyManager")
 	world.select_ship(world.ships[1])
-	_check(not world.move_button.disabled, "Move To disabled for a selected ship")
 	_check(gm.get_system_at(world.ships[1].hex) != null, "fixture: no system on ship 2's hex")
 	world._on_tile_clicked(world.ships[1].hex)
-	# Clicking a system only inspects it: the selection is unchanged, so the
-	# Move To / Cancel button stays usable.
+	# Clicking a system only inspects it: the selection is unchanged, so its
+	# orders can still be issued via the tile context menu.
 	_check(world.selected_ship == world.ships[1], "clicking a system should keep the ship selected")
-	_check(not world.move_button.disabled, "Move To should stay enabled after clicking a system")
 	var info_panel = world.get_node("hud_CanvasLayer/SystemInfoPanel")
 	_check(info_panel.visible, "info panel should show the clicked system")
 	_check(info_panel.system == gm.get_system_at(world.ships[1].hex), "info panel should show the clicked system's data")

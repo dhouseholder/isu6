@@ -1,7 +1,7 @@
 # hex_map.gd
 # The holo-table galaxy map: an unlit hex grid with fog-of-war tinting,
-# hover / visited / order overlays, and a small procedural graphic per
-# occupied system (star, nebula, asteroid field). Replaces the old
+# hover / order overlays, and a small procedural graphic per occupied
+# system (star, nebula, asteroid field). Replaces the old
 # TileMapLayer + world.gdshader.
 class_name HexMap
 extends Node2D
@@ -19,8 +19,6 @@ const SEEN_COLOR := Color(0.0, 0.188, 0.286, 0.45)
 const UNSEEN_COLOR := Color(0.02, 0.03, 0.06, 0.85)
 const OUTLINE_COLOR := Color(0.475, 0.0, 0.0, 1.0)
 const UNSEEN_OUTLINE_STRENGTH := 0.35
-const VISITED_COLOR := Color(0.25, 1.0, 0.35, 1.0)
-const VISITED_OUTLINE_THICKNESS := 2.0
 const HOVER_COLOR := Color(1.0, 1.0, 1.0, 0.4)
 const ORDER_COLOR := Color(1.0, 0.9, 0.0, 0.7)
 const ORDER_MARKER_COLOR := Color(1.0, 0.9, 0.0, 1.0)
@@ -29,7 +27,6 @@ var _gm: Node
 var _tiles: Array[Vector2i] = []
 ## Per-tile fog state (GalaxyManager.Fog value), same order as _tiles.
 var _fog: Array[int] = []
-var _visited: Array[Vector2i] = []
 var _hovered: Vector2i = Vector2i(-1, -1)
 var _order_target: Vector2i = Vector2i(-1, -1)
 
@@ -70,25 +67,15 @@ func _ready() -> void:
 	add_child(_overlay)
 
 	_gm.sight_changed.connect(_refresh_fog)
-	_gm.system_visited.connect(_on_system_visited)
 	_refresh_fog()
 
 
-func _on_system_visited(_system: Dictionary) -> void:
-	_refresh_fog()
-
-
-## Re-reads fog and visited state for every hex and redraws the grid, the
-## overlay and the system graphics' visibility.
+## Re-reads fog state for every hex and redraws the grid, the overlay and
+## the system graphics' visibility.
 func _refresh_fog() -> void:
 	_fog = []
-	_visited = []
 	for i in _tiles.size():
-		var tile := _tiles[i]
-		_fog.append(_gm.fog_at(tile))
-		var system = _gm.get_system_at(tile)
-		if system != null and system.visited:
-			_visited.append(tile)
+		_fog.append(_gm.fog_at(_tiles[i]))
 	_grid.queue_redraw()
 	_overlay.queue_redraw()
 	for g in _graphics:
@@ -184,17 +171,13 @@ class GridLayer extends Node2D:
 			draw_polyline(pts, oc, 1.0)
 
 
-# Visited outlines, the hover hex and the yellow order destination, on top
-# of the system graphics.
+# The hover hex and the yellow order destination, on top of the system
+# graphics.
 class OverlayLayer extends Node2D:
 	var map: Node2D
 
 	func _draw() -> void:
 		var size: Vector2 = map.TILE_SIZE
-		for tile in map._visited:
-			var pts := HexCoords.hex_points(HexCoords.tile_center(tile, size), size)
-			pts.append(pts[0])
-			draw_polyline(pts, map.VISITED_COLOR, map.VISITED_OUTLINE_THICKNESS)
 		var hovered: Vector2i = map._hovered
 		if hovered != Vector2i(-1, -1):
 			draw_colored_polygon(HexCoords.hex_points(HexCoords.tile_center(hovered, size), size), map.HOVER_COLOR)
