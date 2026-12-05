@@ -40,11 +40,10 @@ const TRAIL_BACK_OFFSET := 10.0
 var _hop_tweens: Dictionary = {}
 
 ## The fleet roster is data, not code: read from this file (name, hex,
-## fuel, and optional hull_type per ship). Editing the fleet never touches
-## GDScript. Ship 2's hex (Alpha IV, a star system in seed 42) is five
-## hexes from Ship 1, and Ship 2 is a scout, so the game starts showing one
-## of each hull type.
-const FLEET_DATA_PATH := "res://data/fleet.json"
+## fuel, and optional hull_type and galaxy per ship). Editing the fleet
+## never touches GDScript. A var rather than a const so tests can point it
+## at a fixture file under user://.
+var fleet_data_path := "res://data/fleet.json"
 
 ## The hull_type-to-scene table: which scene each hull type draws as. The
 ## Ship only carries the hull_type key (scripts/ship.gd).
@@ -108,13 +107,18 @@ func _ready() -> void:
 	system_selected.connect(info_panel.show_system)
 	$GalaxyManager.system_visited.connect(info_panel.refresh_if_showing)
 	$GalaxyManager.sight_changed.connect(_on_sight_changed)
+	$GalaxyManager.active_galaxy_changed.connect(_on_active_galaxy_changed)
 
 	turn_manager.turn_ended.connect(_execute_turn)
 
-	# The starting hexes count as visited (mark_visited is idempotent per
-	# hex), and the fleet's sight is the union of every ship's radius.
+	# The starting hexes count as visited in their own galaxy (mark_visited
+	# is idempotent per hex), and the fleet's sight is the union of every
+	# ship's radius. The active galaxy follows the focus ship (Ship 1 → 0)
+	# before the first sight update.
 	for s in ships:
-		$GalaxyManager.mark_visited(s.hex)
+		$GalaxyManager.mark_visited(s.hex, s.galaxy_id)
+	if focus_ship != null:
+		$GalaxyManager.set_active_galaxy(focus_ship.galaxy_id)
 	$GalaxyManager.update_fleet_sight(_fleet_centers())
 
 	# The Fleet and Next Ship buttons are anchored to the bottom-left
@@ -154,7 +158,7 @@ func _build_fleet() -> void:
 		_update_ship_position(ships[i])
 
 
-## Reads the fleet roster from FLEET_DATA_PATH. Each JSON entry becomes
+## Reads the fleet roster from fleet_data_path. Each JSON entry becomes
 ## {"name": String, "hex": Vector2i, "fuel": int, "hull_type": StringName,
 ## "galaxy": int}, with fuel, hull_type and galaxy defaulted when absent.
 ## Returns an empty roster (and an error) if the file is missing,
@@ -162,12 +166,12 @@ func _build_fleet() -> void:
 ## galaxy that does not exist — there is no built-in fallback, so a broken
 ## roster file starts the game with no ships.
 func _load_fleet() -> Array:
-	if not FileAccess.file_exists(FLEET_DATA_PATH):
-		push_error("Fleet data not found at %s — starting with no ships" % FLEET_DATA_PATH)
+	if not FileAccess.file_exists(fleet_data_path):
+		push_error("Fleet data not found at %s — starting with no ships" % fleet_data_path)
 		return []
-	var file := FileAccess.open(FLEET_DATA_PATH, FileAccess.READ)
+	var file := FileAccess.open(fleet_data_path, FileAccess.READ)
 	if file == null:
-		push_error("Fleet data could not be opened (%s) — starting with no ships" % FLEET_DATA_PATH)
+		push_error("Fleet data could not be opened (%s) — starting with no ships" % fleet_data_path)
 		return []
 	var parsed: Variant = JSON.parse_string(file.get_as_text())
 	if not parsed is Dictionary:
@@ -214,6 +218,10 @@ func _hull_scene_for(hull_type: StringName) -> PackedScene:
 func select_ship(ship: Ship) -> void:
 	if ship != null:
 		focus_ship = ship
+		# The map follows the focus ship's galaxy; switching galaxies emits
+		# active_galaxy_changed (before ship_selection_changed, so listeners
+		# like the camera can snap to the new galaxy first).
+		$GalaxyManager.set_active_galaxy(ship.galaxy_id)
 	selected_ship = ship
 	ship_selection_changed.emit()
 	_refresh_order_display()
@@ -255,7 +263,7 @@ func _execute_turn() -> void:
 			ship.hex = next_tile
 			_animate_hop(ship, hop_dir)
 			_spend_jump_fuel(ship)
-			gm.mark_visited(ship.hex)
+			gm.mark_visited(ship.hex, ship.galaxy_id)
 			print("Moved to", ship.hex)
 			if ship.hex == ship.standing_order:
 				# Arrived: the order is done
@@ -398,26 +406,26 @@ static func fuel_seed_for(galaxy_seed: int) -> int:
 	return hash("fuel:%d" % galaxy_seed)
 
 
-func _hex_exists(hex_coord: Vector2i) -> bool:
-	return $GalaxyManager.get_system_at(hex_coord) != null
+func _hex_exists(hex_coord: Vector2i, galaxy_id: int) -> bool:
+	return $GalaxyManager.get_system_at(hex_coord, galaxy_id) != null
 
 
-## A hex is walkable for `ship` if the galaxy allows it and no *other* ship
-## is on it. The ship's own hex stays passable so an order to itself remains
-## a harmless no-op, exactly as with the single ship today.
+## A hex is walkable for `ship` if the ship's galaxy allows it and no *other*
+## ship in the same galaxy is on it. The ship's own hex stays passable so an
+## order to itself remains a harmless no-op, exactly as with the single ship.
 func _passable_for_ship(ship: Ship, axial: Vector2i) -> bool:
-	if not $GalaxyManager.is_passable_axial(axial):
+	if not $GalaxyManager.is_passable_axial(axial, ship.galaxy_id):
 		return false
 	for s in ships:
-		if s != ship and HexCoords.tile_to_axial(s.hex) == axial:
+		if s != ship and s.galaxy_id == ship.galaxy_id and HexCoords.tile_to_axial(s.hex) == axial:
 			return false
 	return true
 
 
-## The ship standing on an axial hex, or null if none.
-func _ship_occupying(axial: Vector2i) -> Ship:
+## The ship standing on an axial hex in the given galaxy, or null if none.
+func _ship_occupying(axial: Vector2i, galaxy_id: int) -> Ship:
 	for s in ships:
-		if HexCoords.tile_to_axial(s.hex) == axial:
+		if s.galaxy_id == galaxy_id and HexCoords.tile_to_axial(s.hex) == axial:
 			return s
 	return null
 
@@ -432,12 +440,12 @@ func get_focus_ship_node() -> Node2D:
 
 
 ## Every ship's hex, in id order: the centers of the fleet's union sight.
-## Each center carries the ship's galaxy id; every ship is in galaxy 0 for
-## now (ships become galaxy-aware in a later step of the multi-galaxy work).
+## Each center carries the ship's own galaxy id, so each galaxy's fog is
+## the union of the sight of the ships in it.
 func _fleet_centers() -> Array:
 	var centers: Array = []
 	for s in ships:
-		centers.append({"galaxy_id": 0, "tile": s.hex})
+		centers.append({"galaxy_id": s.galaxy_id, "tile": s.hex})
 	return centers
 
 
@@ -502,32 +510,50 @@ func _on_context_menu_background_clicked(pos: Vector2) -> void:
 
 
 ## The info panel only shows systems in sight: close it when its system
-## drops out of view.
+## drops out of view, or when the active galaxy switches away from it.
 func _on_sight_changed() -> void:
 	var info_panel = $hud_CanvasLayer/SystemInfoPanel
 	if info_panel.visible and not info_panel.system.is_empty():
-		if $GalaxyManager.fog_at_axial(info_panel.system.position) != $GalaxyManager.Fog.VISIBLE:
+		var sys = info_panel.system
+		if sys.galaxy_id != $GalaxyManager.active_galaxy_id or \
+				$GalaxyManager.fog_at_axial(sys.position, sys.galaxy_id) != $GalaxyManager.Fog.VISIBLE:
 			info_panel.close()
+
+
+## The active galaxy changed (the focus ship moved to another galaxy): close
+## the panels that could only show the old galaxy's content and refresh the
+## order highlight for the new focus ship.
+func _on_active_galaxy_changed(_galaxy_id: int) -> void:
+	var info_panel = $hud_CanvasLayer/SystemInfoPanel
+	if info_panel.visible:
+		info_panel.close()
+	context_menu.close()
+	_refresh_order_display()
 
 
 ## Validates a standing-order destination for `ship` and, if valid, sets
 ## the order and refreshes the HUD (yellow highlight, when this is the
-## selected ship). A destination is valid if it exists in the galaxy, is
-## passable (not an asteroid field), is not occupied by another ship, and is
-## reachable for the ship. Returns false (printing the reason) otherwise.
+## selected ship). A destination is valid if the ship's galaxy has it, it is
+## passable (not an asteroid field), is not occupied by another ship in the
+## same galaxy, and is reachable for the ship. Returns false (printing the
+## reason) otherwise.
 ## Shared by the tile context menu.
 func _try_issue_order(ship: Ship, pos: Vector2i) -> bool:
-	if not _hex_exists(pos):
+	var gm = $GalaxyManager
+	if ship.galaxy_id != gm.active_galaxy_id:
+		print("Cannot order travel — the clicked map belongs to another galaxy")
+		return false
+
+	if not _hex_exists(pos, ship.galaxy_id):
 		print("Cannot order travel to empty space")
 		return false
 
-	var gm = $GalaxyManager
 	var goal_axial := HexCoords.tile_to_axial(pos)
-	if not gm.is_passable_axial(goal_axial):
+	if not gm.is_passable_axial(goal_axial, ship.galaxy_id):
 		print("Cannot travel there — asteroid fields are impassable")
 		return false
 
-	if _ship_occupying(goal_axial) != null:
+	if _ship_occupying(goal_axial, ship.galaxy_id) != null:
 		print("Cannot travel there — another ship is on that hex")
 		return false
 
