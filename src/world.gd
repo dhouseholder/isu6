@@ -308,7 +308,7 @@ func _animate_hop(ship: Ship, dir: Vector2) -> void:
 		# trail's local offset is already world-space-correct.
 		var back := -dir.normalized()
 		trail.position = back * TRAIL_BACK_OFFSET
-		trail.process_material.direction = Vector3(back.x, back.y, 0)
+		trail.direction = back
 		trail.emitting = true
 	var old: Tween = _hop_tweens.get(node)
 	if old != null:
@@ -335,18 +335,19 @@ func _make_trail() -> CPUParticles2D:
 	trail.amount = 24
 	trail.lifetime = 0.35
 	trail.light_mask = 0
-	var pm := ParticleProcessMaterial.new()
-	# direction/gravity are Vector3 (the process material is shared with 3D
-	# particles); the z component stays 0 for 2D.
-	pm.direction = Vector3.UP
-	pm.spread = 12.0
-	pm.gravity = Vector3.ZERO
-	pm.initial_velocity_min = 60.0
-	pm.initial_velocity_max = 120.0
-	pm.scale_min = 2.0
-	pm.scale_max = 4.0
-	# In 4.7 color_ramp takes a Texture2D (was a Gradient before); the docs
-	# say it samples a GradientTexture1D over the particle's lifetime.
+	# 4.7's CPUParticles2D sets emitter parameters directly — there is no
+	# process material on 2D particles anymore. direction is a Vector2 in
+	# the node's space (the ship root never rotates, so that is world
+	# space); color_ramp is a plain Gradient sampled over each particle's
+	# lifetime. Emission starts off; _animate_hop switches it on per hop.
+	trail.direction = Vector2.UP
+	trail.spread = 12.0
+	trail.gravity = Vector2.ZERO
+	trail.initial_velocity_min = 60.0
+	trail.initial_velocity_max = 120.0
+	trail.scale_amount_min = 2.0
+	trail.scale_amount_max = 4.0
+	trail.emitting = false
 	var grad := Gradient.new()
 	grad.offsets = PackedFloat32Array([0.0, 0.5, 1.0])
 	grad.colors = PackedColorArray([
@@ -354,10 +355,7 @@ func _make_trail() -> CPUParticles2D:
 		Color(1.0, 0.5, 0.15, 0.55),  # orange as it cools
 		Color(1.0, 0.3, 0.05, 0.0),  # gone
 	])
-	var ramp := GradientTexture1D.new()
-	ramp.gradient = grad
-	pm.color_ramp = ramp
-	trail.process_material = pm
+	trail.color_ramp = grad
 	var m := CanvasItemMaterial.new()
 	m.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
 	trail.material = m
@@ -365,7 +363,7 @@ func _make_trail() -> CPUParticles2D:
 
 
 ## A soft round particle: white with a squared falloff, tinted by the
-## process material's color ramp.
+## trail's color ramp.
 func _make_trail_texture() -> ImageTexture:
 	const SIZE := 32
 	var img := Image.create_empty(SIZE, SIZE, false, Image.FORMAT_RGBA8)
