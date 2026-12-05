@@ -7,7 +7,7 @@
 | **Format** | AAB (App Bundle) via Gradle, arm64-v8a only |
 | **Play requirements** | targetSdk 36, 16 KB page sizes (NDK 28.1) |
 | **Signing** | Release keystore (PKCS12, alias `spaceavatar`) |
-| **Document date** | 2026-12-03 |
+| **Document date** | 2026-12-04 |
 
 This is the runbook for producing the signed release AAB that gets uploaded to the Play Console. It records the steps that worked end-to-end (first successful build, 2026-12-03), including the gotchas that cost debugging time. Section 9 lists the exact values the first build produced, for comparison against future builds.
 
@@ -77,6 +77,9 @@ $env:ANDROID_SDK_ROOT = "D:\Android\Sdk"
 $env:GODOT_ANDROID_KEYSTORE_RELEASE_PATH = "D:\.godot\keys\spaceavatar.keystore"
 $env:GODOT_ANDROID_KEYSTORE_RELEASE_USER = "spaceavatar"
 $env:GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD = "<from password manager — never commit it>"
+# Stop Gradle forking its long-lived daemon: the daemon inherits the export's stdout
+# pipe and holds it open after the build, so the export command never returns (section 11).
+$env:GRADLE_OPTS = "-Dorg.gradle.daemon=false"
 
 # once after any texture change:
 godot --headless --path . --import
@@ -139,7 +142,7 @@ The section 5 command can outlive a foreground shell window. Two timings to know
 | Step | Approximate duration |
 |---|---|
 | First Gradle run (downloads the Gradle distribution + Android Gradle Plugin, ~1.1 GB) | 30–60 min |
-| Warm release export (cached Gradle/AGP) | 2–5 min |
+| Warm release export (cached Gradle/AGP) | 2–5 min (≈1 min observed 2026-12-04 with the daemon disabled, section 11) |
 | `--import` after store-texture changes | under 1 min |
 
 **Run warm builds foreground** with a 15-minute timeout; only the first (cold) build is worth backgrounding.
@@ -155,7 +158,7 @@ Conclusion: **never trust the background report — verify the artifact.** The c
 
 `jarsigner` proves integrity (complete, signed bundle), not freshness — the stale AAB verifies too. Combine four checks into one verdict:
 
-1. No `java` / `Godot*` process running → the build isn't in flight. (Caveat: an open editor or any other Java app yields a false `IN-PROGRESS`.)
+1. No `java` / `Godot*` process running → the build isn't in flight. (Caveat: an open editor or any other Java app yields a false `IN-PROGRESS` — and an **idle Gradle daemon is the classic false positive**: it can outlive a finished build by up to 3 hours, so a `java` process is not evidence a build is in flight. Section 11.)
 2. AAB `LastWriteTime` is newer than the moment the export command was launched → this file came from this run (this is what catches failure mode 1).
 3. `jarsigner -verify` output contains `jar verified.` → the bundle is complete and signed.
 4. Signer certificate SHA-1 matches the section 9 reference → the release key was actually used.
@@ -224,3 +227,55 @@ Rules:
 - Embed the build-start timestamp in the prompt at creation time; the checker has no other way to know it.
 - One checker per build. Deletion by name at the end of the run leaves the next build's checker free to start fresh.
 - A code action (no model) can do the same with less spend, but the snippet must be inlined and it depends on the shell tool being in the Code Mode catalog — the prompt action is the safer default.
+
+---
+
+## 11. The Gradle daemon hang — why the export command never returns
+
+**Investigated and fix verified 2026-12-04** (test APK export, Godot 4.7.2, Gradle 8.11.1, Windows PowerShell). This is the root cause behind the "background reports missing or spurious" symptoms in section 10 — the reports weren't spurious, the shell was waiting on a dead build forever. It is also a known Godot issue: [godotengine/godot#97049](https://github.com/godotengine/godot/issues/97049) — the export freezes, and `java` processes survive a force-quit of the editor.
+
+### The symptom
+
+The export command never returns — not after the build finishes, not minutes later, not ever. Meanwhile the APK/AAB is fully written at the export path and passes verification minutes into the "hang". The shell's completion report arrives only when the run is force-killed (and then looks like a spurious failure) or the machine reboots.
+
+### The root cause
+
+Godot runs `gradlew` with a stdout pipe and **reads it until EOF before exiting**. Anything that keeps the pipe open keeps Godot alive. The Gradle client JVM forks a **daemon** (`org.gradle.launcher.daemon.bootstrap.GradleDaemon`), and the daemon inherits the client's stdout handle. The build finishes, the client JVM exits — but the daemon, idle up to 3 hours by default, still holds the pipe. Godot never sees EOF and never exits. (Note: the pipe is Godot's own, so this happens even without any PowerShell pipeline; a `| Select-Object …` around the command just hangs too.)
+
+Captured live on 2026-12-04:
+
+| Time | Event |
+|---|---|
+| 22:51:23 | export command starts (Godot, PID 10000) |
+| 22:51:30 | Gradle client (PID 14820) forks the daemon (PID 7896) |
+| 22:52:09 | APK fully written at the export path, passes verification |
+| ~22:52 | client 14820 exits; **Godot still running with no live child processes** — blocked on the pipe |
+| 23:05 (~15 min later) | daemon 7896 still alive. `Stop-Process` on it → Godot exits within 5 s, the shell completes `EXIT: 0`, log ends `[ DONE ] export` |
+
+The kill is the proof: removing the one process still holding the pipe unblocked the whole chain, and the "missing" shell report turned out to be a clean success.
+
+### The fix (verified)
+
+Run the Gradle build **in-process** so no daemon is ever forked. The client JVM exits with the build, the pipe closes, and the export command returns on its own:
+
+```powershell
+$env:GRADLE_OPTS = "-Dorg.gradle.daemon=false"
+```
+
+Set it alongside the other build env vars (section 5). Verified 2026-12-04: a warm test-APK export ran 23:14:40 → 23:15:38 (58 s), returned `EXIT: 0` by itself, and left no `java` / `Godot*` process behind; the APK re-verified (version 1.001 / code 2).
+
+Persistent alternative: add `org.gradle.daemon=false` to `android/build/gradle.properties` (local, gitignored template file — re-add it if the template is ever reinstalled via *Project → Install Android Build Template*).
+
+Trade-off: each build pays the JVM/Gradle startup cost instead of reusing the daemon. Irrelevant next to the minutes the hang costs.
+
+### Unsticking an already-hung run
+
+Do **not** force-kill Godot mid-build (that is how #97049's zombie `java` processes were born). Once the artifact exists and is fresh (section 10 checks 2–4), kill the orphaned daemon — closing the pipe unblocks Godot and the shell completes on its own:
+
+```powershell
+Get-CimInstance Win32_Process -Filter "Name='java.exe'" |
+    Where-Object { $_.CommandLine -like "*GradleDaemon*" } |
+    ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
+```
+
+`gradlew.bat --stop` from `android/build` does the same thing politely. Either way, verify the artifact per section 10 afterwards — while this hang is in play, the shell's exit code is not a signal.
