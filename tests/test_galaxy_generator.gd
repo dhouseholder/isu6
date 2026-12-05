@@ -41,7 +41,7 @@ const TEST_TIMEOUTS := {
 
 const PREFIXES := ["Alpha", "Beta", "Gamma", "Delta", "Epsilon", "Zeta", "Eta", "Theta", "Iota", "Kappa"]
 const SUFFIXES := ["Prime", "Minor", "Major", "Secundus", "Tertius", "IV", "V", "VI"]
-const SYSTEM_KEYS := ["position", "type", "name", "planet_type", "resources", "danger_level", "explored", "visited"]
+const SYSTEM_KEYS := ["position", "type", "name", "planet_type", "resources", "danger_level", "explored", "visited", "galaxy_id"]
 
 var _passed := 0
 var _failed := 0
@@ -94,6 +94,7 @@ func _tests(update_golden: bool) -> Array:
 		["galaxy is 95% empty, mix kept", _test_type_distribution],
 		["galaxy seed determines output", _test_seed_determines_output],
 		["same seed reproduces across instances and calls", _test_seed_reproducible],
+		["per-galaxy seeds and galaxy_id stamping", _test_seed_for_galaxy],
 		["golden snapshot (seed 42)", _test_golden.bind(update_golden)],
 		["map has a graphic for every system type", _test_map_has_graphic_for_every_type],
 		["map graphics sit on hex centers", _test_map_graphics_on_hex_centers],
@@ -215,8 +216,9 @@ func _test_hex_distance() -> void:
 
 func _test_galaxy_shape() -> void:
 	var result := _make_galaxy()
-	_check(result.keys().size() == 2 and result.has("systems") and result.has("seed"), "result keys: %s" % [result.keys()])
+	_check(result.keys().size() == 3 and result.has("systems") and result.has("seed") and result.has("galaxy_id"), "result keys: %s" % [result.keys()])
 	_check(result["seed"] == GALAXY_SEED, "seed echoed back as %s" % [result["seed"]])
+	_check(result["galaxy_id"] == 0, "galaxy_id echoed back as %s" % [result["galaxy_id"]])
 	var systems: Dictionary = result["systems"]
 	_check(systems.size() == EXPECTED_HEX_COUNT, "hex count %d, expected %d" % [systems.size(), EXPECTED_HEX_COUNT])
 	for pos in systems.keys():
@@ -241,6 +243,8 @@ func _test_system_schema() -> void:
 		if not _check(s.type in Gen.SystemType.values(), "%s bad type %s" % [pos, s.type]):
 			return
 		if not _check(s.explored == false and s.visited == false, "%s explored/visited not false" % [pos]):
+			return
+		if not _check(s.galaxy_id == 0, "%s galaxy_id is %s, expected 0" % [pos, s.galaxy_id]):
 			return
 
 
@@ -334,6 +338,32 @@ func _test_seed_reproducible() -> void:
 	gen.generate_galaxy(99)
 	var c := _serialize(gen.generate_galaxy(GALAXY_SEED))
 	_check(a == c, "a reused generator gave a different galaxy for the same seed")
+
+
+func _test_seed_for_galaxy() -> void:
+	# Galaxy 0 keeps the game seed unchanged (its generation and the golden
+	# snapshot must not shift); every other galaxy derives its own seed from
+	# the game seed.
+	_check(Gen.seed_for_galaxy(GALAXY_SEED, 0) == GALAXY_SEED, "galaxy 0 seed changed to %d" % Gen.seed_for_galaxy(GALAXY_SEED, 0))
+	var s1 := Gen.seed_for_galaxy(GALAXY_SEED, 1)
+	var s2 := Gen.seed_for_galaxy(GALAXY_SEED, 2)
+	_check(s1 != GALAXY_SEED and s2 != GALAXY_SEED, "derived seeds equal the game seed: %d, %d" % [s1, s2])
+	_check(s1 != s2, "galaxies 1 and 2 derived the same seed")
+	# Deterministic across calls: it is static and pure.
+	_check(Gen.seed_for_galaxy(GALAXY_SEED, 1) == s1, "seed_for_galaxy(%d, 1) is not deterministic" % GALAXY_SEED)
+	_check(Gen.seed_for_galaxy(GALAXY_SEED, 2) == s2, "seed_for_galaxy(%d, 2) is not deterministic" % GALAXY_SEED)
+	# A derived seed generates a galaxy like any other, and generate_galaxy
+	# stamps its galaxy_id on the result and on every system (no RNG spent).
+	var g := Gen.new().generate_galaxy(s1, 1)
+	_check(g["seed"] == s1 and g["galaxy_id"] == 1, "galaxy record for id 1: seed %s, id %s" % [g["seed"], g["galaxy_id"]])
+	var bad := []
+	for axial in g["systems"]:
+		if g["systems"][axial].galaxy_id != 1:
+			bad.append(axial)
+	_check(bad.is_empty(), "%d systems without galaxy_id 1, first %s" % [bad.size(), bad.slice(0, 3)])
+	# The default id is 0, so existing callers are untouched.
+	var g0 := Gen.new().generate_galaxy(GALAXY_SEED)
+	_check(g0["galaxy_id"] == 0, "default galaxy_id is %s, expected 0" % [g0["galaxy_id"]])
 
 
 func _test_golden(update: bool) -> void:

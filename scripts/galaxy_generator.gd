@@ -2,9 +2,12 @@
 # Builds a hex-shaped galaxy of systems from a seed. Output depends only on the
 # seed: the same seed always gives the same galaxy.
 #
-# Result: { "seed": int, "systems": { Vector2i axial position: system } }
+# Result: { "seed": int, "galaxy_id": int, "systems": { Vector2i axial position: system } }
 # Each system is a Dictionary with: position, type, name, planet_type,
-# resources, danger_level, explored, visited.
+# resources, danger_level, explored, visited, galaxy_id.
+# The seed passed to generate_galaxy() is the galaxy's own seed; the seed
+# derivation from the one game seed lives in seed_for_galaxy() and is applied
+# by the caller (GalaxyManager).
 class_name GalaxyGenerator
 extends RefCounted
 
@@ -30,17 +33,34 @@ const STAR_PLANET_TYPES: Array[PlanetType] = [PlanetType.HABITABLE, PlanetType.D
 var rng := RandomNumberGenerator.new()
 var noise := FastNoiseLite.new()
 
+## The galaxy id stamped onto every system of the galaxy generate_galaxy() is
+## building. Set per call; it consumes no RNG, so stamping it cannot shift the
+## generated galaxy.
+var _galaxy_id: int = 0
 
-func generate_galaxy(galaxy_seed: int) -> Dictionary:
+
+## The seed for one galaxy, derived from the single game seed: galaxy 0 uses
+## the game seed unchanged (so its generation, and the golden snapshot, stay
+## as they were); every other galaxy hashes its id into the game seed. Pure
+## and static, so tests can pin it; GalaxyManager derives seeds with this
+## before generating each galaxy.
+static func seed_for_galaxy(game_seed: int, galaxy_id: int) -> int:
+	if galaxy_id == 0:
+		return game_seed
+	return hash("galaxy:%d:%d" % [game_seed, galaxy_id])
+
+
+func generate_galaxy(galaxy_seed: int, galaxy_id: int = 0) -> Dictionary:
 	noise.set_seed(galaxy_seed)
 	rng.seed = galaxy_seed
+	_galaxy_id = galaxy_id
 
 	var systems := {}
 	# The visiting order fixes the order of random rolls, so it must not change.
 	for pos in HexCoords.cells_in_radius(HEX_RADIUS):
 		systems[pos] = generate_system(pos)
 
-	return { "systems": systems, "seed": galaxy_seed }
+	return { "systems": systems, "seed": galaxy_seed, "galaxy_id": galaxy_id }
 
 
 func generate_system(pos: Vector2i) -> Dictionary:
@@ -62,6 +82,10 @@ func generate_system(pos: Vector2i) -> Dictionary:
 		system.planet_type = STAR_PLANET_TYPES[rng.randi_range(0, STAR_PLANET_TYPES.size() - 1)]
 		system.resources = generate_resources(system.planet_type)
 		system.danger_level = rng.randi_range(0, 5)
+
+	# Stamped after the rolls: it consumes no RNG, so the generated galaxy is
+	# unchanged by it.
+	system.galaxy_id = _galaxy_id
 
 	return system
 
