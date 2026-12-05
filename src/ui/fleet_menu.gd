@@ -33,9 +33,9 @@ func refresh(ships: Array, selected: Ship) -> void:
 	for ship in ships:
 		var row := HBoxContainer.new()
 		var info := Label.new()
-		var order_text := "—"
+		var order_text := "IDLE"
 		if ship.standing_order != null:
-			order_text = "to (%d, %d)" % [ship.standing_order.x, ship.standing_order.y]
+			order_text = "Travel to (%d, %d)" % [ship.standing_order.x, ship.standing_order.y]
 		info.text = "%s  (%d, %d)  %s" % [ship.name, ship.hex.x, ship.hex.y, order_text]
 		info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var btn := Button.new()
