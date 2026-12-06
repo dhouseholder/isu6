@@ -137,6 +137,7 @@ func _tests(update_golden: bool) -> Array:
 		["fleet: _load_fleet validates the galaxy id", _test_load_fleet_rejects_bad_galaxy],
 		["components: catalog loads and skips malformed entries", _test_component_catalog],
 		["components: stats_of cache, unknown types, missing file", _test_component_catalog_stats_of],
+		["ship: components stat() aggregation and sight_radius()", _test_ship_components],
 		["pathfinder: straight line, determinism, start == goal", _test_path_straight_line],
 		["pathfinder: detours around blocked hexes", _test_path_detour],
 		["pathfinder: impassable and enclosed goals give null", _test_path_unreachable],
@@ -1713,8 +1714,9 @@ func _test_load_fleet_rejects_bad_galaxy() -> void:
 
 # ---------------------------------------------------------------- components
 # Pure tests of the component catalog: a flat type -> {STAT: number} table
-# loaded from data/components.json. Stat names are free-form, so nothing here
-# checks them against a list.
+# loaded from data/components.json, and of Ship's loadout math (stat(),
+# sight_radius()). Stat names are free-form, so nothing here checks them
+# against a list.
 
 const Catalog := preload("res://scripts/component_catalog.gd")
 
@@ -1764,6 +1766,32 @@ func _test_component_catalog_stats_of() -> void:
 	_check(Catalog.stats_of(&"nope").get("SENSOR", 0) == 0, "an unknown stat on an unknown type should be 0")
 	Catalog.reset_cache()
 	_check(Catalog.stats_of(&"sensor") == sensor, "reset_cache should make the next lookup re-read the file")
+
+
+func _test_ship_components() -> void:
+	Catalog.reset_cache()
+	# A ship with nothing fitted: every stat is 0 and it sees only its own hex.
+	var bare := Ship.new(1, "Bare", Vector2i(10, 5))
+	_check(bare.components.is_empty(), "a bare ship should start with an empty loadout")
+	_check(bare.stat("SENSOR") == 0, "bare ship SENSOR should be 0, got %d" % bare.stat("SENSOR"))
+	_check(bare.stat("MASS") == 0, "bare ship MASS should be 0, got %d" % bare.stat("MASS"))
+	_check(bare.sight_radius() == 1, "bare ship sight radius should be 1, got %d" % bare.sight_radius())
+
+	# Aggregation: one sensor is SENSOR 2 (radius 3); two is SENSOR 4 (radius 5).
+	var one := Ship.new(2, "One", Vector2i(10, 5), 200, &"cruiser", 0, {"sensor": 1})
+	_check(one.stat("SENSOR") == 2, "sensor x1 should give SENSOR 2, got %d" % one.stat("SENSOR"))
+	_check(one.stat("MASS") == 10, "sensor x1 should give MASS 10, got %d" % one.stat("MASS"))
+	_check(one.sight_radius() == 3, "sensor x1 sight radius should be 3, got %d" % one.sight_radius())
+	var two := Ship.new(3, "Two", Vector2i(10, 5), 200, &"cruiser", 0, {"sensor": 2})
+	_check(two.stat("SENSOR") == 4, "sensor x2 should give SENSOR 4, got %d" % two.stat("SENSOR"))
+	_check(two.sight_radius() == 5, "sensor x2 sight radius should be 5, got %d" % two.sight_radius())
+
+	# Types the catalog does not know contribute nothing; neither does a stat
+	# they do not carry, and a count that is not a positive integer.
+	var junk := Ship.new(4, "Junk", Vector2i(10, 5), 200, &"cruiser", 0, {"engine": 1, "sensor": 0, "warp": -3, "life_support": 1.5})
+	_check(junk.stat("SENSOR") == 0, "unknown types and non-positive counts should give SENSOR 0, got %d" % junk.stat("SENSOR"))
+	_check(junk.sight_radius() == 1, "junk loadout sight radius should be 1, got %d" % junk.sight_radius())
+
 
 
 # ---------------------------------------------------------------- pathfinding
