@@ -166,6 +166,24 @@ func update_fleet_sight(centers: Array) -> void:
 	sight_changed.emit()
 
 
+## Marks the sight discs swept along a move explored in the given galaxy
+## (-1 = active): every hex within `radius` of each step of `path` becomes
+## explored (remembered, but not visible). Used so a ship reveals what it
+## flies past, not just where it ends up. Emits nothing — the caller ends
+## the turn with update_fleet_sight(), which emits sight_changed once.
+## `path` is in tile coordinates (start tile first, destination last).
+func mark_swept(path: Array, radius: int, galaxy_id: int = -1) -> void:
+	var gid: int = _gid(galaxy_id)
+	if not galaxies.has(gid):
+		return
+	var systems: Dictionary = galaxies[gid]["systems"]
+	var r: int = max(1, radius)
+	for tile in path:
+		for axial in HexCoords.cells_around(HexCoords.tile_to_axial(tile), r):
+			if systems.has(axial):
+				systems[axial].explored = true
+
+
 ## Looks up a system by map cell (as clicked or walked on), in the given
 ## galaxy (-1 = active). Null if the cell has no system there.
 func get_system_at(tile: Vector2i, galaxy_id: int = -1):

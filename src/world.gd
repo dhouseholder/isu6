@@ -298,17 +298,21 @@ func _execute_turn() -> void:
 		var goal_axial := HexCoords.tile_to_axial(ship.standing_order)
 		var path = Pathfinder.find_path(start_axial, goal_axial, func(a: Vector2i) -> bool: return _passable_for_ship(ship, a))
 		if path != null and path.size() > 1:
-			# The hop direction is computed before the move, while the ship
-			# still sits on its old hex; the visual glide catches up after
-			# the logic has already resolved. A multi-tile move glides
-			# straight to the final hex.
+			# The move resolves in the data layer first; the visual glide
+			# catches up after, flying the node through every hex of the hop.
 			var steps: int = mini(ship.speed(), path.size() - 1)
-			var next_tile := HexCoords.axial_to_tile(path[steps])
-			var hop_dir := hex_map.center_of(next_tile) - hex_map.center_of(ship.hex)
-			ship.hex = next_tile
-			_animate_hop(ship, hop_dir)
-			for i in range(1, steps + 1):
-				gm.mark_visited(HexCoords.axial_to_tile(path[i]), ship.galaxy_id)
+			var hop_axials: Array = path.slice(1, steps + 1)
+			ship.hex = HexCoords.axial_to_tile(path[steps])
+			_animate_hop(ship, hop_axials)
+			# Every hex of the move is visited, and the ship also reveals
+			# what it flies past: the sight discs swept along the whole path
+			# (start hex included) become explored.
+			var swept_tiles: Array = []
+			for i in range(steps + 1):
+				var tile: Vector2i = HexCoords.axial_to_tile(path[i])
+				swept_tiles.append(tile)
+				gm.mark_visited(tile, ship.galaxy_id)
+			gm.mark_swept(swept_tiles, ship.sight_radius(), ship.galaxy_id)
 			_spend_move_fuel(ship, steps)
 			print("Moved to", ship.hex)
 			if ship.hex == ship.standing_order:
@@ -397,39 +401,70 @@ func _update_ship_position(ship: Ship) -> void:
 	node.global_position = hex_map.center_of(ship.hex)
 
 
-## Purely visual catch-up for a resolved move: glides the ship node from
-## its old hex to its new one over HOP_DURATION (ease-out), turns the hull
-## along the hop, flares the engine glow, and runs the particle trail. The
-## ship data has already moved on — this only moves the node. A new hop on
-## the same ship kills the in-flight tween, so rapid End Turns retarget
-## smoothly instead of queuing.
-func _animate_hop(ship: Ship, dir: Vector2) -> void:
+## Purely visual catch-up for a resolved move: glides the ship node through
+## every hex of its hop (hop_axials: the axial steps, destination last),
+## turning the hull along each leg, flaring the engine glow and re-aiming the
+## particle trail per leg. The ship data has already moved on — this only
+## moves the node. A new hop on the same ship kills the in-flight tween, so
+## rapid End Turns retarget smoothly instead of queuing (the first leg starts
+## from wherever the node currently is).
+func _animate_hop(ship: Ship, hop_axials: Array) -> void:
 	var node := _ship_node(ship)
 	if node == null:
 		return
 	var hull := node.get_node_or_null("Hull") as ShipMesh
-	if hull != null:
-		hull.turn_toward(dir, HOP_DURATION)
-		hull.play_thrust(HOP_DURATION)
 	var trail := node.get_node_or_null("Trail") as CPUParticles2D
-	if trail != null and dir != Vector2.ZERO:
-		# The root only translates (rotation lives on the Hull), so the
-		# trail's local offset is already world-space-correct.
-		var back := -dir.normalized()
-		trail.position = back * TRAIL_BACK_OFFSET
-		trail.direction = back
-		trail.emitting = true
 	var old: Tween = _hop_tweens.get(node)
 	if old != null:
 		old.kill()
+	if hop_axials.is_empty():
+		return
+	var legs: int = hop_axials.size()
+	var from: Vector2 = node.global_position
 	var tween := create_tween()
 	_hop_tweens[node] = tween
-	tween.tween_property(node, "global_position", hex_map.center_of(ship.hex), HOP_DURATION)\
-		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	for i in legs:
+		var to: Vector2 = hex_map.center_of(HexCoords.axial_to_tile(hop_axials[i]))
+		var dir := to - from
+		if dir != Vector2.ZERO:
+			# Per-leg turn, flare and trail aim, fired when the leg starts.
+			# Bound callables, not lambdas: a lambda would capture the loop
+			# variable.
+			if hull != null:
+				tween.tween_callback(hull.turn_toward.bind(dir, HOP_DURATION))
+				tween.tween_callback(hull.play_thrust.bind(HOP_DURATION))
+			if trail != null:
+				tween.tween_callback(_aim_trail.bind(trail, dir))
+		# Motion profile: a single-tile hop keeps the ease-out glide; a
+		# multi-tile hop eases into the first leg, flies straight through the
+		# middle legs (linear), and eases out into the final hex.
+		var trans := Tween.TransitionType.TRANS_QUAD
+		var ease := Tween.EaseType.EASE_OUT
+		if legs > 1:
+			if i == 0:
+				ease = Tween.EaseType.EASE_IN
+			elif i < legs - 1:
+				trans = Tween.TransitionType.TRANS_LINEAR
+		tween.tween_property(node, "global_position", to, HOP_DURATION)\
+			.set_trans(trans).set_ease(ease)
+		from = to
 	tween.finished.connect(func() -> void:
 		if trail != null and is_instance_valid(trail):
 			trail.emitting = false
 		_hop_tweens.erase(node))
+
+
+## Points the engine trail backwards along a leg's direction and switches it
+## on. Fired per leg via tween_callback when that leg starts.
+func _aim_trail(trail: CPUParticles2D, dir: Vector2) -> void:
+	if not is_instance_valid(trail):
+		return
+	# The root only translates (rotation lives on the Hull), so the
+	# trail's local offset is already world-space-correct.
+	var back := -dir.normalized()
+	trail.position = back * TRAIL_BACK_OFFSET
+	trail.direction = back
+	trail.emitting = true
 
 
 ## The engine trail: a CPUParticles2D child of the ship root, added as the
