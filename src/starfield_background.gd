@@ -17,22 +17,23 @@ const TILE_SIZE := 512
 
 ## Look-pass tunables.
 const BASE_COLOR := Color(0.02, 0.07, 0.125)  # deep navy, darker than the map
-const MOTTLE_COUNT := 7
+const MOTTLE_COUNT := 9
 const MOTTLE_MIN_RADIUS := 40.0
-const MOTTLE_MAX_RADIUS := 110.0
-const MOTTLE_MAX_ALPHA := 0.35
+const MOTTLE_MAX_RADIUS := 150.0
+const MOTTLE_MAX_ALPHA := 0.65
 const STAR_COUNT := 300
 const STAR_TINTED_CHANCE := 0.15  # fraction of stars that may be any color
 const STAR_2PX_CHANCE := 0.13
 const STAR_SPARKLE_CHANCE := 0.02
 
-## Soft mottle washes, each slightly lighter than the base. (Instance-level:
+## Soft mottle washes, clearly lighter and more colourful than the base so
+## the purple/blue/teal nebular glow actually reads on screen. (Instance-level:
 ## the palette list is not a constant expression.)
 var _mottle_colors: Array = [
-	Color(0.05, 0.10, 0.20),  # dark blue
-	Color(0.10, 0.06, 0.18),  # dark violet
-	Color(0.03, 0.14, 0.16),  # dark teal
-	Color(0.12, 0.08, 0.14),  # plum
+	Color(0.10, 0.18, 0.34),  # blue
+	Color(0.30, 0.12, 0.48),  # violet
+	Color(0.08, 0.24, 0.28),  # teal
+	Color(0.36, 0.14, 0.40),  # plum
 ]
 
 var _rng := RandomNumberGenerator.new()
@@ -104,7 +105,7 @@ func _paint_mottles(img: Image) -> void:
 		var c := Vector2(_rng.randf_range(0, float(TILE_SIZE)), _rng.randf_range(0, float(TILE_SIZE)))
 		var r := _rng.randf_range(MOTTLE_MIN_RADIUS, MOTTLE_MAX_RADIUS)
 		var col: Color = _mottle_colors[i % _mottle_colors.size()]
-		var alpha := _rng.randf_range(0.5, 1.0) * MOTTLE_MAX_ALPHA
+		var alpha := _rng.randf_range(0.65, 1.0) * MOTTLE_MAX_ALPHA
 		for ox in [-TILE_SIZE, 0, TILE_SIZE]:
 			for oy in [-TILE_SIZE, 0, TILE_SIZE]:
 				_paint_blob(img, c + Vector2(ox, oy), r, col, alpha)
@@ -127,7 +128,7 @@ func _paint_blob(img: Image, c: Vector2, r: float, col: Color, alpha: float) -> 
 				continue
 			var t := 1.0 - sqrt(d2) / r
 			var px: Color = img.get_pixel(x, y)
-			img.set_pixel(x, y, px.lerp(col, alpha * t * t))
+			img.set_pixel(x, y, px.lerp(col, alpha * t))
 
 
 func _paint_stars(img: Image) -> void:
