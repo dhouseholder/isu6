@@ -101,6 +101,7 @@ func _tests(update_golden: bool) -> Array:
 		["applier stores generated galaxy", _test_applier_stores_galaxy],
 		["applier: active galaxy and accessors", _test_applier_active_galaxy],
 		["applier: fog is per galaxy", _test_applier_per_galaxy_fog],
+		["applier: on-demand galaxies via ensure_galaxy()", _test_applier_ensure_galaxy],
 		["get_system_at lookups", _test_get_system_at],
 		["axial/tile conversion round-trips", _test_coord_round_trip],
 		["axial neighbors are the six adjacent hexes", _test_axial_neighbors],
@@ -670,6 +671,53 @@ func _test_applier_per_galaxy_fog() -> void:
 	applier.mark_visited(tile, 1)
 	_check(s1.visited and not s0.visited, "mark_visited should touch only the given galaxy")
 	_check(applier.mark_visited(HexCoords.axial_to_tile(Vector2i(99, 99)), 1) == null, "visiting a non-system tile should return null")
+	applier.free()
+
+
+func _test_applier_ensure_galaxy() -> void:
+	# ensure_galaxy() is the on-demand generation path (the framework a warp
+	# mechanic builds on): it generates and holds a galaxy that startup did
+	# not, is idempotent, and the result behaves like a startup galaxy.
+	var applier := _make_applier()
+	_check(not applier.has_galaxy(5), "galaxy 5 should not exist before ensure_galaxy()")
+
+	_check(applier.ensure_galaxy(5), "ensure_galaxy(5) should return true")
+	_check(applier.has_galaxy(5), "ensure_galaxy(5) should generate galaxy 5")
+	_check(applier.galaxies[5]["id"] == 5 and applier.galaxy_name(5) == "Galaxy 6",
+			"galaxy 5 metadata is %s/%s" % [applier.galaxies[5].get("id"), applier.galaxy_name(5)])
+	_check(applier.galaxy_seed_of(5) == Gen.seed_for_galaxy(GALAXY_SEED, 5),
+			"galaxy 5 seed should be the derived one (%d)" % Gen.seed_for_galaxy(GALAXY_SEED, 5))
+
+	# Deterministic: identical to a directly generated galaxy.
+	var expected := Gen.new().generate_galaxy(Gen.seed_for_galaxy(GALAXY_SEED, 5), 5)
+	_check(_serialize(applier.galaxies[5]) == _serialize(expected), "galaxy 5 differs from the direct generation")
+
+	# Idempotent: a second call keeps the same record (identity check).
+	var record: Dictionary = applier.galaxies[5]
+	_check(applier.ensure_galaxy(5), "a second ensure_galaxy(5) should still return true")
+	_check(applier.galaxies[5] == record, "a second ensure_galaxy(5) should not regenerate the galaxy")
+
+	# On-demand galaxies behave like startup ones: activatable, unseen fog.
+	applier.set_active_galaxy(5)
+	_check(applier.active_galaxy_id == 5, "set_active_galaxy(5) should make galaxy 5 active")
+	_check(_serialize(applier.galaxy_data) == _serialize(applier.galaxies[5]), "galaxy_data should follow to galaxy 5")
+	var unseen := true
+	for axial in applier.galaxies[5]["systems"]:
+		if applier.fog_at_axial(axial, 5) != applier.Fog.UNSEEN:
+			unseen = false
+			break
+	_check(unseen, "a freshly generated galaxy should start fully unseen")
+
+	# Startup galaxies are untouched by later on-demand generation.
+	var g0: Dictionary = applier.galaxies[0]
+	var g1: Dictionary = applier.galaxies[1]
+	applier.ensure_galaxy(6)
+	_check(applier.galaxies[0] == g0 and applier.galaxies[1] == g1, "ensure_galaxy(6) should not touch the startup galaxies")
+	_check(applier.has_galaxy(6) and applier.galaxy_name(6) == "Galaxy 7", "galaxy 6 should exist after ensure_galaxy(6)")
+
+	# Negative ids are rejected.
+	_check(not applier.ensure_galaxy(-1), "ensure_galaxy(-1) should return false")
+	_check(not applier.has_galaxy(-1), "ensure_galaxy(-1) should not generate a galaxy")
 	applier.free()
 
 
