@@ -490,12 +490,12 @@ func _update_ship_nodes_visibility() -> void:
 
 
 ## Every ship's hex, in id order: the centers of the fleet's union sight.
-## Each center carries the ship's own galaxy id, so each galaxy's fog is
-## the union of the sight of the ships in it.
+## Each center carries the ship's own galaxy id and its sensor-derived sight
+## radius, so each galaxy's fog is the union of the sight of the ships in it.
 func _fleet_centers() -> Array:
 	var centers: Array = []
 	for s in ships:
-		centers.append({"galaxy_id": s.galaxy_id, "tile": s.hex})
+		centers.append({"galaxy_id": s.galaxy_id, "tile": s.hex, "radius": s.sight_radius()})
 	return centers
 
 
