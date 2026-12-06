@@ -23,7 +23,6 @@ Debug export APKs (`docs/ANDROID_BUILD.md` §12): the `version/code`/`version/na
 ## Compaction
 - If the user asks to compact the conversation, run the OpenCode CLI bundled with the desktop app against the current session (its id is in `$env:OPENCODE_SESSION_ID`):
   `& "C:\Users\Shadow\AppData\Local\Programs\ai.opencode.desktop\resources\opencode-cli.exe" api post /api/session/$env:OPENCODE_SESSION_ID/compact --data '{}'`
-- The request runs at the next safe point. Compaction is lossy: the summary replaces older conversation while ~15k recent tokens are kept beside it. Automatic compaction near the context limit is on by default, so only compact manually when asked.
 
 ## Tests
 - The suite is in `tests/` (see `docs/DESIGN.md` §10.2).
