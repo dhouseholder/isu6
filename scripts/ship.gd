@@ -59,3 +59,18 @@ func stat(stat_name: String) -> int:
 ## it is on and its six neighbours.
 func sight_radius() -> int:
 	return 1 + stat("SENSOR")
+
+
+## How many tiles this ship can move per turn: a base speed of 1 — every
+## ship, even with no engines and no fuel — plus the SPEED sum of its
+## engines. An empty tank (fuel <= 0) leaves only the base speed.
+func speed() -> int:
+	if fuel <= 0:
+		return 1
+	return 1 + stat("SPEED")
+
+
+## Fuel burned per tile moved: the FUEL_PER_TILE sum of the fitted engines
+## (10 for both engine types). A ship with no engines burns no fuel.
+func fuel_per_tile() -> int:
+	return stat("FUEL_PER_TILE")

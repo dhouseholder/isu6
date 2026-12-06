@@ -1,5 +1,7 @@
 {
   "components": {
-    "sensor": { "SENSOR": 2, "MASS": 10 }
+    "sensor": { "SENSOR": 2, "MASS": 10 },
+    "cruiser_engine": { "SPEED": 1, "FUEL_PER_TILE": 10 },
+    "scout_engine": { "SPEED": 2, "FUEL_PER_TILE": 10 }
   }
 }
