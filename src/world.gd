@@ -44,6 +44,14 @@ var _hop_tweens: Dictionary = {}
 ## at a fixture file under user://.
 var fleet_data_path := "res://data/fleet.json"
 
+## The highest galaxy id a warp can target: warp destinations are drawn from
+## 0..WARP_MAX_GALAXY_ID, generated on demand (see ensure_galaxy).
+const WARP_MAX_GALAXY_ID := 1023
+
+## RNG for warp destinations (which galaxy, which tile). A var so tests can
+## seed it for determinism — the same pattern as fleet_data_path.
+var warp_rng := RandomNumberGenerator.new()
+
 ## The hull_type-to-scene table: which scene each hull type draws as. The
 ## Ship only carries the hull_type key (scripts/ship.gd).
 const HULL_SCENES := {
@@ -327,6 +335,9 @@ func _execute_turn() -> void:
 		# path == null: the route is blocked right now (e.g. the goal hex is
 		# occupied by another ship). The ship holds position and the order is
 		# kept; the route is retried next turn.
+	# Queued warps resolve after every standing order: the jump picks its
+	# destination now, so hexes freed by earlier moves are fair game.
+	_resolve_warps()
 	# Fleet sight is the union of every ship's radius; recompute once after
 	# all moves.
 	gm.update_fleet_sight(_fleet_centers())
@@ -344,6 +355,63 @@ func _execute_turn() -> void:
 
 func _on_end_turn_pressed() -> void:
 	turn_manager.end_player_turn()
+
+
+## The ship info panel's "Warp" button: queue the focus ship to warp at end
+## of turn to a random galaxy (0..WARP_MAX_GALAXY_ID, generated on demand).
+## Only effective for ships fitted with a warp drive. The request clears any
+## standing order — the ship is committed to leaving. Resolution happens in
+## _resolve_warps() at the end of the turn.
+func warp_focus_ship() -> void:
+	if focus_ship == null or not focus_ship.has_warp_drive() or focus_ship.warping:
+		return
+	focus_ship.warping = true
+	_clear_standing_order(focus_ship)
+	print("Warp queued: %s warps at end of turn" % focus_ship.name)
+
+
+## Resolve every queued warp, in ship-id order: the ship jumps to a random
+## galaxy id (0..WARP_MAX_GALAXY_ID, generated on demand) and lands on a
+## random valid tile there — not an asteroid field, not occupied by another
+## ship in that galaxy. The active galaxy follows the focus ship, so the
+## player arrives in the new galaxy. A ship with no valid landing tile stays
+## put (practically impossible: a galaxy holds 721 hexes and only a handful
+## of ships).
+func _resolve_warps() -> void:
+	var gm = $GalaxyManager
+	for ship in ships:
+		if not ship.warping:
+			continue
+		ship.warping = false
+		var galaxy_id := warp_rng.randi_range(0, WARP_MAX_GALAXY_ID)
+		if not gm.ensure_galaxy(galaxy_id):
+			continue
+		var tiles := _warp_tiles_in(galaxy_id)
+		if tiles.is_empty():
+			continue
+		var tile: Vector2i = HexCoords.axial_to_tile(tiles[warp_rng.randi_range(0, tiles.size() - 1)])
+		ship.galaxy_id = galaxy_id
+		ship.hex = tile
+		gm.mark_visited(tile, galaxy_id)
+		_update_ship_position(ship)
+		print("Warped to %s (%d, %d)" % [gm.galaxy_name(galaxy_id), tile.x, tile.y])
+		if ship == focus_ship:
+			gm.set_active_galaxy(galaxy_id)
+
+
+## Every valid warp landing tile in `galaxy_id`: axial positions that are
+## passable (not an asteroid field) and not occupied by another ship in that
+## galaxy. Empty when the galaxy has none (see _resolve_warps()).
+func _warp_tiles_in(galaxy_id: int) -> Array[Vector2i]:
+	var tiles: Array[Vector2i] = []
+	var systems: Dictionary = $GalaxyManager.galaxies.get(galaxy_id, {}).get("systems", {})
+	for axial: Vector2i in systems:
+		if not $GalaxyManager.is_passable_axial(axial, galaxy_id):
+			continue
+		if _ship_occupying(axial, galaxy_id) != null:
+			continue
+		tiles.append(axial)
+	return tiles
 
 
 ## The bottom-right button's handler. While an idle ship (standing_order ==
@@ -690,6 +758,9 @@ func _on_active_galaxy_changed(_galaxy_id: int) -> void:
 ## Shared by the tile context menu.
 func _try_issue_order(ship: Ship, pos: Vector2i) -> bool:
 	var gm = $GalaxyManager
+	if ship.warping:
+		print("Cannot order travel — the ship is warping at end of turn")
+		return false
 	if ship.galaxy_id != gm.active_galaxy_id:
 		print("Cannot order travel — the clicked map belongs to another galaxy")
 		return false
