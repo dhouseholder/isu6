@@ -373,8 +373,11 @@ func _on_end_turn_pressed() -> void:
 ## The ship info panel's "Warp" button: queue the focus ship to warp at end
 ## of turn to a random galaxy (0..WARP_MAX_GALAXY_ID, generated on demand).
 ## Only effective for ships fitted with a warp drive. The request clears any
-## standing order — the ship is committed to leaving. Resolution happens in
-## _resolve_warps() at the end of the turn.
+## standing order — the ship is committed to leaving, and a queued warp
+## counts as an order: it blocks new travel orders (_try_issue_order), is
+## skipped by the idle cycle (_next_idle_ship), and is cleared by Cancel
+## Orders (cancel_focus_ship_order). Resolution happens in _resolve_warps()
+## at the end of the turn.
 func warp_focus_ship() -> void:
 	if focus_ship == null or not focus_ship.has_warp_drive() or focus_ship.warping:
 		return
@@ -389,7 +392,8 @@ func warp_focus_ship() -> void:
 ## ship in that galaxy. The active galaxy follows the focus ship, so the
 ## player arrives in the new galaxy. A ship with no valid landing tile stays
 ## put (practically impossible: a galaxy holds 721 hexes and only a handful
-## of ships).
+## of ships). A queued warp is an order: the warp is resolved here and the
+## ship is idle again afterwards.
 func _resolve_warps() -> void:
 	var gm = $GalaxyManager
 	for ship in ships:
@@ -450,14 +454,15 @@ func _on_end_turn_button_pressed() -> void:
 
 ## The next idle ship the End Turn button should select: the first idle ship
 ## in roster order after _idle_cycle_last, or the first idle ship at all on a
-## fresh cycle. Null when the cycle has covered every idle ship (or none are
-## idle) — the button then ends the turn.
+## fresh cycle. A queued warp counts as an order — a warping ship is committed
+## to leaving and is skipped. Null when the cycle has covered every idle ship
+## (or none are idle) — the button then ends the turn.
 func _next_idle_ship() -> Ship:
 	var last_idx := -1
 	if _idle_cycle_last != null:
 		last_idx = ships.find(_idle_cycle_last)
 	for i in range(last_idx + 1, ships.size()):
-		if ships[i].standing_order == null:
+		if ships[i].standing_order == null and not ships[i].warping:
 			return ships[i]
 	return null
 
@@ -488,9 +493,18 @@ func _update_end_turn_button() -> void:
 
 ## The ship info panel's "Cancel Orders" button: clears the standing order
 ## of the ship the panel shows (the focus ship) and its destination
-## highlight.
+## highlight. A queued warp is an order too, so it also cancels the warp —
+## the ship is idle again and the End Turn button flips back as needed.
+## (The panel refreshes itself every frame, so the "Warping..." line clears
+## automatically.)
 func cancel_focus_ship_order() -> void:
-	if focus_ship != null and focus_ship.standing_order != null:
+	if focus_ship == null:
+		return
+	if focus_ship.warping:
+		focus_ship.warping = false
+		print("Warp cancelled: %s no longer warps at end of turn" % focus_ship.name)
+		_update_end_turn_button()
+	if focus_ship.standing_order != null:
 		_clear_standing_order(focus_ship)
 
 
