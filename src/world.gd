@@ -426,18 +426,15 @@ func _animate_hop(ship: Ship, hop_axials: Array) -> void:
 	for i in legs:
 		var to: Vector2 = hex_map.center_of(HexCoords.axial_to_tile(hop_axials[i]))
 		var dir := to - from
-		if dir != Vector2.ZERO:
-			# Per-leg turn, flare and trail aim, fired when the leg starts.
-			# Bound callables, not lambdas: a lambda would capture the loop
-			# variable.
-			if hull != null:
-				tween.tween_callback(hull.turn_toward.bind(dir, HOP_DURATION))
-				tween.tween_callback(hull.play_thrust.bind(HOP_DURATION))
-			if trail != null:
-				tween.tween_callback(_aim_trail.bind(trail, dir))
-		# Motion profile: a single-tile hop keeps the ease-out glide; a
+		# Motion profile: a single-tile hop keeps the ease-out glide. A
 		# multi-tile hop eases into the first leg, flies straight through the
-		# middle legs (linear), and eases out into the final hex.
+		# middle legs at cruise speed, and eases out into the final hex.
+		# Timing matters: a quad ease-in leg from rest covers one hex in
+		# HOP_DURATION and exits at twice its average speed, so a middle leg
+		# covering one hex at that cruise speed gets half the duration —
+		# equal durations would brake the ship ~50% at every intermediate
+		# hex. The final leg eases out from that same cruise speed.
+		var leg_duration := HOP_DURATION
 		var trans := Tween.TransitionType.TRANS_QUAD
 		var ease := Tween.EaseType.EASE_OUT
 		if legs > 1:
@@ -445,7 +442,17 @@ func _animate_hop(ship: Ship, hop_axials: Array) -> void:
 				ease = Tween.EaseType.EASE_IN
 			elif i < legs - 1:
 				trans = Tween.TransitionType.TRANS_LINEAR
-		tween.tween_property(node, "global_position", to, HOP_DURATION)\
+				leg_duration = HOP_DURATION / 2.0
+		if dir != Vector2.ZERO:
+			# Per-leg turn, flare and trail aim, fired when the leg starts.
+			# Bound callables, not lambdas: a lambda would capture the loop
+			# variable.
+			if hull != null:
+				tween.tween_callback(hull.turn_toward.bind(dir, leg_duration))
+				tween.tween_callback(hull.play_thrust.bind(leg_duration))
+			if trail != null:
+				tween.tween_callback(_aim_trail.bind(trail, dir))
+		tween.tween_property(node, "global_position", to, leg_duration)\
 			.set_trans(trans).set_ease(ease)
 		from = to
 	tween.finished.connect(func() -> void:
