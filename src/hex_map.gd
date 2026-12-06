@@ -23,6 +23,9 @@ const HOVER_COLOR := Color(1.0, 1.0, 1.0, 0.4)
 const ORDER_COLOR := Color(1.0, 0.9, 0.0, 0.7)
 const ORDER_MARKER_COLOR := Color(1.0, 0.9, 0.0, 1.0)
 const PATH_COLOR := Color(0.25, 0.55, 1.0, 0.45)
+## The selected ship's own hex: a green tint under the ship, so the tile the
+## player is ordering around is easy to find.
+const SHIP_COLOR := Color(0.2, 0.9, 0.4, 0.5)
 
 var _gm: Node
 var _tiles: Array[Vector2i] = []
@@ -34,6 +37,9 @@ var _order_target: Vector2i = Vector2i(-1, -1)
 ## its own hex up to (but excluding) the destination, which keeps the yellow
 ## highlight. Empty when there is no route to show.
 var _order_path: Array[Vector2i] = []
+## The selected ship's current hex, highlighted green; (-1, -1) when nothing
+## is selected.
+var _ship_tile: Vector2i = Vector2i(-1, -1)
 
 var _grid: Node2D
 var _overlay: Node2D
@@ -192,6 +198,13 @@ func set_order_path(tiles) -> void:
 	_overlay.queue_redraw()
 
 
+## Show the green highlight over the selected ship's hex, or clear it with
+## null. The highlight follows the ship as it moves and the selection changes.
+func set_ship_tile(tile) -> void:
+	_ship_tile = tile if tile != null else Vector2i(-1, -1)
+	_overlay.queue_redraw()
+
+
 # The fog faces and outlines: one hex per cell, tinted by fog state.
 class GridLayer extends Node2D:
 	var map: Node2D
@@ -220,8 +233,8 @@ class GridLayer extends Node2D:
 			draw_polyline(pts, oc, 1.0)
 
 
-# The hover hex, the yellow order destination and the blue ordered route, on
-# top of the system graphics.
+# The green selected-ship hex, the hover hex, the yellow order destination
+# and the blue ordered route, on top of the system graphics.
 class OverlayLayer extends Node2D:
 	var map: Node2D
 
@@ -231,6 +244,11 @@ class OverlayLayer extends Node2D:
 		# (with its marker) stay on top of the blue tiles.
 		for tile in map._order_path:
 			draw_colored_polygon(HexCoords.hex_points(HexCoords.tile_center(tile, size), size), map.PATH_COLOR)
+		# The selected ship's own hex in green, under the hover tint and the
+		# yellow destination (an order to the ship's own hex keeps its yellow).
+		var ship_tile: Vector2i = map._ship_tile
+		if ship_tile != Vector2i(-1, -1):
+			draw_colored_polygon(HexCoords.hex_points(HexCoords.tile_center(ship_tile, size), size), map.SHIP_COLOR)
 		var hovered: Vector2i = map._hovered
 		if hovered != Vector2i(-1, -1):
 			draw_colored_polygon(HexCoords.hex_points(HexCoords.tile_center(hovered, size), size), map.HOVER_COLOR)

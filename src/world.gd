@@ -100,6 +100,7 @@ func _ready() -> void:
 	if not ships.is_empty():
 		selected_ship = ships[0]
 		focus_ship = ships[0]
+	_refresh_ship_highlight()
 
 	var info_panel = $hud_CanvasLayer/SystemInfoPanel
 	hex_map.tile_clicked.connect(_on_tile_clicked)
@@ -264,6 +265,7 @@ func select_ship(ship: Ship) -> void:
 		# like the camera can snap to the new galaxy first).
 		$GalaxyManager.set_active_galaxy(ship.galaxy_id)
 	selected_ship = ship
+	_refresh_ship_highlight()
 	ship_selection_changed.emit()
 	_refresh_order_display()
 	_update_end_turn_button()
@@ -332,6 +334,8 @@ func _execute_turn() -> void:
 	# The blue route follows the selected ship's hex, so it shrinks as the
 	# ship moves along its order.
 	_refresh_order_display()
+	# The green highlight tracks the selected ship's hex as it moves.
+	_refresh_ship_highlight()
 
 	# Reset for next turn
 	turn_manager.reset_for_turn()
@@ -725,6 +729,13 @@ func _clear_standing_order(ship: Ship) -> void:
 	if ship == selected_ship:
 		_refresh_order_display()
 	_update_end_turn_button()
+
+
+## The green highlight marks the selected ship's current hex. Refreshed
+## whenever the selection changes or a turn resolves (the ship may have
+## moved); cleared when nothing is selected.
+func _refresh_ship_highlight() -> void:
+	hex_map.set_ship_tile(selected_ship.hex if selected_ship != null else null)
 
 
 ## The blue route and the yellow destination show the selected ship's order;

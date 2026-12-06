@@ -109,6 +109,7 @@ func _tests(update_golden: bool) -> Array:
 		["world: order to an unreachable hex is rejected", _test_order_rejected_when_no_route],
 		["world: cancel orders clears the active order", _test_cancel_orders_clears_order],
 		["world: the order route highlights the path in blue", _test_order_path_highlight],
+		["world: the selected ship's hex is highlighted green", _test_selected_ship_hex_highlight],
 		["world: map cells are exactly the galaxy", _test_world_cells_match_galaxy],
 		["world: background clip matches the galaxy", _test_background_clip_synced],
 		["world: clicking a tile selects its system and opens the info panel", _test_world_click_selects_and_opens_panel],
@@ -1010,6 +1011,35 @@ func _test_order_path_highlight() -> void:
 	_check(world.current_hex == target, "ship at %s, expected %s" % [world.current_hex, target])
 	_check(map._order_target == Vector2i(-1, -1), "destination highlight not cleared on arrival")
 	_check(map._order_path.is_empty(), "route not cleared on arrival")
+	world.queue_free()
+	await process_frame
+
+
+func _test_selected_ship_hex_highlight() -> void:
+	# The selected ship's own hex is highlighted green: set from the start
+	# (ship 1 is selected by default), following the selection and tracking
+	# the ship as it moves.
+	var world: Node = load("res://src/world.tscn").instantiate()
+	root.add_child(world)
+	await process_frame
+	var map: HexMap = world.get_node("hex_map")
+	_check(map._ship_tile == world.ships[0].hex, "ship 1's hex not highlighted at start: %s vs %s" % [map._ship_tile, world.ships[0].hex])
+
+	# Following the selection: ship 2 lives in galaxy 2, so selecting it
+	# switches the map and highlights its hex; selecting ship 1 back restores
+	# the highlight.
+	world.select_ship(world.ships[1])
+	_check(map._ship_tile == world.ships[1].hex, "highlight did not follow the selection to ship 2")
+	world.select_ship(world.ships[0])
+	_check(map._ship_tile == world.ships[0].hex, "highlight did not follow back to ship 1")
+
+	# The highlight tracks the ship as it moves: give ship 1 an order and end
+	# the turn.
+	world._on_move_here_pressed(Vector2i(10, -5))
+	world._on_end_turn_pressed()
+	await process_frame
+	_check(map._ship_tile == world.ships[0].hex, "highlight did not track the move: %s vs %s" % [map._ship_tile, world.ships[0].hex])
+	_check(map._ship_tile != Vector2i(-1, -1), "highlight cleared while a ship is selected")
 	world.queue_free()
 	await process_frame
 

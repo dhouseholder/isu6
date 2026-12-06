@@ -67,7 +67,7 @@ Proposed: the loop needs a reason to jump and a way to recover fuel (e.g. visiti
 - **Layout:** HUD controls are scene nodes in `src/world.tscn`, corner-anchored; ship info panel top left, system info panel 560px wide top right.
 - Clicking a tile or system never deselects the current ship; selection changes only via Fleet menu or Next Ship.
 - **System info panel** (top right): opens on clicking a hex in sight (remembered/unseen do nothing); star systems show name, type, planet, danger /5, resources, status; closes with × or Esc, or automatically when the system leaves sight; status updates on arrival.
-- Hover highlight on the hex under the mouse.
+- Hover highlight on the hex under the mouse. The selected ship's own hex is highlighted green, following the ship as it moves.
 
 ## 9. Art direction
 - **Palette** (from `gfx/isu6.png`): deep navy `#003049`, red `#D62828`, orange `#F77F00`, gold `#FCBF49`. Map uses navy space and red outlines; orange/gold proposed for UI highlights.
