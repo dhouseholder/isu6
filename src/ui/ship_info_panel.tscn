@@ -14,10 +14,10 @@ border_width_bottom = 1
 border_color = Color(1, 0, 0, 1)
 
 [node name="ShipInfoPanel" type="PanelContainer"]
-offset_left = 120.0
-offset_top = 120.0
-offset_right = 360.0
-offset_bottom = 220.0
+offset_left = 0.0
+offset_top = 0.0
+offset_right = 240.0
+offset_bottom = 100.0
 theme_override_styles/panel = SubResource("StyleBoxFlat_panel")
 script = ExtResource("1_panel")
 
