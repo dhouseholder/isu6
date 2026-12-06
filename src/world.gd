@@ -149,7 +149,7 @@ func _build_fleet() -> void:
 	for i in roster.size():
 		var entry: Dictionary = roster[i]
 		var hull_type: StringName = entry.get("hull_type", &"cruiser")
-		ships.append(Ship.new(i, entry["name"], entry["hex"], entry.get("fuel", 200), hull_type, entry.get("galaxy", 0)))
+		ships.append(Ship.new(i, entry["name"], entry["hex"], entry.get("fuel", 200), hull_type, entry.get("galaxy", 0), entry.get("components", {})))
 		var node: Node2D = _hull_scene_for(hull_type).instantiate()
 		node.name = "Ship%d" % i
 		# First child, so the trail draws behind the shadow and hull.
@@ -161,11 +161,14 @@ func _build_fleet() -> void:
 
 ## Reads the fleet roster from fleet_data_path. Each JSON entry becomes
 ## {"name": String, "hex": Vector2i, "fuel": int, "hull_type": StringName,
-## "galaxy": int}, with fuel, hull_type and galaxy defaulted when absent.
-## Returns an empty roster (and an error) if the file is missing,
-## unreadable, its "ships" list is not a valid array, or an entry names a
-## galaxy that does not exist — there is no built-in fallback, so a broken
-## roster file starts the game with no ships.
+## "galaxy": int, "components": Dictionary}, with fuel, hull_type, galaxy and
+## components defaulted when absent. Returns an empty roster (and an error) if
+## the file is missing, unreadable, its "ships" list is not a valid array, or
+## an entry names a galaxy that does not exist, carries a malformed "components"
+## loadout, or has a non-integer/negative component count — there is no
+## built-in fallback, so a broken roster file starts the game with no ships.
+## A component type the catalog does not know is logged by name and skipped;
+## the ship and the rest of its loadout are kept.
 func _load_fleet() -> Array:
 	if not FileAccess.file_exists(fleet_data_path):
 		push_error("Fleet data not found at %s — starting with no ships" % fleet_data_path)
@@ -196,14 +199,49 @@ func _load_fleet() -> Array:
 		if galaxy < 0 or galaxy >= $GalaxyManager.galaxy_count:
 			push_error("Fleet data entry has an out-of-range galaxy id %d — starting with no ships" % galaxy)
 			return []
+		var components_raw: Variant = _valid_components(entry)
+		if components_raw == null:
+			return []
+		var components: Dictionary = components_raw
 		roster.append({
 			"name": str(entry.get("name", "Ship")),
 			"hex": Vector2i(int(hex_raw[0]), int(hex_raw[1])),
 			"fuel": int(entry.get("fuel", 200)),
 			"hull_type": StringName(str(entry.get("hull_type", "cruiser"))),
 			"galaxy": galaxy,
+			"components": components,
 		})
 	return roster
+
+
+## One roster entry's "components" loadout (type -> count). An absent key is
+## an empty loadout. A non-object loadout, a count that is not a number, a
+## fractional or negative count is an invalid entry: logs and returns null so
+## the caller rejects the whole roster. A type the catalog does not know is
+## logged by name and skipped, keeping the ship and the rest of the loadout.
+func _valid_components(entry: Dictionary) -> Variant:
+	var raw: Variant = entry.get("components", {})
+	if not raw is Dictionary:
+		push_error("Fleet data entry has a non-object 'components' — starting with no ships")
+		return null
+	var components: Dictionary = {}
+	for type in raw:
+		var count_raw: Variant = raw[type]
+		if not (count_raw is int or count_raw is float):
+			push_error("Fleet data entry fits component '%s' with a non-numeric count — starting with no ships" % type)
+			return null
+		var count: int = int(count_raw)
+		if float(count_raw) != float(count):
+			push_error("Fleet data entry fits component '%s' with a fractional count — starting with no ships" % type)
+			return null
+		if count < 0:
+			push_error("Fleet data entry fits component '%s' with a negative count — starting with no ships" % type)
+			return null
+		if ComponentCatalog.stats_of(StringName(type)).is_empty():
+			push_error("Fleet data entry fits unknown component '%s' — skipping it" % type)
+			continue
+		components[StringName(type)] = count
+	return components
 
 
 ## The hull scene for a hull_type; unknown types fall back to the cruiser.

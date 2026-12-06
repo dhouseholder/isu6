@@ -21,12 +21,41 @@ var standing_order: Variant = null
 ## the world owns the hull_type-to-scene table, so the Ship never touches
 ## scene resources.
 var hull_type: StringName = &"cruiser"
+## This ship's loadout: component type -> how many of it is installed
+## ("sensor" -> 1). Counts are plain ints; the stats each type contributes
+## come from the catalog (ComponentCatalog), never stored here. An empty
+## dictionary is a ship with nothing fitted.
+var components: Dictionary = {}
 
 
-func _init(p_id: int, p_name: String, p_hex: Vector2i, p_fuel: int = 200, p_hull_type: StringName = &"cruiser", p_galaxy_id: int = 0) -> void:
+func _init(p_id: int, p_name: String, p_hex: Vector2i, p_fuel: int = 200, p_hull_type: StringName = &"cruiser", p_galaxy_id: int = 0, p_components: Dictionary = {}) -> void:
 	id = p_id
 	name = p_name
 	hex = p_hex
 	galaxy_id = p_galaxy_id
 	fuel = p_fuel
 	hull_type = p_hull_type
+	components = p_components
+
+
+## A ship's total of one stat ("SENSOR", "MASS", ...): the catalog's value
+## for each fitted component type times how many are installed. Types the
+## catalog does not know, stats they do not carry, and non-positive counts
+## all contribute 0.
+func stat(stat_name: String) -> int:
+	var total := 0
+	for type in components:
+		var count: Variant = components[type]
+		if not (count is int):
+			continue
+		if count <= 0:
+			continue
+		total += int(ComponentCatalog.stats_of(StringName(type)).get(stat_name, 0)) * count
+	return total
+
+
+## How far this ship sees into the fog, in hexes: one hex of own presence
+## plus its sensors (SENSOR sum). A ship with no sensors still sees the hex
+## it is on and its six neighbours.
+func sight_radius() -> int:
+	return 1 + stat("SENSOR")
