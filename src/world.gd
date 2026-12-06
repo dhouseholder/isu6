@@ -47,14 +47,13 @@ var _hop_tweens: Dictionary = {}
 ## RNG, no gameplay state.
 const WARP_FADE_DURATION := 0.75
 const WARP_PAUSE_DURATION := 0.6
-## A ring's collapse time in seconds; slightly longer than the fade so the
-## flash lingers a beat past the ship.
+## A ring's collapse or expansion time in seconds; slightly longer than the
+## fade so the flash lingers a beat past the ship.
 const WARP_RING_DURATION := 1.05
-## A ring's radius in px: it starts on the edges of the tile (tiles are 48 px
-## across, so the hex reaches 24 px from its center) and collapses down to
-## zero through the animation.
-const WARP_RING_START_RADIUS := 24.0
-const WARP_RING_END_RADIUS := 0.0
+## A ring's radius in px at the edge of the tile (tiles are 48 px across, so
+## the hex reaches 24 px from its center): the departure ring collapses from
+## there down to zero, the arrival ring expands from zero up to there.
+const WARP_RING_TILE_RADIUS := 24.0
 
 ## One pending warp animation per ship (keyed by the ship, mirroring
 ## _hop_tweens): {"tween": Tween, "galaxy_id": int, "tile": Vector2i} — the
@@ -679,7 +678,7 @@ func _land_warp_swap(ship: Ship) -> void:
 	var node := _ship_node(ship)
 	if node != null:
 		node.global_position = hex_map.center_of(entry["tile"])
-		_spawn_warp_ring(node.global_position)
+		_spawn_warp_ring(node.global_position, true)
 	$GalaxyManager.set_active_galaxy(entry["galaxy_id"])
 
 
@@ -722,20 +721,24 @@ func _on_warp_anim_finished(ship: Ship, tween: Tween) -> void:
 		node.modulate.a = 1.0
 
 
-## One warp flash ring: a collapsing blue circle at `at`, its radius shrinking
-## from the tile's edges down to zero while its alpha falls, freed when the
-## collapse finishes. Purely visual, self-contained (src/warp_ring.gd does
-## the drawing); spawned at the departure and arrival hexes of a warp (see
-## _animate_warp).
-func _spawn_warp_ring(at: Vector2) -> void:
+## One warp flash ring at `at`, freed when its tween finishes. The departure
+## ring collapses: its radius shrinks from the tile's edges down to zero
+## while its alpha falls. The arrival ring (expanding) reverses that: it
+## expands from zero out to the tile's edges, also fading as it goes so it
+## vanishes just as it reaches full size. Purely visual, self-contained
+## (src/warp_ring.gd does the drawing); spawned at the departure and arrival
+## hexes of a warp (see _animate_warp and _land_warp_swap).
+func _spawn_warp_ring(at: Vector2, expanding := false) -> void:
+	var from_radius := 0.0 if expanding else WARP_RING_TILE_RADIUS
+	var to_radius := WARP_RING_TILE_RADIUS if expanding else 0.0
 	var ring := WarpRing.new()
 	ring.name = "WarpRing"
 	ring.global_position = at
-	ring.radius = WARP_RING_START_RADIUS
+	ring.radius = from_radius
 	add_child(ring)
 	var tween := ring.create_tween()
 	tween.set_parallel(true)
-	tween.tween_property(ring, "radius", WARP_RING_END_RADIUS, WARP_RING_DURATION)
+	tween.tween_property(ring, "radius", to_radius, WARP_RING_DURATION)
 	tween.tween_property(ring, "alpha", 0.0, WARP_RING_DURATION)
 	tween.finished.connect(ring.queue_free)
 
