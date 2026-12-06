@@ -23,6 +23,7 @@ const TILE_SIZE := Vector2(48, 48)
 @export var galaxy_seed: int = 42
 
 ## How many galaxies generate_and_apply() generates and holds (ids 0..N-1).
+## More can be generated on demand at runtime with ensure_galaxy().
 @export var galaxy_count: int = 2
 
 var generator := GalaxyGenerator.new()
@@ -75,12 +76,27 @@ func generate_and_apply(seed_value: int) -> void:
 	galaxies = {}
 	_visible_axials = {}
 	for galaxy_id in galaxy_count:
-		var derived_seed: int = GalaxyGenerator.seed_for_galaxy(seed_value, galaxy_id)
-		var galaxy: Dictionary = generator.generate_galaxy(derived_seed, galaxy_id)
-		galaxy["id"] = galaxy_id
-		galaxy["name"] = "Galaxy %d" % (galaxy_id + 1)
-		galaxies[galaxy_id] = galaxy
+		ensure_galaxy(galaxy_id)
 	active_galaxy_id = 0
+
+
+## Generates and holds the galaxy with `galaxy_id` if it does not exist yet —
+## the on-demand path a future warp mechanic uses to open new galaxies at
+## runtime. Idempotent: an existing galaxy is returned untouched. The seed is
+## derived with GalaxyGenerator.seed_for_galaxy() from the manager's own
+## `galaxy_seed`, so the same id always generates the same galaxy. Returns
+## false for negative ids (ids are 0..N); the galaxy is not made active.
+func ensure_galaxy(galaxy_id: int) -> bool:
+	if galaxy_id < 0:
+		return false
+	if has_galaxy(galaxy_id):
+		return true
+	var derived_seed: int = GalaxyGenerator.seed_for_galaxy(galaxy_seed, galaxy_id)
+	var galaxy: Dictionary = generator.generate_galaxy(derived_seed, galaxy_id)
+	galaxy["id"] = galaxy_id
+	galaxy["name"] = "Galaxy %d" % (galaxy_id + 1)
+	galaxies[galaxy_id] = galaxy
+	return true
 
 
 ## True once a galaxy with this id has been generated.
