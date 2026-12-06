@@ -141,6 +141,7 @@ func _tests(update_golden: bool) -> Array:
 		["fleet: selecting a ship switches the active galaxy", _test_select_ship_switches_active_galaxy],
 		["fleet: ship nodes follow the active galaxy", _test_ship_nodes_follow_active_galaxy],
 		["fleet: _load_fleet validates the galaxy id", _test_load_fleet_rejects_bad_galaxy],
+		["world: the hop animation cruises through intermediate hexes", _test_hop_cruises_through_intermediate_hexes],
 		["components: catalog loads and skips malformed entries", _test_component_catalog],
 		["components: stats_of cache, unknown types, missing file", _test_component_catalog_stats_of],
 		["ship: components stat() aggregation and sight_radius()", _test_ship_components],
@@ -1970,6 +1971,70 @@ func _test_load_fleet_rejects_bad_galaxy() -> void:
 	roster = world._load_fleet()
 	_check(roster.is_empty(), "negative galaxy id accepted: %s" % [roster])
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(tmp))
+	world.queue_free()
+	await process_frame
+
+
+func _test_hop_cruises_through_intermediate_hexes() -> void:
+	# Regression test for the fixed open bug: ships visibly decelerated
+	# through every intermediate hex of a multi-tile hop. The first leg eases
+	# in from rest over HOP_DURATION and exits at twice its average speed
+	# (the cruise speed), so the middle legs must cover one hex at that
+	# cruise speed — which takes half the duration. Equal durations (the bug)
+	# run the middle legs at half the cruise speed, so the ship appears to
+	# brake at each waypoint.
+	var world: Node = await _make_world()
+	for i in 20:  # settle the tree so the first tween frame has a normal delta
+		await process_frame
+	var ship: Ship = world.ships[0]
+	var node: Node2D = world._ship_node(ship)
+	var map: HexMap = world.get_node("hex_map")
+	var start_axial: Vector2i = HexCoords.tile_to_axial(ship.hex)
+	# Three collinear steps: the path is one straight line, so a frame's
+	# distance from the start is its distance along the path and the leg
+	# boundaries are unambiguous.
+	var steps: Array = [
+		start_axial + Vector2i(1, 0),
+		start_axial + Vector2i(2, 0),
+		start_axial + Vector2i(3, 0),
+	]
+	var waypoints: Array = []
+	for a in steps:
+		waypoints.append(map.center_of(HexCoords.axial_to_tile(a)))
+	var start_pos: Vector2 = node.global_position
+	var leg_dist: float = start_pos.distance_to(waypoints[0])
+	_check(leg_dist > 0.0, "fixture: the first waypoint should differ from the start, got %s" % [waypoints[0]])
+	var cruise: float = 2.0 * leg_dist / world.HOP_DURATION
+	world._animate_hop(ship, steps)
+	# Sample the node's distance from the start each frame until the tween
+	# finishes, keeping the first/last sample inside the middle-leg window
+	# [1.1, 1.9] * leg_dist — strictly inside leg 2 (the middle leg), so the
+	# distance-over-time slope there is the middle leg's speed.
+	var dist0 := -1.0
+	var dist1 := -1.0
+	var t0 := -1.0
+	var t1 := -1.0
+	for f in 200:
+		await process_frame
+		var now := float(Time.get_ticks_usec()) / 1e6
+		var dist: float = node.global_position.distance_to(start_pos)
+		if dist >= leg_dist * 1.1 and dist <= leg_dist * 1.9:
+			if dist0 < 0.0:
+				dist0 = dist
+				t0 = now
+			dist1 = dist
+			t1 = now
+		if not world._hop_tweens.has(node):
+			break
+	_check(node.global_position.distance_to(waypoints[2]) < 1.0,
+			"hop ended at %s, expected the last waypoint %s" % [node.global_position, waypoints[2]])
+	var in_window := _check(dist0 >= 0.0, "ship never crossed the middle-leg distance window")
+	if in_window:
+		# The middle leg is linear, so its speed is constant: ~1.0x cruise
+		# with matched leg durations, ~0.5x with the old equal durations.
+		var mid_speed: float = (dist1 - dist0) / (t1 - t0)
+		_check(mid_speed > cruise * 0.8,
+				"middle-leg speed %.1f px/s is below the cruise speed %.1f px/s: the ship brakes through intermediate hexes" % [mid_speed, cruise])
 	world.queue_free()
 	await process_frame
 
