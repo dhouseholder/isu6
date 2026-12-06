@@ -45,11 +45,11 @@ var _hop_tweens: Dictionary = {}
 ## out with a ring at the departure hex, a beat of darkness, swap, then fade
 ## the node back in at the destination with a second ring. Purely visual: no
 ## RNG, no gameplay state.
-const WARP_FADE_DURATION := 0.25
-const WARP_PAUSE_DURATION := 0.2
+const WARP_FADE_DURATION := 0.75
+const WARP_PAUSE_DURATION := 0.6
 ## A ring's expansion time in seconds; slightly longer than the fade so the
 ## flash lingers a beat past the ship.
-const WARP_RING_DURATION := 0.35
+const WARP_RING_DURATION := 1.05
 ## A ring's radius in px: it starts as a small flash around the ship and
 ## expands to about one and a half hexes (tiles are 48 px across).
 const WARP_RING_START_RADIUS := 8.0
