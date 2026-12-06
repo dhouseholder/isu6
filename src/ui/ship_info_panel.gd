@@ -1,7 +1,8 @@
 # ship_info_panel.gd
 # Pinned HUD panel (top left) showing the focus ship (the last ship
-# selected): name, galaxy, tile coordinates, fuel gauge and current order,
-# plus a Cancel Orders button that clears the focus ship's standing order.
+# selected): name, galaxy, tile coordinates, fuel gauge, current order and
+# installed components, plus a Cancel Orders button that clears the focus
+# ship's standing order.
 # Persists after deselection, like the old fuel bar; it only hides before any
 # ship has ever been selected. No close button, no Esc handling.
 extends PanelContainer
@@ -10,6 +11,7 @@ extends PanelContainer
 @onready var coords_label: Label = $Margin/VBox/Coords
 @onready var fuel_bar: ProgressBar = $Margin/VBox/FuelBar
 @onready var order_label: Label = $Margin/VBox/Order
+@onready var components_label: Label = $Margin/VBox/Components
 @onready var cancel_orders_button: Button = $Margin/VBox/CancelOrders
 
 
@@ -35,6 +37,22 @@ func _process(_delta) -> void:
 	fuel_bar.value = world.focus_ship.fuel
 	var order = world.focus_ship.standing_order
 	order_label.text = "Travel to (%d, %d)" % [order.x, order.y] if order != null else "IDLE"
+	components_label.text = _components_line(world.focus_ship)
+
+
+## The ship's loadout as one "type ×count" per installed component,
+## comma-separated (only entries with a count of at least 1 are listed), or
+## "Components: none" when it has nothing installed.
+func _components_line(ship: Ship) -> String:
+	var parts: PackedStringArray = []
+	for type in ship.components:
+		var count: int = ship.components[type]
+		if count < 1:
+			continue
+		parts.append("%s ×%d" % [type, count])
+	if parts.is_empty():
+		return "Components: none"
+	return "Components: " + ", ".join(parts)
 
 
 ## Clears the focus ship's standing order (the World clears the highlight

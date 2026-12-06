@@ -108,6 +108,7 @@ func _tests(update_golden: bool) -> Array:
 		["world: order to an asteroid field is rejected", _test_order_rejected_on_asteroid_field],
 		["world: order to an unreachable hex is rejected", _test_order_rejected_when_no_route],
 		["world: cancel orders clears the active order", _test_cancel_orders_clears_order],
+		["world: the order route highlights the path in blue", _test_order_path_highlight],
 		["world: map cells are exactly the galaxy", _test_world_cells_match_galaxy],
 		["world: background clip matches the galaxy", _test_background_clip_synced],
 		["world: clicking a tile selects its system and opens the info panel", _test_world_click_selects_and_opens_panel],
@@ -119,6 +120,9 @@ func _tests(update_golden: bool) -> Array:
 		["world: fuel costs repeat for the same seed and differ across seeds", _test_fuel_repeats_and_differs],
 		["sight: radius 3 is visible, the rest unseen", _test_sight_initial],
 		["sight: hexes left behind stay seen", _test_sight_remembers],
+		["sight: two ships with different sensors see different discs", _test_sight_per_ship_discs],
+		["sight: moving a ship updates only its own disc", _test_sight_move_updates_own_disc],
+		["sight: a sensorless ship sees a radius-1 disc", _test_sight_sensorless_radius_one],
 		["sight: moving in one galaxy leaves the other's fog intact", _test_move_one_galaxy_leaves_the_other],
 		["sight: only visible systems can be selected", _test_sight_gates_clicks],
 		["sight: panel closes when its system leaves sight", _test_sight_closes_panel],
@@ -632,7 +636,7 @@ func _test_applier_per_galaxy_fog() -> void:
 	var center := HexCoords.axial_to_tile(Vector2i.ZERO)  # exists in both galaxies
 
 	# Sight from a galaxy-1 center touches galaxy 1 only.
-	applier.update_fleet_sight([{"galaxy_id": 1, "tile": center}])
+	applier.update_fleet_sight([{"galaxy_id": 1, "tile": center, "radius": 3}])
 	var g0_explored := 0
 	for axial in g0:
 		if g0[axial].explored:
@@ -644,7 +648,7 @@ func _test_applier_per_galaxy_fog() -> void:
 
 	# A center in a galaxy that does not exist is ignored, and the explored
 	# memory of galaxy 1 survives with no ship in it: seen, not unseen.
-	applier.update_fleet_sight([{"galaxy_id": 7, "tile": center}])
+	applier.update_fleet_sight([{"galaxy_id": 7, "tile": center, "radius": 3}])
 	_check(applier.fog_at_axial(Vector2i.ZERO, 1) == applier.Fog.SEEN, "galaxy 1 should remember its explored hexes")
 	_check(applier.fog_at_axial(Vector2i.ZERO) == applier.Fog.UNSEEN, "galaxy 0 should still be unseen")
 
@@ -936,6 +940,75 @@ func _test_cancel_orders_clears_order() -> void:
 	await process_frame
 
 
+func _test_order_path_highlight() -> void:
+	# The selected ship's standing order is drawn as a blue route: the tiles
+	# it will travel through, starting at its own hex and stopping before the
+	# destination (which keeps the yellow highlight). The route shortens as
+	# the ship moves, follows the selection, and clears when the order is
+	# cancelled or fulfilled.
+	var world: Node = load("res://src/world.tscn").instantiate()
+	root.add_child(world)
+	await process_frame
+	world.select_ship(world.ships[0])  # orders are per selected ship
+	var map: HexMap = world.get_node("hex_map")
+	var start: Vector2i = world.current_hex
+	var target := Vector2i(10, -5)
+	var dist: int = HexCoords.distance(HexCoords.tile_to_axial(start), HexCoords.tile_to_axial(target))
+	_check(dist == 10, "fixture: start is %d hexes from target, expected 10" % dist)
+
+	world._on_move_here_pressed(target)
+	_check(world.standing_order == target, "order not set to %s" % [target])
+	_check(map._order_target == target, "destination not highlighted")
+	var route: Array = map._order_path
+	_check(route.size() == dist, "route has %d tiles, expected %d" % [route.size(), dist])
+	_check(route.size() > 0 and route[0] == start, "route does not start at the ship's hex")
+	_check(route.size() > 0 and HexCoords.distance(HexCoords.tile_to_axial(route[route.size() - 1]), HexCoords.tile_to_axial(target)) == 1,
+		"route does not end one hex from the destination")
+	_check(not route.has(target), "route includes the destination hex")
+	var contiguous := true
+	for i in range(1, route.size()):
+		if HexCoords.distance(HexCoords.tile_to_axial(route[i]), HexCoords.tile_to_axial(route[i - 1])) != 1:
+			contiguous = false
+			break
+	_check(contiguous, "route tiles are not hex-adjacent")
+
+	# One turn: the ship moves one hex and the route shrinks from the front.
+	world._on_end_turn_pressed()
+	await process_frame
+	_check(world.current_hex != start, "ship did not move")
+	_check(map._order_path.size() == dist - 1, "route has %d tiles after one turn, expected %d" % [map._order_path.size(), dist - 1])
+	_check(map._order_path.size() > 0 and map._order_path[0] == world.current_hex, "route does not start at the ship's new hex")
+
+	# Cancel Orders clears the route along with the order.
+	world.cancel_focus_ship_order()
+	_check(map._order_path.is_empty(), "route not cleared with the order")
+
+	# A new order draws the route again; it follows the selection: ship 2 is
+	# idle, so switching to it clears the route and back restores it.
+	world._on_move_here_pressed(target)
+	_check(map._order_path.size() == dist - 1, "route not drawn for the new order")
+	world.select_ship(world.ships[1])
+	_check(map._order_path.is_empty(), "route still shown for ship 2 (no order)")
+	world.select_ship(world.ships[0])
+	_check(map._order_path.size() == dist - 1, "route not restored for ship 1")
+
+	# The route keeps shrinking until the ship arrives; on arrival the order,
+	# the destination highlight and the route all clear.
+	var turns := 1
+	while world.standing_order != null and turns < 30:
+		world._on_end_turn_pressed()
+		await process_frame
+		turns += 1
+		var d: int = HexCoords.distance(HexCoords.tile_to_axial(world.current_hex), HexCoords.tile_to_axial(target))
+		_check(map._order_path.size() == d, "after %d turns the route has %d tiles, expected %d" % [turns, map._order_path.size(), d])
+	_check(turns == 10, "trip took %d turns, expected 10" % turns)
+	_check(world.current_hex == target, "ship at %s, expected %s" % [world.current_hex, target])
+	_check(map._order_target == Vector2i(-1, -1), "destination highlight not cleared on arrival")
+	_check(map._order_path.is_empty(), "route not cleared on arrival")
+	world.queue_free()
+	await process_frame
+
+
 func _test_world_cells_match_galaxy() -> void:
 	# In the real scene the map cells are exactly the galaxy hexes, once each:
 	# no stray hand-painted tiles the player could walk onto outside the
@@ -1204,19 +1277,23 @@ func _make_world() -> Node:
 func _test_sight_initial() -> void:
 	var world: Node = await _make_world()
 	var gm = world.get_node("GalaxyManager")
-	# Fleet sight is per galaxy: each ship's radius-3 disc is visible only in
-	# its own galaxy, and each galaxy's explored flags come only from the
-	# ships in it. Seed 42 fixtures: ship 1 in galaxy 0, ship 2 in galaxy
-	# 1, and both discs sit fully inside the map, so each galaxy shows exactly
-	# one 37-hex disc.
+	# Fleet sight is per ship: each ship's own sight_radius() disc (1 + its
+	# SENSOR sum) is visible only in its own galaxy, and each galaxy's explored
+	# flags come only from the ships in it. Seed 42 fixtures: ship 1 (one
+	# sensor, radius 3) in galaxy 0, ship 2 (no components, radius 1) in galaxy
+	# 1, and both discs sit fully inside the map.
 	for i in world.ships.size():
 		var s: Ship = world.ships[i]
 		var center := HexCoords.tile_to_axial(s.hex)
+		var radius: int = s.sight_radius()
 		var galaxy: Dictionary = gm.galaxies[s.galaxy_id]
 		var bad := []
 		var visible := 0
+		var expected := 0
 		for axial in galaxy["systems"]:
-			var in_sight: bool = HexCoords.distance(center, axial) <= gm.SIGHT_RADIUS
+			var in_sight: bool = HexCoords.distance(center, axial) <= radius
+			if in_sight:
+				expected += 1
 			var fog: int = gm.fog_at_axial(axial, s.galaxy_id)
 			var want: int = gm.Fog.VISIBLE if in_sight else gm.Fog.UNSEEN
 			if fog != want:
@@ -1228,7 +1305,11 @@ func _test_sight_initial() -> void:
 			elif galaxy["systems"][axial].explored:
 				bad.append([axial, "explored outside the own-galaxy disc"])
 		_check(bad.is_empty(), "galaxy %d: wrong fog for %d hexes, first %s" % [s.galaxy_id, bad.size(), bad.slice(0, 3)])
-		_check(visible == 37, "galaxy %d: %d hexes visible, expected 37 (ship %d's radius-3 disc)" % [s.galaxy_id, visible, i + 1])
+		_check(visible == expected, "galaxy %d: %d hexes visible, expected %d (ship %d's radius-%d disc)" % [s.galaxy_id, visible, expected, i + 1, radius])
+	# The shipped loadouts: ship 1's sensor gives radius 3, ship 2's empty
+	# loadout gives radius 1.
+	_check(world.ships[0].sight_radius() == 3 and world.ships[1].sight_radius() == 1,
+			"sight radii should be 3 and 1, got %d and %d" % [world.ships[0].sight_radius(), world.ships[1].sight_radius()])
 	world.queue_free()
 	await process_frame
 
@@ -1237,18 +1318,20 @@ func _test_sight_remembers() -> void:
 	var world: Node = await _make_world()
 	var gm = world.get_node("GalaxyManager")
 	# Ship 1 moves two hexes north in galaxy 0 (ship 2 is in galaxy 1 and
-	# never touches this galaxy's fog).
+	# never touches this galaxy's fog). The disc is ship 1's own radius (3:
+	# one sensor).
 	var start := HexCoords.tile_to_axial(world.current_hex)
 	await _press_move("move_north", world)
 	await _press_move("move_north", world)
 	var now := HexCoords.tile_to_axial(world.current_hex)
 	_check(HexCoords.distance(start, now) == 2, "expected to be 2 hexes from the start, at %s" % [now])
+	var radius: int = world.selected_ship.sight_radius()
 	var counts := {gm.Fog.UNSEEN: 0, gm.Fog.SEEN: 0, gm.Fog.VISIBLE: 0}
 	var bad := []
 	for axial in gm.galaxy_data["systems"]:
-		var near_now: bool = HexCoords.distance(now, axial) <= gm.SIGHT_RADIUS
-		var seen_before: bool = HexCoords.distance(start, axial) <= gm.SIGHT_RADIUS
-		var mid: bool = HexCoords.distance(start + (now - start) / 2, axial) <= gm.SIGHT_RADIUS
+		var near_now: bool = HexCoords.distance(now, axial) <= radius
+		var seen_before: bool = HexCoords.distance(start, axial) <= radius
+		var mid: bool = HexCoords.distance(start + (now - start) / 2, axial) <= radius
 		var want: int = gm.Fog.VISIBLE if near_now else (gm.Fog.SEEN if (seen_before or mid) else gm.Fog.UNSEEN)
 		var fog: int = gm.fog_at_axial(axial)
 		counts[fog] += 1
@@ -1256,6 +1339,86 @@ func _test_sight_remembers() -> void:
 			bad.append([axial, want, fog])
 	_check(bad.is_empty(), "wrong fog for %d hexes, first %s" % [bad.size(), bad.slice(0, 3)])
 	_check(counts[gm.Fog.SEEN] > 0, "nothing remembered after moving: %s" % [counts])
+	world.queue_free()
+	await process_frame
+
+
+## Two ships in one galaxy with different sensors: each ship's disc uses its
+## own sight_radius() (1 + SENSOR sum), so the fleet's union of discs differs
+## from either disc alone — ship A (one sensor) sees a 37-hex disc, sensorless
+## ship B only its own 7.
+func _test_sight_per_ship_discs() -> void:
+	var applier := _make_applier()
+	var a := Ship.new(0, "A", HexCoords.axial_to_tile(Vector2i(0, 0)), 200, &"cruiser", 0, {&"sensor": 1})
+	var b := Ship.new(1, "B", HexCoords.axial_to_tile(Vector2i(6, 0)), 200, &"scout", 0, {})
+	applier.update_fleet_sight([
+		{"galaxy_id": 0, "tile": a.hex, "radius": a.sight_radius()},
+		{"galaxy_id": 0, "tile": b.hex, "radius": b.sight_radius()},
+	])
+	var a_axial := HexCoords.tile_to_axial(a.hex)
+	var b_axial := HexCoords.tile_to_axial(b.hex)
+	_check(a.sight_radius() == 3 and b.sight_radius() == 1, "radii should be 3 and 1, got %d and %d" % [a.sight_radius(), b.sight_radius()])
+	# Both ships' own hexes are visible, and each disc is the full size its
+	# radius implies (every hex of the galaxy holds a system).
+	_check(applier.fog_at_axial(a_axial) == applier.Fog.VISIBLE, "ship A's own hex should be visible")
+	_check(applier.fog_at_axial(b_axial) == applier.Fog.VISIBLE, "ship B's own hex should be visible")
+	_check(applier.fog_at_axial(a_axial + Vector2i(2, 0)) == applier.Fog.VISIBLE, "a hex 2 steps from A should be in its radius-3 disc")
+	_check(applier.fog_at_axial(b_axial + Vector2i(1, 0)) == applier.Fog.VISIBLE, "a hex 1 step from B should be in its radius-1 disc")
+	# B's disc stops at its neighbours: a hex 2 steps from B is outside it,
+	# and far outside A's disc too.
+	_check(applier.fog_at_axial(b_axial + Vector2i(2, 0)) == applier.Fog.UNSEEN, "a hex 2 steps from B should be outside its radius-1 disc")
+	var visible := 0
+	for axial in applier.galaxy_data["systems"]:
+		if applier.fog_at_axial(axial) == applier.Fog.VISIBLE:
+			visible += 1
+	_check(visible == 44, "the union disc should hold 37 + 7 = 44 hexes, got %d" % visible)
+	applier.free()
+
+
+## Moving one ship updates its own disc only: the other ship's disc stays
+## exactly where it was, and the mover's old far hexes drop to remembered
+## (seen) instead of visible.
+func _test_sight_move_updates_own_disc() -> void:
+	var applier := _make_applier()
+	var a := Ship.new(0, "A", HexCoords.axial_to_tile(Vector2i(0, 0)), 200, &"cruiser", 0, {&"sensor": 1})
+	var b := Ship.new(1, "B", HexCoords.axial_to_tile(Vector2i(6, 0)), 200, &"scout", 0, {})
+	var b_axial := HexCoords.tile_to_axial(b.hex)
+	applier.update_fleet_sight([
+		{"galaxy_id": 0, "tile": a.hex, "radius": a.sight_radius()},
+		{"galaxy_id": 0, "tile": b.hex, "radius": b.sight_radius()},
+	])
+	# A moves two hexes east: its new disc is centred there, its old far edge
+	# (3 steps west of the start) is now remembered, B's disc is untouched.
+	var new_axial := Vector2i(2, 0)
+	applier.update_fleet_sight([
+		{"galaxy_id": 0, "tile": HexCoords.axial_to_tile(new_axial), "radius": a.sight_radius()},
+		{"galaxy_id": 0, "tile": b.hex, "radius": b.sight_radius()},
+	])
+	_check(applier.fog_at_axial(new_axial) == applier.Fog.VISIBLE, "A's new hex should be visible")
+	_check(applier.fog_at_axial(Vector2i(-3, 0)) == applier.Fog.SEEN, "A's old far hex should be remembered, not visible")
+	_check(applier.fog_at_axial(b_axial) == applier.Fog.VISIBLE, "B's own hex should still be visible")
+	_check(applier.fog_at_axial(b_axial + Vector2i(1, 0)) == applier.Fog.VISIBLE, "B's disc should be unchanged by A's move")
+	_check(applier.fog_at_axial(Vector2i(8, 0)) == applier.Fog.UNSEEN, "a hex beyond both discs should stay unseen")
+	applier.free()
+
+
+## A ship with no sensors sees a radius-1 disc: its own hex and its six
+## neighbours, nothing further. Ship 2 of the shipped roster has an empty
+## loadout, so galaxy 1's visible hexes are exactly that disc.
+func _test_sight_sensorless_radius_one() -> void:
+	var world: Node = await _make_world()
+	var gm = world.get_node("GalaxyManager")
+	var s: Ship = world.ships[1]
+	_check(s.components.is_empty(), "fixture: ship 2 should have no components, got %s" % [s.components])
+	_check(s.sight_radius() == 1, "ship 2's sight radius should be 1, got %d" % s.sight_radius())
+	var own := HexCoords.tile_to_axial(s.hex)
+	var visible := []
+	for axial in gm.galaxies[1]["systems"]:
+		if gm.fog_at_axial(axial, 1) == gm.Fog.VISIBLE:
+			visible.append(axial)
+	_check(visible.size() == 7 and visible.has(own),
+			"ship 2 should see exactly its radius-1 disc (7 hexes incl. %s), got %s" % [own, visible])
+	_check(gm.fog_at_axial(own + Vector2i(2, 0), 1) == gm.Fog.UNSEEN, "a hex 2 steps from ship 2 should be unseen")
 	world.queue_free()
 	await process_frame
 
@@ -1483,19 +1646,24 @@ func _test_fleet_fuel_gauge() -> void:
 	await process_frame
 	var bar: ProgressBar = world.get_node("hud_CanvasLayer/ShipInfoPanel/Margin/VBox/FuelBar")
 	var coords_label: Label = world.get_node("hud_CanvasLayer/ShipInfoPanel/Margin/VBox/Coords")
+	var components_label: Label = world.get_node("hud_CanvasLayer/ShipInfoPanel/Margin/VBox/Components")
 	# Ship 1 is selected by default, so the gauge shows from the start.
 	_check(bar.visible, "fuel gauge not showing for the default selection")
 	_check(int(bar.value) == world.ships[0].fuel, "gauge %s != ship 1 fuel %d" % [bar.value, world.ships[0].fuel])
 	_check(coords_label.text == "Galaxy 1  (10, 5)", "coords line '%s'" % coords_label.text)
+	_check(components_label.text == "Components: sensor ×1", "components line '%s'" % components_label.text)
 	world.select_ship(world.ships[1])
 	await process_frame
 	_check(int(bar.value) == world.ships[1].fuel, "gauge %s != ship 2 fuel %d" % [bar.value, world.ships[1].fuel])
 	_check(coords_label.text == "Galaxy 2  (12, 1)", "coords line '%s'" % coords_label.text)
+	# Ship 2 has no loadout, so its line reads "none".
+	_check(components_label.text == "Components: none", "components line '%s'" % components_label.text)
 	# Deselecting keeps the focus (and the gauge) on the last selected ship.
 	world.select_ship(null)
 	await process_frame
 	_check(bar.visible, "fuel gauge should stay visible for the last selected ship")
 	_check(int(bar.value) == world.ships[1].fuel, "gauge %s != ship 2 fuel %d after deselect" % [bar.value, world.ships[1].fuel])
+	_check(components_label.text == "Components: none", "components line '%s' after deselect" % components_label.text)
 	world.queue_free()
 	await process_frame
 

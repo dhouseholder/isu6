@@ -22,6 +22,7 @@ const UNSEEN_OUTLINE_STRENGTH := 0.35
 const HOVER_COLOR := Color(1.0, 1.0, 1.0, 0.4)
 const ORDER_COLOR := Color(1.0, 0.9, 0.0, 0.7)
 const ORDER_MARKER_COLOR := Color(1.0, 0.9, 0.0, 1.0)
+const PATH_COLOR := Color(0.25, 0.55, 1.0, 0.45)
 
 var _gm: Node
 var _tiles: Array[Vector2i] = []
@@ -29,6 +30,10 @@ var _tiles: Array[Vector2i] = []
 var _fog: Array[int] = []
 var _hovered: Vector2i = Vector2i(-1, -1)
 var _order_target: Vector2i = Vector2i(-1, -1)
+## The selected ship's ordered route: the tiles it will travel through, from
+## its own hex up to (but excluding) the destination, which keeps the yellow
+## highlight. Empty when there is no route to show.
+var _order_path: Array[Vector2i] = []
 
 var _grid: Node2D
 var _overlay: Node2D
@@ -175,6 +180,18 @@ func set_order_target(tile) -> void:
 	_overlay.queue_redraw()
 
 
+## Show the blue route of the selected ship's standing order: `tiles` are the
+## hexes the ship will travel through, starting at its own hex and stopping
+## before the destination (which keeps the yellow highlight). Null or empty
+## clears the route.
+func set_order_path(tiles) -> void:
+	_order_path = []
+	if tiles != null:
+		for t in tiles:
+			_order_path.append(t)
+	_overlay.queue_redraw()
+
+
 # The fog faces and outlines: one hex per cell, tinted by fog state.
 class GridLayer extends Node2D:
 	var map: Node2D
@@ -203,13 +220,17 @@ class GridLayer extends Node2D:
 			draw_polyline(pts, oc, 1.0)
 
 
-# The hover hex and the yellow order destination, on top of the system
-# graphics.
+# The hover hex, the yellow order destination and the blue ordered route, on
+# top of the system graphics.
 class OverlayLayer extends Node2D:
 	var map: Node2D
 
 	func _draw() -> void:
 		var size: Vector2 = map.TILE_SIZE
+		# The ordered route first, so the hover tint and the yellow destination
+		# (with its marker) stay on top of the blue tiles.
+		for tile in map._order_path:
+			draw_colored_polygon(HexCoords.hex_points(HexCoords.tile_center(tile, size), size), map.PATH_COLOR)
 		var hovered: Vector2i = map._hovered
 		if hovered != Vector2i(-1, -1):
 			draw_colored_polygon(HexCoords.hex_points(HexCoords.tile_center(hovered, size), size), map.HOVER_COLOR)
