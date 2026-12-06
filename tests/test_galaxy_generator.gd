@@ -156,6 +156,7 @@ func _tests(update_golden: bool) -> Array:
 		["warp: the Warp button queues the focus ship", _test_warp_button],
 		["components: the ship info panel's Components button opens the components screen", _test_components_panel],
 		["warp: the warp resolves at end of turn into a generated galaxy", _test_warp_resolves_at_end_of_turn],
+		["warp: the galaxy swap is deferred behind the warp animation", _test_warp_animation_timing],
 		["pathfinder: straight line, determinism, start == goal", _test_path_straight_line],
 		["pathfinder: detours around blocked hexes", _test_path_detour],
 		["pathfinder: impassable and enclosed goals give null", _test_path_unreachable],
@@ -2447,6 +2448,18 @@ func _test_components_panel() -> void:
 	await process_frame
 
 
+## Awaits frames until `pred` returns true, or until `timeout_ms` of wall
+## clock has passed; returns whether the condition landed. Tweens advance
+## with real time (headless included), so the cap is wall clock, not frames.
+func _wait_until(pred: Callable, timeout_ms := 10000) -> bool:
+	var deadline := Time.get_ticks_msec() + timeout_ms
+	while Time.get_ticks_msec() < deadline:
+		if pred.call():
+			return true
+		await process_frame
+	return pred.call()
+
+
 func _test_warp_resolves_at_end_of_turn() -> void:
 	Catalog.reset_cache()
 	var world: Node = await _make_world()
@@ -2484,6 +2497,11 @@ func _test_warp_resolves_at_end_of_turn() -> void:
 	_check(gm.is_passable_axial(dest_axial, galaxy_id), "the warp landed on an impassable hex %s" % [dest_axial])
 	_check(world._ship_occupying(dest_axial, galaxy_id) == ship, "no ship should occupy the warp destination %s" % [dest_axial])
 	_check(gm.get_system_at(ship.hex, galaxy_id).visited, "the warp destination should be marked visited")
+	# The galaxy swap and the node's repositioning are deferred behind the
+	# warp animation's dark beat (fade out, swap, fade in), so wait for the
+	# animation to run its course before checking where the player lands.
+	var landed: bool = await _wait_until(func(): return world._warp_anims.is_empty())
+	_check(landed, "the warp animation should finish within 10s")
 	_check(gm.active_galaxy_id == galaxy_id, "the active galaxy should follow the focus ship to %d, got %d" % [galaxy_id, gm.active_galaxy_id])
 	var map: HexMap = world.get_node("hex_map")
 	_check(world.ship_nodes[0].global_position.distance_to(map.center_of(ship.hex)) < 0.01,
@@ -2504,6 +2522,92 @@ func _test_warp_resolves_at_end_of_turn() -> void:
 	_check(world2.ships[0].galaxy_id == galaxy_id, "a second run warped to galaxy %d, expected %d" % [world2.ships[0].galaxy_id, galaxy_id])
 	_check(world2.ships[0].hex == ship.hex, "a second run landed on %s, expected %s" % [world2.ships[0].hex, ship.hex])
 	world2.queue_free()
+	await process_frame
+
+
+## The warp's data resolves the same frame, but the visible galaxy swap is
+## staged behind the animation: while the ship fades out inside the departure
+## ring, the active galaxy (and so the map) is still the old one; the dark
+## beat's callback swaps the galaxy and lands the node at the destination
+## hex, and the ship fades back in inside the arrival ring. A ship warping
+## from a galaxy that is not the active one has nothing on screen to stage —
+## its node just snaps to the new hex, with no pending animation.
+func _test_warp_animation_timing() -> void:
+	Catalog.reset_cache()
+	var world: Node = await _make_world()
+	var gm = world.get_node("GalaxyManager")
+	var map: HexMap = world.get_node("hex_map")
+
+	# Find a warp seed whose galaxy draw is >= 2, so the destination galaxy
+	# does not exist yet and is definitely not ship 1's home galaxy (0): the
+	# animation's galaxy swap is then observable. The probe mirrors
+	# world.warp_rng: same seed, same first draw.
+	var seed_found := 0
+	var galaxy_id := -1
+	for s in range(1, 1000):
+		var probe := RandomNumberGenerator.new()
+		probe.seed = s
+		var g: int = probe.randi_range(0, World.WARP_MAX_GALAXY_ID)
+		if g >= 2:
+			seed_found = s
+			galaxy_id = g
+			break
+	if not _check(seed_found != 0, "no seed in 1..999 draws a galaxy id >= 2"):
+		world.queue_free()
+		await process_frame
+		return
+
+	world.warp_rng.seed = seed_found
+	world.warp_focus_ship()
+	var ship: Ship = world.ships[0]
+	var home_hex: Vector2i = ship.hex
+	world._on_end_turn_pressed()
+	await process_frame
+
+	# The same frame the warp resolves, the data has moved on but the
+	# visuals have not: the animation is pending and the active galaxy is
+	# still the old one.
+	_check(not ship.warping, "the warp data should resolve the same frame")
+	_check(ship.galaxy_id == galaxy_id, "ship 1 warped to galaxy %d, expected %d (seed %d)" % [ship.galaxy_id, galaxy_id, seed_found])
+	_check(gm.active_galaxy_id == 0, "the active galaxy should still be the old one while the ship fades out, got %d" % gm.active_galaxy_id)
+	_check(world.ship_nodes[0].global_position.distance_to(map.center_of(home_hex)) < 0.01,
+			"the ship's node should still be at the departure hex %s, got %s" % [home_hex, world.ship_nodes[0].global_position])
+	_check(world._warp_anims.has(ship), "the warp animation should be pending")
+	# A few frames into the fade-out: the ship is dimming at the departure
+	# hex, still well inside the dark beat (0.25s fade + 0.2s pause).
+	for i in 3:
+		await process_frame
+	_check(world.ship_nodes[0].modulate.a < 1.0, "the ship should be fading out, alpha %f" % world.ship_nodes[0].modulate.a)
+	_check(gm.active_galaxy_id == 0, "the active galaxy should still be the old one mid-animation, got %d" % gm.active_galaxy_id)
+
+	# Once the animation runs its course: the dark beat swapped the galaxy,
+	# the node sits at the destination hex, the ship is visible again, and
+	# no animation is pending.
+	var landed: bool = await _wait_until(func(): return world._warp_anims.is_empty())
+	_check(landed, "the warp animation should finish within 10s")
+	_check(gm.active_galaxy_id == galaxy_id, "the active galaxy should have followed the ship to %d, got %d" % [galaxy_id, gm.active_galaxy_id])
+	_check(world.ship_nodes[0].global_position.distance_to(map.center_of(ship.hex)) < 0.01,
+			"ship 1's node at %s, expected %s" % [world.ship_nodes[0].global_position, map.center_of(ship.hex)])
+	_check(world.ship_nodes[0].modulate.a == 1.0, "the ship should be fully visible again, alpha %f" % world.ship_nodes[0].modulate.a)
+
+	# A ship warping from a galaxy that is not the active one snaps instead of
+	# animating: ship 2 sits in galaxy 1 while the active galaxy is now the
+	# warp destination, so re-arming the same seed sends ship 2 to the same
+	# galaxy (its first draw) and its node jumps straight to the new hex —
+	# no animation, nothing pending.
+	world.warp_rng.seed = seed_found
+	world.ships[1].warping = true
+	world._on_end_turn_pressed()
+	await process_frame
+	var ship2: Ship = world.ships[1]
+	_check(not ship2.warping, "ship 2's warp data should resolve the same frame")
+	_check(ship2.galaxy_id == galaxy_id, "ship 2 warped to galaxy %d, expected %d" % [ship2.galaxy_id, galaxy_id])
+	_check(world._warp_anims.is_empty(), "a warp from another galaxy should not animate, pending: %s" % [world._warp_anims.keys()])
+	_check(world.ship_nodes[1].global_position.distance_to(map.center_of(ship2.hex)) < 0.01,
+			"ship 2's node at %s, expected %s" % [world.ship_nodes[1].global_position, map.center_of(ship2.hex)])
+	_check(ship2.hex != ship.hex, "ship 2 should not land on ship 1's hex %s" % [ship.hex])
+
+	world.queue_free()
 	await process_frame
 
 

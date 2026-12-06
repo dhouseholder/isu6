@@ -39,6 +39,29 @@ const TRAIL_BACK_OFFSET := 10.0
 ## previous tween so rapid End Turns retarget smoothly.
 var _hop_tweens: Dictionary = {}
 
+## Warp animation timing. A warp resolves in data at once (see _resolve_warps),
+## but the focus ship's galaxy swap and node reposition wait for this sequence
+## so the player sees the departure flash before the new galaxy appears: fade
+## out with a ring at the departure hex, a beat of darkness, swap, then fade
+## the node back in at the destination with a second ring. Purely visual: no
+## RNG, no gameplay state.
+const WARP_FADE_DURATION := 0.25
+const WARP_PAUSE_DURATION := 0.2
+## A ring's expansion time in seconds; slightly longer than the fade so the
+## flash lingers a beat past the ship.
+const WARP_RING_DURATION := 0.35
+## A ring's radius in px: it starts as a small flash around the ship and
+## expands to about one and a half hexes (tiles are 48 px across).
+const WARP_RING_START_RADIUS := 8.0
+const WARP_RING_END_RADIUS := 72.0
+
+## One pending warp animation per ship (keyed by the ship, mirroring
+## _hop_tweens): {"tween": Tween, "galaxy_id": int, "tile": Vector2i} — the
+## tween driving the sequence plus the swap it will land. A new warp resolving
+## mid-animation completes the pending one by snapping first
+## (_finish_warp_anim), so the previous jump lands before the new one starts.
+var _warp_anims: Dictionary = {}
+
 ## The fleet roster is data, not code: read from this file (name, hex,
 ## fuel, and optional hull_type and galaxy per ship). Editing the fleet
 ## never touches GDScript. A var rather than a const so tests can point it
@@ -283,6 +306,10 @@ func _hull_scene_for(hull_type: StringName) -> PackedScene:
 func select_ship(ship: Ship) -> void:
 	if ship != null:
 		focus_ship = ship
+		# A warp animation mid-flight lands its ship (and its galaxy swap)
+		# first, so the pending jump never fires after the selection has
+		# moved on to another galaxy.
+		_finish_pending_warp_anims()
 		# The map follows the focus ship's galaxy; switching galaxies emits
 		# active_galaxy_changed (before ship_selection_changed, so listeners
 		# like the camera can snap to the new galaxy first).
@@ -407,17 +434,24 @@ func warp_focus_ship() -> void:
 ## Resolve every queued warp, in ship-id order: the ship jumps to a random
 ## galaxy id (0..WARP_MAX_GALAXY_ID, generated on demand) and lands on a
 ## random valid tile there — not an asteroid field, not occupied by another
-## ship in that galaxy. The active galaxy follows the focus ship, so the
-## player arrives in the new galaxy. A ship with no valid landing tile stays
-## put (practically impossible: a galaxy holds 721 hexes and only a handful
-## of ships). A queued warp is an order: the warp is resolved here and the
-## ship is idle again afterwards.
+## ship in that galaxy. A ship with no valid landing tile stays put
+## (practically impossible: a galaxy holds 721 hexes and only a handful of
+## ships). A queued warp is an order: the warp is resolved here and the ship
+## is idle again afterwards.
+##
+## All data (rng picks, galaxy_id/hex, mark_visited) lands at once; only the
+## visuals are staged. A ship that was in the active galaxy flashes out at its
+## departure hex and fades back in at its destination (_animate_warp), with the
+## galaxy swap deferred to the dark beat in between — the focus ship therefore
+## arrives in the new galaxy. Ships in other galaxies are hidden anyway: their
+## node just snaps to the new hex.
 func _resolve_warps() -> void:
 	var gm = $GalaxyManager
 	for ship in ships:
 		if not ship.warping:
 			continue
 		ship.warping = false
+		var old_galaxy_id := ship.galaxy_id
 		var galaxy_id := warp_rng.randi_range(0, WARP_MAX_GALAXY_ID)
 		if not gm.ensure_galaxy(galaxy_id):
 			continue
@@ -428,10 +462,11 @@ func _resolve_warps() -> void:
 		ship.galaxy_id = galaxy_id
 		ship.hex = tile
 		gm.mark_visited(tile, galaxy_id)
-		_update_ship_position(ship)
 		print("Warped to %s (%d, %d)" % [gm.galaxy_name(galaxy_id), tile.x, tile.y])
-		if ship == focus_ship:
-			gm.set_active_galaxy(galaxy_id)
+		if old_galaxy_id == gm.active_galaxy_id:
+			_animate_warp(ship, galaxy_id, tile)
+		else:
+			_update_ship_position(ship)
 
 
 ## Every valid warp landing tile in `galaxy_id`: axial positions that are
@@ -604,6 +639,103 @@ func _aim_trail(trail: CPUParticles2D, dir: Vector2) -> void:
 	trail.position = back * TRAIL_BACK_OFFSET
 	trail.direction = back
 	trail.emitting = true
+
+
+## Visual staging of a resolved warp for a ship that was in the active galaxy
+## (and so is on screen): fade out inside an expanding gold ring at the
+## departure hex, a beat of darkness during which the galaxy swap lands
+## (_land_warp_swap), then reposition at the destination hex and fade back in
+## inside a second ring. The ship data has already moved on — this only moves
+## the node. A warp resolving mid-animation on the same ship snaps the
+## pending one first, so rapid End Turns land the previous jump before the
+## next one starts.
+func _animate_warp(ship: Ship, galaxy_id: int, tile: Vector2i) -> void:
+	var node := _ship_node(ship)
+	if node == null:
+		return
+	if _warp_anims.has(ship):
+		_finish_warp_anim(ship)
+	var tween := create_tween()
+	_warp_anims[ship] = {"tween": tween, "galaxy_id": galaxy_id, "tile": tile}
+	node.modulate.a = 1.0
+	_spawn_warp_ring(node.global_position)
+	tween.tween_property(node, "modulate:a", 0.0, WARP_FADE_DURATION)
+	tween.tween_interval(WARP_PAUSE_DURATION)
+	tween.tween_callback(_land_warp_swap.bind(ship))
+	tween.tween_property(node, "modulate:a", 1.0, WARP_FADE_DURATION)
+	tween.finished.connect(_on_warp_anim_finished.bind(ship, tween))
+
+
+## The dark beat of a warp animation: reposition the (invisible) node at the
+## destination hex, flash the arrival ring, then swap the active galaxy — the
+## map swap is hidden behind the beat. Repositioning before the swap makes
+## the camera's galaxy-switch snap land on the destination directly instead
+## of the old departure hex.
+func _land_warp_swap(ship: Ship) -> void:
+	var entry: Dictionary = _warp_anims.get(ship, {})
+	if entry.is_empty():
+		return
+	var node := _ship_node(ship)
+	if node != null:
+		node.global_position = hex_map.center_of(entry["tile"])
+		_spawn_warp_ring(node.global_position)
+	$GalaxyManager.set_active_galaxy(entry["galaxy_id"])
+
+
+## Snap an in-flight warp animation to its destination: the node lands on the
+## destination hex at full opacity and the galaxy swap fires at once. Used
+## when a new warp resolves mid-animation (rapid End Turns) and when the
+## selection changes the active galaxy out from under a pending animation,
+## so a stale swap never fires after the player has moved on.
+func _finish_warp_anim(ship: Ship) -> void:
+	var entry: Dictionary = _warp_anims.get(ship, {})
+	if entry.is_empty():
+		return
+	_warp_anims.erase(ship)
+	var tween: Tween = entry.get("tween")
+	if tween != null and tween.is_valid():
+		tween.kill()
+	var node := _ship_node(ship)
+	if node != null:
+		node.global_position = hex_map.center_of(entry["tile"])
+		node.modulate.a = 1.0
+	$GalaxyManager.set_active_galaxy(entry["galaxy_id"])
+
+
+## Snap every in-flight warp animation (see _finish_warp_anim). Called before
+## select_ship changes the active galaxy, so a pending warp swap never fires
+## after the player has chosen a different galaxy.
+func _finish_pending_warp_anims() -> void:
+	for ship in _warp_anims.keys():
+		_finish_warp_anim(ship)
+
+
+## A warp animation ran to its end: drop it from _warp_anims (only if it is
+## still the pending one — a newer animation may have replaced it) and make
+## sure the node is fully visible again.
+func _on_warp_anim_finished(ship: Ship, tween: Tween) -> void:
+	if _warp_anims.get(ship, {}).get("tween") == tween:
+		_warp_anims.erase(ship)
+	var node := _ship_node(ship)
+	if node != null:
+		node.modulate.a = 1.0
+
+
+## One warp flash ring: an expanding gold/orange circle at `at`, its radius
+## growing while its alpha falls, freed when the fade-out finishes. Purely
+## visual, self-contained (src/warp_ring.gd does the drawing); spawned at the
+## departure and arrival hexes of a warp (see _animate_warp).
+func _spawn_warp_ring(at: Vector2) -> void:
+	var ring := WarpRing.new()
+	ring.name = "WarpRing"
+	ring.global_position = at
+	ring.radius = WARP_RING_START_RADIUS
+	add_child(ring)
+	var tween := ring.create_tween()
+	tween.set_parallel(true)
+	tween.tween_property(ring, "radius", WARP_RING_END_RADIUS, WARP_RING_DURATION)
+	tween.tween_property(ring, "alpha", 0.0, WARP_RING_DURATION)
+	tween.finished.connect(ring.queue_free)
 
 
 ## The engine trail: a CPUParticles2D child of the ship root, added as the
