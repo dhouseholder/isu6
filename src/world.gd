@@ -68,6 +68,19 @@ var turn_manager: TurnManager
 ## ends the turn, which resets the cycle.
 var _idle_cycle_last: Ship = null
 
+## The End Turn button's background: green while it reads "End Turn" (every
+## idle ship has been cycled or ordered), the scene's amber while it reads
+## "Next Ship". The scene assigns one style to the normal, hover and pressed
+## states, so the recolor assigns one duplicate to all three. The duplicate is
+## per world instance: scene sub-resources are shared between instantiations
+## of the same scene, so mutating the scene's style in place would leak the
+## recolor into every other world (and into the base-color capture of the
+## next one). The amber is not hardcoded — it is captured from the scene on
+## the first refresh.
+const END_TURN_GREEN := Color(0.2, 0.75, 0.3)
+var _end_turn_base_color := Color(0, 0, 0, 0)
+var _end_turn_style_ready := false
+
 
 ## The ship the single-ship proxies refer to: the selected ship, or the
 ## first ship when nothing is selected, so reads before any selection
@@ -449,13 +462,28 @@ func _next_idle_ship() -> Ship:
 	return null
 
 
-## The End Turn button's label: "Next Ship" while an unselected idle ship
-## remains in the cycle, "End Turn" otherwise. Refreshed whenever the idle
-## set, the selection or the cycle changes.
+## The End Turn button's label and background: "Next Ship" while an unselected
+## idle ship remains in the cycle (scene amber background), "End Turn" otherwise
+## (green background). Refreshed whenever the idle set, the selection or the
+## cycle changes.
 func _update_end_turn_button() -> void:
 	if end_turn_button == null:
 		return
-	end_turn_button.text = "Next Ship" if _next_idle_ship() != null else "End Turn"
+	var is_end_turn := _next_idle_ship() == null
+	end_turn_button.text = "End Turn" if is_end_turn else "Next Ship"
+	if not _end_turn_style_ready:
+		var scene_style: StyleBox = end_turn_button.get_theme_stylebox("normal")
+		if scene_style is StyleBoxFlat:
+			_end_turn_base_color = scene_style.bg_color
+			var mine: StyleBoxFlat = scene_style.duplicate()
+			end_turn_button.add_theme_stylebox_override("normal", mine)
+			end_turn_button.add_theme_stylebox_override("hover", mine)
+			end_turn_button.add_theme_stylebox_override("pressed", mine)
+			_end_turn_style_ready = true
+	if _end_turn_style_ready:
+		var style: StyleBox = end_turn_button.get_theme_stylebox("normal")
+		if style is StyleBoxFlat:
+			style.bg_color = END_TURN_GREEN if is_end_turn else _end_turn_base_color
 
 
 ## The ship info panel's "Cancel Orders" button: clears the standing order

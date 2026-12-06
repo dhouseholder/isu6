@@ -29,6 +29,9 @@ const Applier := preload("res://src/logic/map_applier.gd")
 const GOLDEN_PATH := "res://tests/golden/galaxy_seed42.txt"
 const GALAXY_SEED := 42
 const EXPECTED_HEX_COUNT := 721  # 3*R*(R+1)+1 for R = 15
+## The End Turn button's scene background while it reads "Next Ship" (the
+## amber StyleBoxFlat in src/world.tscn); green while it reads "End Turn".
+const END_TURN_AMBER := Color(0.721569, 0.52549, 0.0431373, 1)
 
 # Every test must finish within DEFAULT_TEST_TIMEOUT seconds; the per-test
 # watchdog (tools/run_tests.ps1, and this file in single-process runs) kills
@@ -1936,6 +1939,9 @@ func _test_end_turn_button_idle_cycle() -> void:
 	var gm = world.get_node("GalaxyManager")
 	# Fresh fleet, both ships idle: the button already reads "Next Ship".
 	_check(button.text == "Next Ship", "fresh idle fleet label is '%s', expected 'Next Ship'" % button.text)
+	# "Next Ship" keeps the scene's amber background.
+	_check(button.get_theme_stylebox("normal").bg_color == END_TURN_AMBER,
+			"fresh idle fleet background is %s, expected the scene amber" % [button.get_theme_stylebox("normal").bg_color])
 	# First press: selects the first idle ship (ship 1); ship 2 is still idle,
 	# so the button stays "Next Ship".
 	button.pressed.emit()
@@ -1948,6 +1954,9 @@ func _test_end_turn_button_idle_cycle() -> void:
 	_check(world.selected_ship == world.ships[1], "second press selected '%s', expected ship 2" % [world.selected_ship])
 	_check(gm.active_galaxy_id == world.ships[1].galaxy_id, "selecting ship 2 did not switch the active galaxy")
 	_check(button.text == "End Turn", "label after cycling every idle ship is '%s', expected 'End Turn'" % button.text)
+	# "End Turn" turns the background green.
+	_check(button.get_theme_stylebox("normal").bg_color == World.END_TURN_GREEN,
+			"End Turn background is %s, expected green" % [button.get_theme_stylebox("normal").bg_color])
 	# The "End Turn" press ends the turn and resets the cycle; no orders were
 	# issued, so both ships are idle again and the button reads "Next Ship".
 	button.pressed.emit()
@@ -1955,6 +1964,8 @@ func _test_end_turn_button_idle_cycle() -> void:
 	_check(world.turn_manager.phase == TurnManager.TurnPhase.INPUT, "turn did not resolve back to the input phase")
 	_check(world._idle_cycle_last == null, "cycle was not reset after ending the turn")
 	_check(button.text == "Next Ship", "label after the reset with idle ships is '%s', expected 'Next Ship'" % button.text)
+	_check(button.get_theme_stylebox("normal").bg_color == END_TURN_AMBER,
+			"background after the reset is %s, expected the scene amber" % [button.get_theme_stylebox("normal").bg_color])
 	# Ordering a ship drops it from the cycle: ship 1 (selected by default)
 	# gets an order to a distant hex; the remaining idle ship (ship 2) is still
 	# offered, and after it the button reads "End Turn".
@@ -1973,6 +1984,8 @@ func _test_end_turn_button_idle_cycle() -> void:
 	world._on_move_here_pressed(target2)
 	_check(world.ships[1].standing_order == target2, "fixture: ship 2's order not set to %s" % [target2])
 	_check(button.text == "End Turn", "label with no idle ships is '%s', expected 'End Turn'" % button.text)
+	_check(button.get_theme_stylebox("normal").bg_color == World.END_TURN_GREEN,
+			"background with no idle ships is %s, expected green" % [button.get_theme_stylebox("normal").bg_color])
 	world.queue_free()
 	await process_frame
 
