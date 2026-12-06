@@ -32,6 +32,7 @@ Debug export APKs (`docs/ANDROID_BUILD.md` §12): the `version/code`/`version/na
 ## Compaction
 - If the user asks to compact the conversation, run the OpenCode CLI bundled with the desktop app against the current session (its id is in `$env:OPENCODE_SESSION_ID`):
   `& "C:\Users\Shadow\AppData\Local\Programs\ai.opencode.desktop\resources\opencode-cli.exe" api post /api/session/$env:OPENCODE_SESSION_ID/compact --data '{}'`
+- Never sleep or wait around for compaction to finish — just keep working. The compaction is handled asynchronously; the next tool result will carry the compacted context.
 
 ## Tests
 - The suite is in `tests/` (see `docs/DESIGN.md` §10.2).
