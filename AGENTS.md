@@ -1,7 +1,7 @@
 # Agent instructions
 
 ## Before any task
-- Read `docs/DESIGN.md` first. It is the authoritative project doc; don't search the repo for other design docs.
+- Read `docs/DESIGN_SUMMARY.md` first — it is a condensed summary of `docs/DESIGN.md` sections 2–10 (game flow, core loop, galaxy, fleet, fuel, fog, UI, art, technical design). Only read the full `docs/DESIGN.md` when the summary doesn't answer your question (e.g. you need sections 11–13, exact numbers, or more detail). `docs/DESIGN.md` remains the authoritative project doc; don't search the repo for other design docs.
 - For Android builds/exports, follow `docs/ANDROID_BUILD.md`.
 - If asked to "implement the Plan" and there is no plan in the conversation, then use the newest file in 'C:\Users\Shadow\.opencode\plan' as the plan.
 
@@ -19,6 +19,10 @@ Debug export APKs (`docs/ANDROID_BUILD.md` §12): the `version/code`/`version/na
   `D:/.godot/bin/Godot_v4.7.2-stable_win64_console.exe --headless --path . --import`
 - Shell is Windows PowerShell 5.1: no `&&` (use `;`), use forward slashes in paths.
 - Run scripts with `powershell -ExecutionPolicy Bypass -File <script>.ps1`.
+
+## Compaction
+- If the user asks to compact the conversation, run the OpenCode CLI bundled with the desktop app against the current session (its id is in `$env:OPENCODE_SESSION_ID`):
+  `& "C:\Users\Shadow\AppData\Local\Programs\ai.opencode.desktop\resources\opencode-cli.exe" api post /api/session/$env:OPENCODE_SESSION_ID/compact --data '{}'`
 
 ## Tests
 - The suite is in `tests/` (see `docs/DESIGN.md` §10.2).

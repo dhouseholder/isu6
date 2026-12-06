@@ -1,8 +1,8 @@
 # hex_map.gd
 # The holo-table galaxy map: an unlit hex grid with fog-of-war tinting,
 # hover / order overlays, and a small procedural graphic per occupied
-# system (star, nebula, asteroid field). Replaces the old
-# TileMapLayer + world.gdshader.
+# system (star, nebula, asteroid field) of the active galaxy. Replaces the
+# old TileMapLayer + world.gdshader.
 class_name HexMap
 extends Node2D
 
@@ -32,12 +32,17 @@ var _order_target: Vector2i = Vector2i(-1, -1)
 
 var _grid: Node2D
 var _overlay: Node2D
+## The system graphics' container: a child between the grid and the overlay,
+## so rebuilding the graphics (a galaxy switch) can never reorder the layers.
+var _graphics_root: Node2D
 var _graphics: Array[Node2D] = []
 
 
 func _ready() -> void:
 	_gm = get_node_or_null("../GalaxyManager")
 	assert(_gm != null)
+	# The tile list is the same for every galaxy (same radius and grid), so
+	# it is built once; only the system graphics follow the active galaxy.
 	var systems: Dictionary = _gm.galaxy_data["systems"]
 	for axial in systems:
 		_tiles.append(HexCoords.axial_to_tile(axial))
@@ -47,8 +52,34 @@ func _ready() -> void:
 	_grid.map = self
 	add_child(_grid)
 
-	# One small graphic node per occupied system, between the fog faces and
-	# the overlay so the hover tint lands on top of it.
+	# The small graphic nodes live between the fog faces and the overlay so
+	# the hover tint lands on top of them.
+	_graphics_root = Node2D.new()
+	_graphics_root.name = "system_graphics"
+	add_child(_graphics_root)
+
+	_overlay = OverlayLayer.new()
+	_overlay.name = "overlay"
+	_overlay.map = self
+	add_child(_overlay)
+
+	_rebuild_graphics()
+
+	_gm.sight_changed.connect(_refresh_fog)
+	_gm.active_galaxy_changed.connect(_on_active_galaxy_changed)
+	_refresh_fog()
+
+
+## One small graphic node per non-empty system of the active galaxy, seeded
+## from that galaxy's own seed (galaxy 0's seed is the game seed, so its art
+## never changes). Called from _ready and on every galaxy switch.
+func _rebuild_graphics() -> void:
+	for g in _graphics:
+		_graphics_root.remove_child(g)
+		g.queue_free()
+	_graphics.clear()
+	var systems: Dictionary = _gm.galaxy_data["systems"]
+	var seed_value: int = _gm.galaxy_seed_of(_gm.active_galaxy_id)
 	for axial in systems:
 		var system: Dictionary = systems[axial]
 		if system.type == GalaxyGenerator.SystemType.EMPTY:
@@ -56,17 +87,18 @@ func _ready() -> void:
 		var g := SystemGraphic.new()
 		g.name = "System_%d_%d" % [axial.x, axial.y]
 		g.system = system
-		g.seed_value = _gm.galaxy_seed
+		g.seed_value = seed_value
 		g.position = HexCoords.tile_center(HexCoords.axial_to_tile(axial), TILE_SIZE)
-		add_child(g)
+		_graphics_root.add_child(g)
 		_graphics.append(g)
 
-	_overlay = OverlayLayer.new()
-	_overlay.name = "overlay"
-	_overlay.map = self
-	add_child(_overlay)
 
-	_gm.sight_changed.connect(_refresh_fog)
+## The active galaxy changed: the map now shows another galaxy's systems, so
+## rebuild the graphics and re-read the fog. The hover highlight belonged to
+## the old galaxy and is cleared.
+func _on_active_galaxy_changed(_galaxy_id: int) -> void:
+	_hovered = Vector2i(-1, -1)
+	_rebuild_graphics()
 	_refresh_fog()
 
 
@@ -195,6 +227,20 @@ class OverlayLayer extends Node2D:
 			draw_colored_polygon(m, map.ORDER_MARKER_COLOR)
 
 
+## One asteroid chunk: `verts` points around `pos`, each jittered inside its own
+## 1/verts slice of the circle. The slices keep the vertices angularly ordered,
+## so the chunk is always a simple polygon: draw_colored_polygon() triangulates
+## with ear clipping, which refuses self-intersecting input ("Invalid polygon
+## data, triangulation failed") and drops the chunk.
+static func asteroid_chunk(rng: RandomNumberGenerator, pos: Vector2, verts: int, base: float) -> PackedVector2Array:
+	var pts := PackedVector2Array()
+	for v in verts:
+		var ang := TAU * (float(v) + rng.randf_range(0.2, 0.8)) / float(verts)
+		var rad := base * rng.randf_range(0.7, 1.3)
+		pts.append(pos + Vector2.from_angle(ang) * rad)
+	return pts
+
+
 # One procedural graphic per occupied system, seeded from the galaxy seed
 # plus the hex's axial position, so a seed always draws the same galaxy.
 class SystemGraphic extends Node2D:
@@ -228,14 +274,10 @@ class SystemGraphic extends Node2D:
 			GalaxyGenerator.SystemType.ASTEROID_FIELD:
 				var n := _rng.randi_range(4, 6)
 				for i in n:
-					var pts := PackedVector2Array()
 					var pos := Vector2(_rng.randf_range(-9.0, 9.0), _rng.randf_range(-8.0, 8.0))
 					var verts := _rng.randi_range(3, 5)
 					var base := _rng.randf_range(3.0, 7.0)
-					for v in verts:
-						var ang := _rng.randf_range(0.0, TAU)
-						var rad := base * _rng.randf_range(0.7, 1.3)
-						pts.append(pos + Vector2.from_angle(ang) * rad)
+					var pts := HexMap.asteroid_chunk(_rng, pos, verts, base)
 					var grey := _rng.randf_range(0.42, 0.58)
 					_asteroids.append([pts, Color(grey, grey, grey + 0.03, 0.9)])
 

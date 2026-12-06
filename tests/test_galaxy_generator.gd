@@ -41,7 +41,7 @@ const TEST_TIMEOUTS := {
 
 const PREFIXES := ["Alpha", "Beta", "Gamma", "Delta", "Epsilon", "Zeta", "Eta", "Theta", "Iota", "Kappa"]
 const SUFFIXES := ["Prime", "Minor", "Major", "Secundus", "Tertius", "IV", "V", "VI"]
-const SYSTEM_KEYS := ["position", "type", "name", "planet_type", "resources", "danger_level", "explored", "visited"]
+const SYSTEM_KEYS := ["position", "type", "name", "planet_type", "resources", "danger_level", "explored", "visited", "galaxy_id"]
 
 var _passed := 0
 var _failed := 0
@@ -94,11 +94,16 @@ func _tests(update_golden: bool) -> Array:
 		["galaxy is 95% empty, mix kept", _test_type_distribution],
 		["galaxy seed determines output", _test_seed_determines_output],
 		["same seed reproduces across instances and calls", _test_seed_reproducible],
+		["per-galaxy seeds and galaxy_id stamping", _test_seed_for_galaxy],
 		["golden snapshot (seed 42)", _test_golden.bind(update_golden)],
 		["map has a graphic for every system type", _test_map_has_graphic_for_every_type],
 		["map graphics sit on hex centers", _test_map_graphics_on_hex_centers],
+		["map: asteroid chunks are simple polygons", _test_asteroid_chunks_are_simple],
+		["map: switching galaxies rebuilds the graphics", _test_galaxy_switch_rebuilds_graphics],
 		["map covers every galaxy hex", _test_map_covers_every_hex],
 		["applier stores generated galaxy", _test_applier_stores_galaxy],
+		["applier: active galaxy and accessors", _test_applier_active_galaxy],
+		["applier: fog is per galaxy", _test_applier_per_galaxy_fog],
 		["get_system_at lookups", _test_get_system_at],
 		["axial/tile conversion round-trips", _test_coord_round_trip],
 		["axial neighbors are the six adjacent hexes", _test_axial_neighbors],
@@ -120,6 +125,8 @@ func _tests(update_golden: bool) -> Array:
 		["world: fuel costs differ for another seed", _test_fuel_differs_by_seed],
 		["sight: radius 3 is visible, the rest unseen", _test_sight_initial],
 		["sight: hexes left behind stay seen", _test_sight_remembers],
+		["sight: each galaxy's explored flags come from its own ships", _test_sight_per_galaxy_isolated],
+		["sight: moving in one galaxy leaves the other's fog intact", _test_move_one_galaxy_leaves_the_other],
 		["sight: only visible systems can be selected", _test_sight_gates_clicks],
 		["sight: panel closes when its system leaves sight", _test_sight_closes_panel],
 		["sight: map shader gets the fog state", _test_sight_fog_on_map],
@@ -133,6 +140,9 @@ func _tests(update_golden: bool) -> Array:
 		["fleet: a ship's trip executes over multiple turns", _test_fleet_ship2_trip],
 		["fleet: clicking a system keeps the ship selected", _test_fleet_click_keeps_selection],
 		["fleet: the Next Ship button cycles selection", _test_next_ship_button],
+		["fleet: selecting a ship switches the active galaxy", _test_select_ship_switches_active_galaxy],
+		["fleet: ship nodes follow the active galaxy", _test_ship_nodes_follow_active_galaxy],
+		["fleet: _load_fleet validates the galaxy id", _test_load_fleet_rejects_bad_galaxy],
 		["pathfinder: straight line, determinism, start == goal", _test_path_straight_line],
 		["pathfinder: detours around blocked hexes", _test_path_detour],
 		["pathfinder: impassable and enclosed goals give null", _test_path_unreachable],
@@ -215,8 +225,9 @@ func _test_hex_distance() -> void:
 
 func _test_galaxy_shape() -> void:
 	var result := _make_galaxy()
-	_check(result.keys().size() == 2 and result.has("systems") and result.has("seed"), "result keys: %s" % [result.keys()])
+	_check(result.keys().size() == 3 and result.has("systems") and result.has("seed") and result.has("galaxy_id"), "result keys: %s" % [result.keys()])
 	_check(result["seed"] == GALAXY_SEED, "seed echoed back as %s" % [result["seed"]])
+	_check(result["galaxy_id"] == 0, "galaxy_id echoed back as %s" % [result["galaxy_id"]])
 	var systems: Dictionary = result["systems"]
 	_check(systems.size() == EXPECTED_HEX_COUNT, "hex count %d, expected %d" % [systems.size(), EXPECTED_HEX_COUNT])
 	for pos in systems.keys():
@@ -241,6 +252,8 @@ func _test_system_schema() -> void:
 		if not _check(s.type in Gen.SystemType.values(), "%s bad type %s" % [pos, s.type]):
 			return
 		if not _check(s.explored == false and s.visited == false, "%s explored/visited not false" % [pos]):
+			return
+		if not _check(s.galaxy_id == 0, "%s galaxy_id is %s, expected 0" % [pos, s.galaxy_id]):
 			return
 
 
@@ -336,6 +349,32 @@ func _test_seed_reproducible() -> void:
 	_check(a == c, "a reused generator gave a different galaxy for the same seed")
 
 
+func _test_seed_for_galaxy() -> void:
+	# Galaxy 0 keeps the game seed unchanged (its generation and the golden
+	# snapshot must not shift); every other galaxy derives its own seed from
+	# the game seed.
+	_check(Gen.seed_for_galaxy(GALAXY_SEED, 0) == GALAXY_SEED, "galaxy 0 seed changed to %d" % Gen.seed_for_galaxy(GALAXY_SEED, 0))
+	var s1 := Gen.seed_for_galaxy(GALAXY_SEED, 1)
+	var s2 := Gen.seed_for_galaxy(GALAXY_SEED, 2)
+	_check(s1 != GALAXY_SEED and s2 != GALAXY_SEED, "derived seeds equal the game seed: %d, %d" % [s1, s2])
+	_check(s1 != s2, "galaxies 1 and 2 derived the same seed")
+	# Deterministic across calls: it is static and pure.
+	_check(Gen.seed_for_galaxy(GALAXY_SEED, 1) == s1, "seed_for_galaxy(%d, 1) is not deterministic" % GALAXY_SEED)
+	_check(Gen.seed_for_galaxy(GALAXY_SEED, 2) == s2, "seed_for_galaxy(%d, 2) is not deterministic" % GALAXY_SEED)
+	# A derived seed generates a galaxy like any other, and generate_galaxy
+	# stamps its galaxy_id on the result and on every system (no RNG spent).
+	var g := Gen.new().generate_galaxy(s1, 1)
+	_check(g["seed"] == s1 and g["galaxy_id"] == 1, "galaxy record for id 1: seed %s, id %s" % [g["seed"], g["galaxy_id"]])
+	var bad := []
+	for axial in g["systems"]:
+		if g["systems"][axial].galaxy_id != 1:
+			bad.append(axial)
+	_check(bad.is_empty(), "%d systems without galaxy_id 1, first %s" % [bad.size(), bad.slice(0, 3)])
+	# The default id is 0, so existing callers are untouched.
+	var g0 := Gen.new().generate_galaxy(GALAXY_SEED)
+	_check(g0["galaxy_id"] == 0, "default galaxy_id is %s, expected 0" % [g0["galaxy_id"]])
+
+
 func _test_golden(update: bool) -> void:
 	var text := _serialize(_make_galaxy())
 	if update:
@@ -410,6 +449,112 @@ func _test_map_graphics_on_hex_centers() -> void:
 	_free_map(ctx)
 
 
+func _test_asteroid_chunks_are_simple() -> void:
+	# Asteroid chunks are drawn with draw_colored_polygon(), whose ear-clipping
+	# triangulation refuses a self-intersecting polygon ("Invalid polygon data,
+	# triangulation failed") and drops the chunk without a word to the player.
+	# The chunk vertices used to be placed at unsorted random angles, so a good
+	# share of the fields silently lost chunks. Every chunk must be a simple
+	# polygon: enough distinct vertices, no crossing edges, and a triangulation
+	# that succeeds.
+	var seeds := [GALAXY_SEED, 1, 7, 123, 999]
+	var chunks := 0
+	for seed in seeds:
+		var systems: Dictionary = _make_galaxy(seed)["systems"]
+		var graphics: Array = []
+		for axial in systems:
+			var s: Dictionary = systems[axial]
+			if s.type != GalaxyGenerator.SystemType.ASTEROID_FIELD:
+				continue
+			# Build the graphic the way the map does, so the chunks checked are
+			# the ones _draw_asteroids() hands to the renderer.
+			var g := HexMap.SystemGraphic.new()
+			g.system = s
+			g.seed_value = seed
+			graphics.append(g)
+			root.add_child(g)
+		# The chunks are built in _ready(), on the frame the graphics enter the
+		# tree.
+		await process_frame
+		for g in graphics:
+			for chunk in g._asteroids:
+				chunks += 1
+				var bad := _first_polygon_problem(chunk[0], "seed %d hex %s" % [seed, g.system.position])
+				if bad != "":
+					for old in graphics:
+						old.queue_free()
+					_check(false, bad)
+					return
+			g.queue_free()
+	_check(chunks > 0, "no asteroid chunks built for seeds %s" % [seeds])
+
+
+## A description of the first way `pts` isn't a polygon the renderer can
+## triangulate, or "" when it is one.
+func _first_polygon_problem(pts: PackedVector2Array, where: String) -> String:
+	if pts.size() < 3:
+		return "%s: chunk has %d vertices" % [where, pts.size()]
+	var n := pts.size()
+	for i in n:
+		var a: Vector2 = pts[i]
+		var b: Vector2 = pts[(i + 1) % n]
+		if a == b:
+			return "%s: chunk vertices %d and %d coincide" % [where, i, (i + 1) % n]
+		for j in range(i + 2, n):
+			# The pair (0, n-1) is adjacent through the closing edge.
+			if i == 0 and j == n - 1:
+				continue
+			var c: Vector2 = pts[j]
+			var d: Vector2 = pts[(j + 1) % n]
+			if Geometry2D.segment_intersects_segment(a, b, c, d) != null:
+				return "%s: chunk edges %d-%d and %d-%d cross" % [where, i, (i + 1) % n, j, (j + 1) % n]
+	if Geometry2D.triangulate_polygon(pts).is_empty():
+		return "%s: chunk triangulation failed" % where
+	return ""
+
+
+func _test_galaxy_switch_rebuilds_graphics() -> void:
+	# Switching the active galaxy rebuilds the system graphics: one per
+	# non-empty system of the new galaxy, each tagged with that galaxy's id
+	# and seeded from the galaxy's own seed. The graphics stay between the
+	# grid and the overlay in draw order, and switching back restores
+	# galaxy 0's graphics.
+	var ctx := await _make_map()
+	var map: HexMap = ctx["map"]
+	var gm = ctx["gm"]
+	_check(map._graphics.size() > 0, "no graphics for galaxy 0 at start")
+	gm.set_active_galaxy(1)
+	var expected := _count_non_empty(gm.galaxies[1]["systems"])
+	_check(map._graphics.size() == expected, "galaxy 1 has %d graphics, expected %d" % [map._graphics.size(), expected])
+	for g in map._graphics:
+		if not _check(g.system.galaxy_id == 1, "graphic for %s carries galaxy_id %d" % [g.system.position, g.system.galaxy_id]):
+			break
+		if not _check(g.seed_value == gm.galaxy_seed_of(1), "graphic seed is %d, expected %d" % [g.seed_value, gm.galaxy_seed_of(1)]):
+			break
+	# Draw order: grid, graphics container, overlay.
+	var order := []
+	for child in map.get_children():
+		order.append(str(child.name))
+	_check(order == ["grid", "system_graphics", "overlay"], "draw order is %s" % [order])
+	# Back to galaxy 0: its own graphics again.
+	gm.set_active_galaxy(0)
+	var expected0 := _count_non_empty(gm.galaxies[0]["systems"])
+	_check(map._graphics.size() == expected0, "galaxy 0 has %d graphics after switching back, expected %d" % [map._graphics.size(), expected0])
+	for g in map._graphics:
+		if not _check(g.system.galaxy_id == 0, "graphic for %s carries galaxy_id %d after switching back" % [g.system.position, g.system.galaxy_id]):
+			break
+	_free_map(ctx)
+
+
+## How many systems of a galaxy are not empty (each gets a graphic).
+func _count_non_empty(systems: Dictionary) -> int:
+	var n := 0
+	for axial in systems:
+		if systems[axial].type != GalaxyGenerator.SystemType.EMPTY:
+			n += 1
+	return n
+
+
 ## A GalaxyManager with a HexMap sibling, the world scene's layout, with the
 ## seed 42 galaxy already generated. Returns a Dictionary with keys
 ## container/gm/map; _free_map() cleans it up.
@@ -460,6 +605,93 @@ func _test_applier_stores_galaxy() -> void:
 	var applier := _make_applier()
 	var expected := _make_galaxy()
 	_check(_serialize(applier.galaxy_data) == _serialize(expected), "galaxy_data differs from generator output")
+	# galaxies holds every galaxy: the generator's output plus "id" and "name".
+	_check(applier.galaxies.size() == applier.galaxy_count, "galaxies holds %d, expected %d" % [applier.galaxies.size(), applier.galaxy_count])
+	_check(applier.galaxies[0]["id"] == 0 and applier.galaxies[0]["name"] == "Galaxy 1",
+			"galaxy 0 metadata is %s/%s" % [applier.galaxies[0].get("id"), applier.galaxies[0].get("name")])
+	_check(_serialize(applier.galaxies[0]) == _serialize(expected), "galaxies[0] differs from generator output")
+	# Galaxy 1 comes from the seed derived for it, and differs from galaxy 0.
+	var expected2 := Gen.new().generate_galaxy(Gen.seed_for_galaxy(GALAXY_SEED, 1), 1)
+	_check(_serialize(applier.galaxies[1]) == _serialize(expected2), "galaxies[1] differs from the derived-seed generation")
+	_check(applier.galaxies[1]["id"] == 1 and applier.galaxies[1]["name"] == "Galaxy 2",
+			"galaxy 1 metadata is %s/%s" % [applier.galaxies[1].get("id"), applier.galaxies[1].get("name")])
+	_check(_serialize(applier.galaxies[1]) != _serialize(expected), "galaxy 1 should differ from galaxy 0")
+	applier.free()
+
+
+func _test_applier_active_galaxy() -> void:
+	# Accessors and set_active_galaxy(): galaxy 0 starts active, switching
+	# emits active_galaxy_changed once (plus sight_changed) and moves
+	# galaxy_data with it; unknown or already-active ids are no-ops.
+	var applier := _make_applier()
+	_check(applier.active_galaxy_id == 0, "active galaxy should start at 0, is %d" % applier.active_galaxy_id)
+	_check(applier.has_galaxy(0) and applier.has_galaxy(1), "both galaxies should exist")
+	_check(not applier.has_galaxy(2), "galaxy 2 was not generated (galaxy_count is %d)" % applier.galaxy_count)
+	_check(applier.galaxy_name(0) == "Galaxy 1" and applier.galaxy_name(1) == "Galaxy 2",
+			"names are %s / %s" % [applier.galaxy_name(0), applier.galaxy_name(1)])
+	_check(applier.galaxy_name(5) == "", "an unknown galaxy should have an empty name")
+	_check(applier.galaxy_seed_of(0) == GALAXY_SEED, "galaxy 0 seed is %d, expected %d" % [applier.galaxy_seed_of(0), GALAXY_SEED])
+	_check(applier.galaxy_seed_of(1) == Gen.seed_for_galaxy(GALAXY_SEED, 1), "galaxy 1 seed should be the derived one")
+	_check(applier.galaxy_seed_of(5) == -1, "an unknown galaxy's seed should be -1")
+
+	var switched := []
+	var sight_emits := []
+	applier.active_galaxy_changed.connect(func(id): switched.append(id))
+	applier.sight_changed.connect(func(): sight_emits.append(true))
+	applier.set_active_galaxy(0)  # already active: no-op
+	_check(switched.is_empty() and sight_emits.is_empty(), "switching to the active galaxy should not emit")
+	applier.set_active_galaxy(7)  # does not exist: no-op
+	_check(switched.is_empty() and sight_emits.is_empty(), "switching to an unknown galaxy should not emit")
+	applier.set_active_galaxy(1)
+	_check(switched == [1], "expected exactly one active_galaxy_changed(1), got %s" % [switched])
+	_check(sight_emits.size() == 1, "switching should emit sight_changed once, got %d" % sight_emits.size())
+	_check(applier.active_galaxy_id == 1, "active galaxy should be 1 after switching")
+	# galaxy_data follows the active galaxy.
+	_check(_serialize(applier.galaxy_data) == _serialize(applier.galaxies[1]), "galaxy_data should be the active galaxy's record")
+	applier.set_active_galaxy(0)
+	_check(_serialize(applier.galaxy_data) == _serialize(_make_galaxy()), "galaxy_data should follow back to galaxy 0")
+	applier.free()
+
+
+func _test_applier_per_galaxy_fog() -> void:
+	# Fog is per galaxy: a center's sight touches its own galaxy only, -1
+	# (the default) reads the active galaxy, explored memory survives with no
+	# ship nearby, and mark_visited/get_system_at take the galaxy too.
+	var applier := _make_applier()
+	var g0: Dictionary = applier.galaxies[0]["systems"]
+	var center := HexCoords.axial_to_tile(Vector2i.ZERO)  # exists in both galaxies
+
+	# Sight from a galaxy-1 center touches galaxy 1 only.
+	applier.update_fleet_sight([{"galaxy_id": 1, "tile": center}])
+	var g0_explored := 0
+	for axial in g0:
+		if g0[axial].explored:
+			g0_explored += 1
+	_check(g0_explored == 0, "galaxy 0 got %d explored hexes from a galaxy-1 center" % g0_explored)
+	_check(applier.fog_at_axial(Vector2i.ZERO, 1) == applier.Fog.VISIBLE, "the galaxy-1 center should be visible")
+	_check(applier.fog_at(center, 1) == applier.Fog.VISIBLE and applier.fog_at(center) == applier.Fog.UNSEEN,
+			"fog_at should resolve per galaxy (-1 reads the active galaxy)")
+
+	# A center in a galaxy that does not exist is ignored, and the explored
+	# memory of galaxy 1 survives with no ship in it: seen, not unseen.
+	applier.update_fleet_sight([{"galaxy_id": 7, "tile": center}])
+	_check(applier.fog_at_axial(Vector2i.ZERO, 1) == applier.Fog.SEEN, "galaxy 1 should remember its explored hexes")
+	_check(applier.fog_at_axial(Vector2i.ZERO) == applier.Fog.UNSEEN, "galaxy 0 should still be unseen")
+
+	# -1 follows the active galaxy after a switch.
+	applier.set_active_galaxy(1)
+	_check(applier.fog_at_axial(Vector2i.ZERO) == applier.Fog.SEEN, "the default should read the newly active galaxy")
+	applier.set_active_galaxy(0)
+
+	# mark_visited and get_system_at take the galaxy too.
+	var tile := HexCoords.axial_to_tile(Vector2i(3, -2))
+	var s0 = applier.get_system_at(tile, 0)
+	var s1 = applier.get_system_at(tile, 1)
+	_check(s0 != null and s1 != null and s0 != s1, "the same tile should hold each galaxy's own system")
+	_check(s0.galaxy_id == 0 and s1.galaxy_id == 1, "systems should be stamped with their galaxy id")
+	applier.mark_visited(tile, 1)
+	_check(s1.visited and not s0.visited, "mark_visited should touch only the given galaxy")
+	_check(applier.mark_visited(HexCoords.axial_to_tile(Vector2i(99, 99)), 1) == null, "visiting a non-system tile should return null")
 	applier.free()
 
 
@@ -928,15 +1160,17 @@ func _test_world_marks_visited() -> void:
 	await process_frame
 	var gm = world.get_node("GalaxyManager")
 	var start: Vector2i = world.current_hex
-	_check(gm.get_system_at(start).visited, "starting hex %s not visited" % [start])
-	_check(gm.get_system_at(world.ships[1].hex).visited, "second ship's starting hex not visited")
-	_check(_count_visited(gm.galaxy_data) == 2, "%d visited at start, expected 2 (both ships' starts)" % _count_visited(gm.galaxy_data))
+	_check(gm.get_system_at(start, 0).visited, "starting hex %s not visited" % [start])
+	_check(gm.get_system_at(world.ships[1].hex, 1).visited, "second ship's starting hex not visited in its own galaxy")
+	_check(_count_visited(gm.galaxies[0]) == 1, "%d visited in galaxy 0 at start, expected 1 (ship 1's start)" % _count_visited(gm.galaxies[0]))
+	_check(_count_visited(gm.galaxies[1]) == 1, "%d visited in galaxy 1 at start, expected 1 (ship 2's start)" % _count_visited(gm.galaxies[1]))
 
 	await _press_move("move_north", world)
 	var moved_to: Vector2i = world.current_hex
 	if _check(moved_to == start + Vector2i(0, -1), "move_north went from %s to %s" % [start, moved_to]):
-		_check(gm.get_system_at(moved_to).visited and gm.get_system_at(moved_to).explored, "hex %s not marked after moving there" % [moved_to])
-		_check(_count_visited(gm.galaxy_data) == 3, "%d visited after one move, expected 3" % _count_visited(gm.galaxy_data))
+		_check(gm.get_system_at(moved_to, 0).visited and gm.get_system_at(moved_to, 0).explored, "hex %s not marked after moving there" % [moved_to])
+		_check(_count_visited(gm.galaxies[0]) == 2, "%d visited in galaxy 0 after one move, expected 2" % _count_visited(gm.galaxies[0]))
+		_check(_count_visited(gm.galaxies[1]) == 1, "%d visited in galaxy 1 after a galaxy-0 move, expected 1" % _count_visited(gm.galaxies[1]))
 	world.queue_free()
 	await process_frame
 
@@ -1013,29 +1247,28 @@ func _make_world() -> Node:
 func _test_sight_initial() -> void:
 	var world: Node = await _make_world()
 	var gm = world.get_node("GalaxyManager")
-	# Fleet sight is the union of every ship's radius-3 disc; at start the
-	# two ships are five hexes apart, so 37 + 37 - 8 overlapping = 66.
-	var centers: Array = []
-	for s in world.ships:
-		centers.append(HexCoords.tile_to_axial(s.hex))
-	var visible := 0
-	var bad := []
-	for axial in gm.galaxy_data["systems"]:
-		var in_sight := false
-		for c in centers:
-			if HexCoords.distance(c, axial) <= gm.SIGHT_RADIUS:
-				in_sight = true
-				break
-		var fog: int = gm.fog_at_axial(axial)
-		var want: int = gm.Fog.VISIBLE if in_sight else gm.Fog.UNSEEN
-		if fog != want:
-			bad.append([axial, in_sight, fog])
-		if fog == gm.Fog.VISIBLE:
-			visible += 1
-			if not gm.galaxy_data["systems"][axial].explored:
-				bad.append([axial, "visible but not explored"])
-	_check(bad.is_empty(), "wrong fog for %d hexes, first %s" % [bad.size(), bad.slice(0, 3)])
-	_check(visible == 66, "%d hexes visible, expected 66 (union of the two ships' radius-3 discs)" % visible)
+	# Fleet sight is per galaxy: each ship's radius-3 disc is visible only in
+	# its own galaxy. Seed 42 fixtures: ship 1 in galaxy 0, ship 2 in galaxy
+	# 1, and both discs sit fully inside the map, so each galaxy shows exactly
+	# one 37-hex disc.
+	for i in world.ships.size():
+		var s: Ship = world.ships[i]
+		var center := HexCoords.tile_to_axial(s.hex)
+		var galaxy: Dictionary = gm.galaxies[s.galaxy_id]
+		var bad := []
+		var visible := 0
+		for axial in galaxy["systems"]:
+			var in_sight: bool = HexCoords.distance(center, axial) <= gm.SIGHT_RADIUS
+			var fog: int = gm.fog_at_axial(axial, s.galaxy_id)
+			var want: int = gm.Fog.VISIBLE if in_sight else gm.Fog.UNSEEN
+			if fog != want:
+				bad.append([axial, in_sight, fog])
+			if fog == gm.Fog.VISIBLE:
+				visible += 1
+				if not galaxy["systems"][axial].explored:
+					bad.append([axial, "visible but not explored"])
+		_check(bad.is_empty(), "galaxy %d: wrong fog for %d hexes, first %s" % [s.galaxy_id, bad.size(), bad.slice(0, 3)])
+		_check(visible == 37, "galaxy %d: %d hexes visible, expected 37 (ship %d's radius-3 disc)" % [s.galaxy_id, visible, i + 1])
 	world.queue_free()
 	await process_frame
 
@@ -1043,8 +1276,9 @@ func _test_sight_initial() -> void:
 func _test_sight_remembers() -> void:
 	var world: Node = await _make_world()
 	var gm = world.get_node("GalaxyManager")
+	# Ship 1 moves two hexes north in galaxy 0 (ship 2 is in galaxy 1 and
+	# never touches this galaxy's fog).
 	var start := HexCoords.tile_to_axial(world.current_hex)
-	var start2 := HexCoords.tile_to_axial(world.ships[1].hex)  # the other ship never moves
 	await _press_move("move_north", world)
 	await _press_move("move_north", world)
 	var now := HexCoords.tile_to_axial(world.current_hex)
@@ -1052,10 +1286,8 @@ func _test_sight_remembers() -> void:
 	var counts := {gm.Fog.UNSEEN: 0, gm.Fog.SEEN: 0, gm.Fog.VISIBLE: 0}
 	var bad := []
 	for axial in gm.galaxy_data["systems"]:
-		var near_now: bool = HexCoords.distance(now, axial) <= gm.SIGHT_RADIUS \
-			or HexCoords.distance(start2, axial) <= gm.SIGHT_RADIUS  # ship 2 never moves
-		var seen_before: bool = HexCoords.distance(start, axial) <= gm.SIGHT_RADIUS \
-			or HexCoords.distance(start2, axial) <= gm.SIGHT_RADIUS
+		var near_now: bool = HexCoords.distance(now, axial) <= gm.SIGHT_RADIUS
+		var seen_before: bool = HexCoords.distance(start, axial) <= gm.SIGHT_RADIUS
 		var mid: bool = HexCoords.distance(start + (now - start) / 2, axial) <= gm.SIGHT_RADIUS
 		var want: int = gm.Fog.VISIBLE if near_now else (gm.Fog.SEEN if (seen_before or mid) else gm.Fog.UNSEEN)
 		var fog: int = gm.fog_at_axial(axial)
@@ -1126,15 +1358,59 @@ func _test_sight_fog_on_map() -> void:
 	await process_frame
 
 
-# ---------------------------------------------------------------- fleet
-# Two ships start in the galaxy: orders, fuel and sight are per ship, and the
-# player selects which ship to order in the fleet menu. Seed 42 fixtures:
-# ship 1 at tile (10, 5) (axial (10, 0)), ship 2 at tile (12, 1) (axial
-# (12, -5)), five hexes apart.
+func _test_sight_per_galaxy_isolated() -> void:
+	# At start each galaxy's explored flags come only from the ships in it:
+	# galaxy 0 from ship 1's disc, galaxy 1 from ship 2's disc — never the
+	# other way around.
+	var world: Node = await _make_world()
+	var gm = world.get_node("GalaxyManager")
+	var centers := {0: HexCoords.tile_to_axial(world.ships[0].hex), 1: HexCoords.tile_to_axial(world.ships[1].hex)}
+	for g in [0, 1]:
+		var bad := []
+		for axial in gm.galaxies[g]["systems"]:
+			var in_own_disc: bool = HexCoords.distance(centers[g], axial) <= gm.SIGHT_RADIUS
+			if gm.galaxies[g]["systems"][axial].explored != in_own_disc:
+				bad.append([axial, in_own_disc, gm.galaxies[g]["systems"][axial].explored])
+		_check(bad.is_empty(), "galaxy %d: explored flags disagree with the own-galaxy disc for %d hexes, first %s" % [g, bad.size(), bad.slice(0, 3)])
+	world.queue_free()
+	await process_frame
 
-## A passable, unoccupied hex exactly `dist` steps from the ship, with a
-## shortest route of exactly that length. The first hit in the fixed neighbor
-## order is stable across runs because seed 42 is fixed.
+
+func _test_move_one_galaxy_leaves_the_other() -> void:
+	# Moving ship 1 (galaxy 0) twice changes galaxy 0's fog and leaves
+	# galaxy 1's fog, explored and visited flags untouched.
+	var world: Node = await _make_world()
+	var gm = world.get_node("GalaxyManager")
+	var before := {}
+	for axial in gm.galaxies[1]["systems"]:
+		var sys = gm.galaxies[1]["systems"][axial]
+		before[axial] = [gm.fog_at_axial(axial, 1), sys.explored, sys.visited]
+	await _press_move("move_north", world)
+	await _press_move("move_north", world)
+	var bad := []
+	for axial in gm.galaxies[1]["systems"]:
+		var sys = gm.galaxies[1]["systems"][axial]
+		if [gm.fog_at_axial(axial, 1), sys.explored, sys.visited] != before[axial]:
+			bad.append(axial)
+	_check(bad.is_empty(), "galaxy 1 changed after a galaxy-0 move for %d hexes, first %s" % [bad.size(), bad.slice(0, 3)])
+	# And galaxy 0's sight did follow ship 1: three hexes north of the new
+	# position are visible.
+	var ahead := HexCoords.axial_to_tile(HexCoords.tile_to_axial(world.current_hex) + Vector2i(0, 3))
+	_check(gm.fog_at(ahead) == gm.Fog.VISIBLE, "galaxy 0 sight did not follow ship 1 to %s" % [world.current_hex])
+	world.queue_free()
+	await process_frame
+
+
+# ---------------------------------------------------------------- fleet
+# Two ships start in different galaxies: orders, fuel and sight are per ship,
+# and the player selects which ship to order in the fleet menu. Seed 42
+# fixtures: ship 1 at tile (10, 5) (axial (10, 0)) in galaxy 0, ship 2 at
+# tile (12, 1) (axial (12, -5)) in galaxy 1.
+
+## A passable, unoccupied hex exactly `dist` steps from the ship in the
+## ship's own galaxy, with a shortest route of exactly that length. The first
+## hit in the fixed neighbor order is stable across runs because seed 42 is
+## fixed.
 func _find_target(world: Node, ship_idx: int, dist: int) -> Vector2i:
 	var gm = world.get_node("GalaxyManager")
 	var ship: Ship = world.ships[ship_idx]
@@ -1142,14 +1418,9 @@ func _find_target(world: Node, ship_idx: int, dist: int) -> Vector2i:
 	for a in HexCoords.cells_around(base, dist):
 		if HexCoords.distance(base, a) != dist:
 			continue
-		if not gm.is_passable_axial(a):
+		if not gm.is_passable_axial(a, ship.galaxy_id):
 			continue
-		var occupied := false
-		for s in world.ships:
-			if HexCoords.tile_to_axial(s.hex) == a:
-				occupied = true
-				break
-		if occupied:
+		if world._ship_occupying(a, ship.galaxy_id) != null:
 			continue
 		var path = Pathfinder.find_path(base, a, func(x: Vector2i) -> bool: return world._passable_for_ship(ship, x))
 		if path != null and path.size() - 1 == dist:
@@ -1166,12 +1437,14 @@ func _test_fleet_roster_starts() -> void:
 	_check(world.ships.size() == 2, "fleet has %d ships, expected 2" % world.ships.size())
 	_check(world.ships[0].hex == Vector2i(10, 5), "ship 1 at %s, expected (10, 5)" % [world.ships[0].hex])
 	_check(world.ships[1].hex == Vector2i(12, 1), "ship 2 at %s, expected (12, 1)" % [world.ships[1].hex])
+	_check(world.ships[0].galaxy_id == 0, "ship 1 in galaxy %d, expected 0" % world.ships[0].galaxy_id)
+	_check(world.ships[1].galaxy_id == 1, "ship 2 in galaxy %d, expected 1" % world.ships[1].galaxy_id)
 	_check(world.ships[0].hex != world.ships[1].hex, "both ships start on the same hex")
 	_check(world.ship_nodes.size() == 2, "fleet has %d scene nodes, expected 2" % world.ship_nodes.size())
 	for i in world.ships.size():
 		var axial := HexCoords.tile_to_axial(world.ships[i].hex)
-		_check(gm.is_passable_axial(axial), "ship %d starts on impassable %s" % [i, axial])
-		_check(gm.get_system_at(world.ships[i].hex).visited, "ship %d start %s not visited" % [i, world.ships[i].hex])
+		_check(gm.is_passable_axial(axial, world.ships[i].galaxy_id), "ship %d starts on impassable %s in galaxy %d" % [i, axial, world.ships[i].galaxy_id])
+		_check(gm.get_system_at(world.ships[i].hex, world.ships[i].galaxy_id).visited, "ship %d start %s not visited in galaxy %d" % [i, world.ships[i].hex, world.ships[i].galaxy_id])
 		var expect: Vector2 = map.center_of(world.ships[i].hex)
 		_check(world.ship_nodes[i].global_position.distance_to(expect) < 0.01, "ship %d node at %s, expected %s" % [i, world.ship_nodes[i].global_position, expect])
 	_check(world.selected_ship == world.ships[0], "ship 1 not selected by default")
@@ -1191,9 +1464,11 @@ func _test_fleet_menu() -> void:
 	var rows: VBoxContainer = menu.get_node("Panel/Margin/VBox/Rows")
 	_check(rows.get_child_count() == 2, "menu lists %d rows, expected 2" % rows.get_child_count())
 	var row0: HBoxContainer = rows.get_child(0)
-	_check((row0.get_child(0) as Label).text.contains(world.ships[0].name), "first row: '%s'" % (row0.get_child(0) as Label).text)
+	_check((row0.get_child(0) as Label).text == "Ship 1  Galaxy 1 (10, 5)  IDLE",
+		"first row: '%s'" % (row0.get_child(0) as Label).text)
 	var row1: HBoxContainer = rows.get_child(1)
-	_check((row1.get_child(0) as Label).text.contains(world.ships[1].name), "second row: '%s'" % (row1.get_child(0) as Label).text)
+	_check((row1.get_child(0) as Label).text == "Ship 2  Galaxy 2 (12, 1)  IDLE",
+		"second row: '%s'" % (row1.get_child(0) as Label).text)
 	(rows.get_child(1).get_child(1) as Button).pressed.emit()
 	_check(not menu.visible, "menu did not close on selection")
 	_check(world.selected_ship == world.ships[1], "selecting row 2 selected '%s'" % [world.selected_ship])
@@ -1226,7 +1501,7 @@ func _test_fleet_selection_retargets_orders() -> void:
 	_check(world.standing_order == null, "proxy still shows ship 1's order after selecting ship 2")
 	# Ship 2 gets its own order.
 	var t2 := _find_target(world, 1, 2)
-	_check(t2 != Vector2i.MIN, "fixture: no valid target for ship 2 in seed 42")
+	_check(t2 != Vector2i.MIN, "fixture: no valid target for ship 2 in galaxy 1 (seed 42)")
 	world._on_move_here_pressed(t2)
 	_check(world.standing_order == t2, "ship 2's order not set to %s" % [t2])
 	# Back to ship 1: its order survived the switch.
@@ -1243,12 +1518,15 @@ func _test_fleet_fuel_gauge() -> void:
 	await process_frame
 	await process_frame
 	var bar: ProgressBar = world.get_node("hud_CanvasLayer/ShipInfoPanel/Margin/VBox/FuelBar")
+	var coords_label: Label = world.get_node("hud_CanvasLayer/ShipInfoPanel/Margin/VBox/Coords")
 	# Ship 1 is selected by default, so the gauge shows from the start.
 	_check(bar.visible, "fuel gauge not showing for the default selection")
 	_check(int(bar.value) == world.ships[0].fuel, "gauge %s != ship 1 fuel %d" % [bar.value, world.ships[0].fuel])
+	_check(coords_label.text == "Galaxy 1  (10, 5)", "coords line '%s'" % coords_label.text)
 	world.select_ship(world.ships[1])
 	await process_frame
 	_check(int(bar.value) == world.ships[1].fuel, "gauge %s != ship 2 fuel %d" % [bar.value, world.ships[1].fuel])
+	_check(coords_label.text == "Galaxy 2  (12, 1)", "coords line '%s'" % coords_label.text)
 	# Deselecting keeps the focus (and the gauge) on the last selected ship.
 	world.select_ship(null)
 	await process_frame
@@ -1276,7 +1554,7 @@ func _test_fleet_order_display_follows_selection() -> void:
 	await process_frame
 	_check(order_label.text == "IDLE", "panel still shows ship 1's order: '%s'" % order_label.text)
 	var t2 := _find_target(world, 1, 2)
-	_check(t2 != Vector2i.MIN, "fixture: no valid target for ship 2 in seed 42")
+	_check(t2 != Vector2i.MIN, "fixture: no valid target for ship 2 in galaxy 1 (seed 42)")
 	world._on_move_here_pressed(t2)
 	_check(map._order_target == t2, "ship 2's order not highlighted")
 	await process_frame
@@ -1289,14 +1567,21 @@ func _test_fleet_order_display_follows_selection() -> void:
 
 
 func _test_fleet_order_to_occupied_hex_rejected() -> void:
+	# A ship blocks a hex only for ships in the same galaxy. The ships start
+	# in different galaxies; with ship 2 temporarily moved into galaxy 0 (its
+	# hex is the star system Alpha IV there), ship 1's order to that hex is
+	# rejected exactly as with the single galaxy.
 	var world: Node = load("res://src/world.tscn").instantiate()
 	root.add_child(world)
 	await process_frame
 	world.select_ship(world.ships[0])
 	var start: Vector2i = world.ships[0].hex
 	var fuel_before: int = world.ships[0].fuel
+	_check(world.ships[1].galaxy_id == 1, "fixture: ship 2 should start in galaxy 1")
+	world.ships[1].galaxy_id = 0
 	world._on_move_here_pressed(world.ships[1].hex)
-	_check(world.standing_order == null, "order to ship 2's hex was accepted")
+	_check(world.standing_order == null, "order to ship 2's hex was accepted while both ships share a galaxy")
+	world.ships[1].galaxy_id = 1
 	world._on_end_turn_pressed()
 	await process_frame
 	_check(world.ships[0].hex == start, "ship 1 moved to %s without a valid order" % [world.ships[0].hex])
@@ -1313,25 +1598,36 @@ func _test_fleet_passability() -> void:
 	var a2 := HexCoords.tile_to_axial(world.ships[1].hex)
 	_check(world._passable_for_ship(world.ships[0], a1), "ship 1's own hex must stay passable to ship 1")
 	_check(world._passable_for_ship(world.ships[1], a2), "ship 2's own hex must stay passable to ship 2")
-	_check(not world._passable_for_ship(world.ships[0], a2), "ship 2's hex must block ship 1")
-	_check(not world._passable_for_ship(world.ships[1], a1), "ship 1's hex must block ship 2")
-	# Asteroid fields stay impassable for everyone (axial (7, -5) in seed 42).
+	# The ships start in different galaxies, so neither blocks the other.
+	_check(world.ships[0].galaxy_id != world.ships[1].galaxy_id, "fixture: the ships should start in different galaxies")
+	_check(world._passable_for_ship(world.ships[0], a2), "ship 2's hex must not block ship 1 in another galaxy")
+	_check(world._passable_for_ship(world.ships[1], a1), "ship 1's hex must not block ship 2 in another galaxy")
+	# In the same galaxy a ship still blocks the other's hex.
+	world.ships[1].galaxy_id = 0
+	_check(not world._passable_for_ship(world.ships[0], a2), "ship 2's hex must block ship 1 in the same galaxy")
+	_check(not world._passable_for_ship(world.ships[1], a1), "ship 1's hex must block ship 2 in the same galaxy")
+	# Asteroid fields stay impassable for everyone (axial (7, -5) in seed 42
+	# galaxy 0; the same hex in galaxy 1 is empty, so ship 2's check uses the
+	# temporary galaxy swap).
 	var asteroid := HexCoords.tile_to_axial(Vector2i(7, -2))
 	_check(not world._passable_for_ship(world.ships[0], asteroid), "asteroid field passable to ship 1")
+	world.ships[1].galaxy_id = 0
 	_check(not world._passable_for_ship(world.ships[1], asteroid), "asteroid field passable to ship 2")
+	world.ships[1].galaxy_id = 1
 	world.queue_free()
 	await process_frame
 
 
 func _test_fleet_ship2_trip() -> void:
-	# Per-ship order execution: ship 2 travels a two-hex order over two turns
-	# while ship 1, with no order, stays put and spends no fuel.
+	# Per-ship order execution: ship 2 (galaxy 1) travels a two-hex order
+	# over two turns while ship 1, with no order, stays put in galaxy 0 and
+	# spends no fuel.
 	var world: Node = load("res://src/world.tscn").instantiate()
 	root.add_child(world)
 	await process_frame
 	world.select_ship(world.ships[1])
 	var target := _find_target(world, 1, 2)
-	_check(target != Vector2i.MIN, "fixture: no valid target for ship 2 in seed 42")
+	_check(target != Vector2i.MIN, "fixture: no valid target for ship 2 in galaxy 1 (seed 42)")
 	var fuel_before: int = world.ships[1].fuel
 	world._on_move_here_pressed(target)
 	_check(world.ships[1].standing_order == target, "order not set to %s" % [target])
@@ -1400,6 +1696,85 @@ func _test_next_ship_button() -> void:
 	# After the last ship the button wraps around to the first.
 	button.pressed.emit()
 	_check(world.selected_ship == world.ships[0], "Next Ship did not wrap around to ship 1, selected '%s'" % [world.selected_ship])
+	world.queue_free()
+	await process_frame
+
+
+func _test_select_ship_switches_active_galaxy() -> void:
+	var world: Node = await _make_world()
+	var gm = world.get_node("GalaxyManager")
+	var changes: Array = []
+	gm.active_galaxy_changed.connect(func(id: int): changes.append(id))
+	_check(gm.active_galaxy_id == 0, "active galaxy at start is %d, expected 0 (ship 1)" % gm.active_galaxy_id)
+	world.select_ship(world.ships[1])
+	_check(gm.active_galaxy_id == 1, "selecting ship 2 left the active galaxy at %d" % gm.active_galaxy_id)
+	_check(changes == [1], "active_galaxy_changed emitted %s, expected [1]" % [changes])
+	world.select_ship(world.ships[0])
+	_check(gm.active_galaxy_id == 0, "selecting ship 1 left the active galaxy at %d" % gm.active_galaxy_id)
+	_check(changes == [1, 0], "active_galaxy_changed emitted %s, expected [1, 0]" % [changes])
+	# Re-selecting the same galaxy and deselecting do not emit.
+	world.select_ship(world.ships[0])
+	world.select_ship(null)
+	_check(gm.active_galaxy_id == 0, "active galaxy moved to %d on a no-op selection" % gm.active_galaxy_id)
+	_check(changes == [1, 0], "active_galaxy_changed emitted %s for a no-op selection" % [changes])
+	world.queue_free()
+	await process_frame
+
+
+func _test_ship_nodes_follow_active_galaxy() -> void:
+	# One galaxy on screen at a time: each ship node is drawn only while its
+	# ship's galaxy is the active one. Ship 1 (galaxy 0) shows at startup;
+	# selecting Ship 2 (galaxy 1) hides it and shows Ship 2's node, and
+	# selecting Ship 1 switches back.
+	var world: Node = await _make_world()
+	_check(world.ships.size() >= 2, "the fixture fleet should hold at least two ships, got %d" % world.ships.size())
+	_check_ship_node_visibility(world)
+	_check(world.ship_nodes[0].visible and not world.ship_nodes[1].visible, "at start only ship 1's node should be visible")
+	world.select_ship(world.ships[1])
+	_check_ship_node_visibility(world)
+	_check(not world.ship_nodes[0].visible and world.ship_nodes[1].visible, "selecting ship 2 should show only its node")
+	world.select_ship(world.ships[0])
+	_check_ship_node_visibility(world)
+	_check(world.ship_nodes[0].visible and not world.ship_nodes[1].visible, "selecting ship 1 should show only its node")
+	world.queue_free()
+	await process_frame
+
+
+## Every ship node is drawn only while its ship's galaxy is the active one.
+func _check_ship_node_visibility(world: Node) -> void:
+	var gm = world.get_node("GalaxyManager")
+	for i in world.ships.size():
+		var want: bool = world.ships[i].galaxy_id == gm.active_galaxy_id
+		_check(world.ship_nodes[i].visible == want,
+				"ship %d (galaxy %d, active galaxy %d): node visible %s, expected %s" % [i + 1, world.ships[i].galaxy_id, gm.active_galaxy_id, world.ship_nodes[i].visible, want])
+
+
+func _test_load_fleet_rejects_bad_galaxy() -> void:
+	var world: Node = await _make_world()
+	var tmp := "user://fleet_galaxy_fixture.json"
+	# A missing galaxy key defaults to 0; an out-of-range or negative id
+	# rejects the whole roster (the same error style as the other validation).
+	var f := FileAccess.open(tmp, FileAccess.WRITE)
+	f.store_string(JSON.stringify({"ships": [
+		{"name": "A", "hex": [10, 5]},
+		{"name": "B", "hex": [12, 1], "galaxy": 1},
+	]}))
+	f.close()
+	world.fleet_data_path = tmp
+	var roster: Array = world._load_fleet()
+	_check(roster.size() == 2, "valid fixture loaded %d entries, expected 2" % roster.size())
+	_check(roster[0]["galaxy"] == 0 and roster[1]["galaxy"] == 1, "galaxy defaults/reads wrong: %s" % [roster])
+	f = FileAccess.open(tmp, FileAccess.WRITE)
+	f.store_string(JSON.stringify({"ships": [{"name": "A", "hex": [10, 5], "galaxy": 99}]}))
+	f.close()
+	roster = world._load_fleet()
+	_check(roster.is_empty(), "out-of-range galaxy id accepted: %s" % [roster])
+	f = FileAccess.open(tmp, FileAccess.WRITE)
+	f.store_string(JSON.stringify({"ships": [{"name": "A", "hex": [10, 5], "galaxy": -1}]}))
+	f.close()
+	roster = world._load_fleet()
+	_check(roster.is_empty(), "negative galaxy id accepted: %s" % [roster])
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(tmp))
 	world.queue_free()
 	await process_frame
 

@@ -1,7 +1,7 @@
 # fleet_menu.gd
-# HUD menu listing the fleet: one row per ship with its name, tile position
-# and current order. Selecting a row emits ship_selected and closes the
-# menu. Follows the system_info_panel pattern: hidden at rest, closes with
+# HUD menu listing the fleet: one row per ship with its name, galaxy, tile
+# position and current order. Selecting a row emits ship_selected and closes
+# the menu. Follows the system_info_panel pattern: hidden at rest, closes with
 # its × button or Esc.
 extends Control
 
@@ -22,9 +22,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 
 
-## Rebuilds one row per ship: name, tile position, current order, Select
-## button.
-func refresh(ships: Array, selected: Ship) -> void:
+## Rebuilds one row per ship: name, galaxy, tile position, current order,
+## Select button. `gm` (a GalaxyManager) provides the galaxy display names —
+## the menu never reaches into the scene tree itself.
+func refresh(ships: Array, selected: Ship, gm: Node) -> void:
 	# Free the rows now (not queue_free): a reopened menu must not mix in
 	# the previous build's rows until the frame ends.
 	for child in rows.get_children():
@@ -36,7 +37,9 @@ func refresh(ships: Array, selected: Ship) -> void:
 		var order_text := "IDLE"
 		if ship.standing_order != null:
 			order_text = "Travel to (%d, %d)" % [ship.standing_order.x, ship.standing_order.y]
-		info.text = "%s  (%d, %d)  %s" % [ship.name, ship.hex.x, ship.hex.y, order_text]
+		info.text = "%s  %s (%d, %d)  %s" % [
+			ship.name, gm.galaxy_name(ship.galaxy_id), ship.hex.x, ship.hex.y, order_text,
+		]
 		info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var btn := Button.new()
 		btn.text = "Select"

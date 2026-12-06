@@ -9,7 +9,8 @@
       "name": "Ship 2",
       "hex": [12, 1],
       "fuel": 200,
-      "hull_type": "scout"
+      "hull_type": "scout",
+      "galaxy": 1
     }
   ]
 }

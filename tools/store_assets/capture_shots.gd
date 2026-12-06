@@ -80,7 +80,7 @@ func _pick_target() -> Vector2i:
 	for dx in range(-1, 2):
 		for dy in range(-1, 2):
 			var c := from + Vector2i(dx, dy)
-			if c == from or not world._hex_exists(c) or not world._is_adjacent(c):
+			if c == from or not world._hex_exists(c, world.ships[0].galaxy_id) or not world._is_adjacent(c):
 				continue
 			if c != last_from:
 				candidates.append(c)
