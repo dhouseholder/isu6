@@ -135,6 +135,8 @@ func _tests(update_golden: bool) -> Array:
 		["fleet: selecting a ship switches the active galaxy", _test_select_ship_switches_active_galaxy],
 		["fleet: ship nodes follow the active galaxy", _test_ship_nodes_follow_active_galaxy],
 		["fleet: _load_fleet validates the galaxy id", _test_load_fleet_rejects_bad_galaxy],
+		["components: catalog loads and skips malformed entries", _test_component_catalog],
+		["components: stats_of cache, unknown types, missing file", _test_component_catalog_stats_of],
 		["pathfinder: straight line, determinism, start == goal", _test_path_straight_line],
 		["pathfinder: detours around blocked hexes", _test_path_detour],
 		["pathfinder: impassable and enclosed goals give null", _test_path_unreachable],
@@ -1707,6 +1709,61 @@ func _test_load_fleet_rejects_bad_galaxy() -> void:
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(tmp))
 	world.queue_free()
 	await process_frame
+
+
+# ---------------------------------------------------------------- components
+# Pure tests of the component catalog: a flat type -> {STAT: number} table
+# loaded from data/components.json. Stat names are free-form, so nothing here
+# checks them against a list.
+
+const Catalog := preload("res://scripts/component_catalog.gd")
+
+
+func _write_fixture(path: String, data: Dictionary) -> void:
+	var f := FileAccess.open(path, FileAccess.WRITE)
+	f.store_string(JSON.stringify(data))
+	f.close()
+
+
+func _test_component_catalog() -> void:
+	var tmp := "user://components_fixture.json"
+	# The shipped catalog: sensor carries SENSOR and MASS.
+	var shipped := Catalog.load_catalog("res://data/components.json")
+	_check(shipped.has(&"sensor"), "shipped catalog has no sensor: %s" % [shipped])
+	_check(shipped.get(&"sensor", {}).get("SENSOR") == 2, "sensor SENSOR should be 2: %s" % [shipped.get(&"sensor", {})])
+	_check(shipped.get(&"sensor", {}).get("MASS") == 10, "sensor MASS should be 10: %s" % [shipped.get(&"sensor", {})])
+
+	# A malformed entry is logged and skipped; the valid ones survive. Stat
+	# names are free-form, so "WARP_CORE" is just another number.
+	_write_fixture(tmp, {"components": {
+		"sensor": {"SENSOR": 2, "MASS": 10},
+		"engine": "not an object",
+		"life_support": {"O2": true},
+		"warp_core": {"POWER": 5.5},
+	}})
+	var catalog := Catalog.load_catalog(tmp)
+	_check(catalog.size() == 2, "expected sensor and warp_core, got %s" % [catalog])
+	_check(float(catalog.get(&"sensor", {}).get("SENSOR", -1)) == 2.0, "sensor SENSOR should be 2: %s" % [catalog.get(&"sensor", {})])
+	_check(float(catalog.get(&"sensor", {}).get("MASS", -1)) == 10.0, "sensor MASS should be 10: %s" % [catalog.get(&"sensor", {})])
+	_check(float(catalog.get(&"warp_core", {}).get("POWER", -1)) == 5.5, "warp_core POWER should be 5.5: %s" % [catalog.get(&"warp_core", {})])
+	_check(not catalog.has(&"engine") and not catalog.has(&"life_support"), "malformed entries should be skipped: %s" % [catalog])
+
+	# A missing file, a non-object file and a missing "components" object all
+	# give an empty catalog rather than a crash.
+	_check(Catalog.load_catalog("user://components_missing.json").is_empty(), "a missing file should load empty")
+	_check(Catalog.load_catalog("res://data/fleet.json").is_empty(), "a JSON object without 'components' should load empty")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(tmp))
+
+
+func _test_component_catalog_stats_of() -> void:
+	Catalog.reset_cache()
+	var sensor := Catalog.stats_of(&"sensor")
+	_check(sensor.get("SENSOR") == 2 and sensor.get("MASS") == 10, "stats_of(sensor) should be the catalog entry, got %s" % [sensor])
+	_check(Catalog.stats_of(&"sensor") == sensor, "stats_of should cache: two calls differ")
+	_check(Catalog.stats_of(&"engine").is_empty(), "an unknown type should have no stats")
+	_check(Catalog.stats_of(&"nope").get("SENSOR", 0) == 0, "an unknown stat on an unknown type should be 0")
+	Catalog.reset_cache()
+	_check(Catalog.stats_of(&"sensor") == sensor, "reset_cache should make the next lookup re-read the file")
 
 
 # ---------------------------------------------------------------- pathfinding

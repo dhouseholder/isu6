@@ -1,0 +1,5 @@
+{
+  "components": {
+    "sensor": { "SENSOR": 2, "MASS": 10 }
+  }
+}
