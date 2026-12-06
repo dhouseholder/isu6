@@ -1576,19 +1576,24 @@ func _test_fleet_fuel_gauge() -> void:
 	await process_frame
 	var bar: ProgressBar = world.get_node("hud_CanvasLayer/ShipInfoPanel/Margin/VBox/FuelBar")
 	var coords_label: Label = world.get_node("hud_CanvasLayer/ShipInfoPanel/Margin/VBox/Coords")
+	var components_label: Label = world.get_node("hud_CanvasLayer/ShipInfoPanel/Margin/VBox/Components")
 	# Ship 1 is selected by default, so the gauge shows from the start.
 	_check(bar.visible, "fuel gauge not showing for the default selection")
 	_check(int(bar.value) == world.ships[0].fuel, "gauge %s != ship 1 fuel %d" % [bar.value, world.ships[0].fuel])
 	_check(coords_label.text == "Galaxy 1  (10, 5)", "coords line '%s'" % coords_label.text)
+	_check(components_label.text == "Components: sensor ×1", "components line '%s'" % components_label.text)
 	world.select_ship(world.ships[1])
 	await process_frame
 	_check(int(bar.value) == world.ships[1].fuel, "gauge %s != ship 2 fuel %d" % [bar.value, world.ships[1].fuel])
 	_check(coords_label.text == "Galaxy 2  (12, 1)", "coords line '%s'" % coords_label.text)
+	# Ship 2 has no loadout, so its line reads "none".
+	_check(components_label.text == "Components: none", "components line '%s'" % components_label.text)
 	# Deselecting keeps the focus (and the gauge) on the last selected ship.
 	world.select_ship(null)
 	await process_frame
 	_check(bar.visible, "fuel gauge should stay visible for the last selected ship")
 	_check(int(bar.value) == world.ships[1].fuel, "gauge %s != ship 2 fuel %d after deselect" % [bar.value, world.ships[1].fuel])
+	_check(components_label.text == "Components: none", "components line '%s' after deselect" % components_label.text)
 	world.queue_free()
 	await process_frame
 
