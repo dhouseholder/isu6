@@ -469,12 +469,16 @@ func _ship_node(ship: Ship) -> Node2D:
 
 
 ## Only systems in the fleet's sight can be selected; remembered (seen) and
-## unseen hexes ignore clicks. A click pops the context menu at the pointer
-## with an order for the selected ship (the info panel still auto-opens for
-## systems in sight).
-func _on_tile_clicked(pos: Vector2i, screen_pos: Vector2 = Vector2.ZERO) -> void:
+## unseen hexes ignore clicks. A click pops the context menu anchored to the
+## clicked tile's centre, shifted 40 px to the right, with an order for the
+## selected ship (the info panel still auto-opens for systems in sight).
+func _on_tile_clicked(pos: Vector2i, _screen_pos: Vector2 = Vector2.ZERO) -> void:
 	if selected_ship != null:
-		context_menu.open_at(screen_pos, [
+		# The tile's centre in the same screen space open_at positions the
+		# panel in: the forward direction of the transform hex_map uses to
+		# pick a tile from an event position.
+		var tile_screen: Vector2 = hex_map.get_canvas_transform() * hex_map.center_of(pos)
+		context_menu.open_at(tile_screen + Vector2(40.0, 0.0), [
 			{"label": "Move Here (%s)" % selected_ship.name, "callback": _on_move_here_pressed.bind(pos)},
 		])
 

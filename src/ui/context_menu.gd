@@ -1,9 +1,10 @@
 # context_menu.gd
-# Context menu that pops up at the tapped/clicked point. The World opens it
-# for a clicked galaxy tile with a "Move Here (Ship N)" entry for the
-# selected ship. Tapping outside the panel emits background_clicked at the
-# tap position (so the World can move the menu to the tapped tile) and
-# closes the menu; Esc closes it too. Hidden at rest, like the fleet menu.
+# Context menu shown at a position chosen by the World (the centre of the
+# tapped tile, shifted right). The World opens it for a clicked galaxy tile
+# with a "Move Here (Ship N)" entry for the selected ship. Tapping outside
+# the panel emits background_clicked at the tap position (so the World can
+# move the menu to the tapped tile) and closes the menu; Esc closes it too.
+# Hidden at rest, like the fleet menu.
 extends Control
 
 signal background_clicked(pos: Vector2)
