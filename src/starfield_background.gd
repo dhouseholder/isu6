@@ -8,6 +8,10 @@
 # (repeatable-runs pillar). Switching the active galaxy regenerates it
 # (regenerate()), so each galaxy has its own starfield.
 #
+# The base and every mottle wash take any hue from the seed, at the same
+# darkness and saturation as the original navy/violet/plum/teal palette, so
+# each galaxy gets its own coloured sky while the washes still read on screen.
+#
 # Every mottle is drawn with all wrapped copies of its center, and every
 # star pixel is written modulo the tile, so the image is exactly periodic
 # in both axes and the tiling never shows a seam.
@@ -16,7 +20,6 @@ extends TextureRect
 const TILE_SIZE := 512
 
 ## Look-pass tunables.
-const BASE_COLOR := Color(0.02, 0.07, 0.125)  # deep navy, darker than the map
 const MOTTLE_COUNT := 9
 const MOTTLE_MIN_RADIUS := 40.0
 const MOTTLE_MAX_RADIUS := 150.0
@@ -26,17 +29,30 @@ const STAR_TINTED_CHANCE := 0.15  # fraction of stars that may be any color
 const STAR_2PX_CHANCE := 0.13
 const STAR_SPARKLE_CHANCE := 0.02
 
-## Soft mottle washes, clearly lighter and more colourful than the base so
-## the purple/blue/teal nebular glow actually reads on screen. (Instance-level:
-## the palette list is not a constant expression.)
-var _mottle_colors: Array = [
-	Color(0.10, 0.18, 0.34),  # blue
-	Color(0.30, 0.12, 0.48),  # violet
-	Color(0.08, 0.24, 0.28),  # teal
-	Color(0.36, 0.14, 0.40),  # plum
-]
+## Base sky: a random hue at the old deep-navy's saturation and darkness
+## (that navy is hsv(0.59, 0.84, 0.125)), darker than the map.
+const BASE_SAT_MIN := 0.75
+const BASE_SAT_MAX := 0.95
+const BASE_VAL_MIN := 0.09
+const BASE_VAL_MAX := 0.16
+
+## Mottle washes: a random hue, the old palette's saturation band (its four
+## colours are s 0.65-0.75), and a value scaled off the base so a wash is
+## always clearly lighter than the sky it sits on.
+const MOTTLE_SAT_MIN := 0.65
+const MOTTLE_SAT_MAX := 0.85
+const MOTTLE_VAL_MIN_MULT := 2.2  # base value * this is the old palette's floor
+const MOTTLE_VAL_MAX_MULT := 3.9  # base value * this is the old palette's ceiling
+const MOTTLE_VAL_MIN := 0.24
+const MOTTLE_VAL_MAX := 0.50
 
 var _rng := RandomNumberGenerator.new()
+
+## Colours (base + washes) come from their own stream so the star layout is
+## untouched by the colour change; the offset keeps the two streams from
+## starting in the same state.
+const COLOUR_SEED_OFFSET := 0x9E3779B9
+var _colour_rng := RandomNumberGenerator.new()
 
 
 func _ready() -> void:
@@ -88,23 +104,43 @@ func regenerate(seed_value: int) -> void:
 	texture = ImageTexture.create_from_image(generate_starfield(seed_value))
 
 
-## The full tile: navy base, soft mottle washes, then the stars. Exactly
-## periodic in both axes.
+## The full tile: a seeded dark base, soft mottle washes of any hue, then the
+## stars. Exactly periodic in both axes.
 func generate_starfield(seed_value: int) -> Image:
 	# `seed` is a property in Godot 4 (it was a method in 3).
 	_rng.seed = seed_value
+	_colour_rng.seed = seed_value ^ COLOUR_SEED_OFFSET
 	var img := Image.create_empty(TILE_SIZE, TILE_SIZE, false, Image.FORMAT_RGBA8)
-	img.fill(BASE_COLOR)
-	_paint_mottles(img)
+	var base := _random_base_color()
+	img.fill(base)
+	_paint_mottles(img, base)
 	_paint_stars(img)
 	return img
 
 
-func _paint_mottles(img: Image) -> void:
+## The sky colour: any hue, at the base's saturation and darkness band.
+func _random_base_color() -> Color:
+	return Color.from_hsv(
+		_colour_rng.randf(),
+		_colour_rng.randf_range(BASE_SAT_MIN, BASE_SAT_MAX),
+		_colour_rng.randf_range(BASE_VAL_MIN, BASE_VAL_MAX))
+
+
+## One wash colour: any hue, the palette's saturation band, and a value
+## scaled off the base so it always reads as lighter than the sky.
+func _random_mottle_color(base: Color) -> Color:
+	var val := base.v * _colour_rng.randf_range(MOTTLE_VAL_MIN_MULT, MOTTLE_VAL_MAX_MULT)
+	return Color.from_hsv(
+		_colour_rng.randf(),
+		_colour_rng.randf_range(MOTTLE_SAT_MIN, MOTTLE_SAT_MAX),
+		clampf(val, MOTTLE_VAL_MIN, MOTTLE_VAL_MAX))
+
+
+func _paint_mottles(img: Image, base: Color) -> void:
 	for i in MOTTLE_COUNT:
 		var c := Vector2(_rng.randf_range(0, float(TILE_SIZE)), _rng.randf_range(0, float(TILE_SIZE)))
 		var r := _rng.randf_range(MOTTLE_MIN_RADIUS, MOTTLE_MAX_RADIUS)
-		var col: Color = _mottle_colors[i % _mottle_colors.size()]
+		var col := _random_mottle_color(base)
 		var alpha := _rng.randf_range(0.65, 1.0) * MOTTLE_MAX_ALPHA
 		for ox in [-TILE_SIZE, 0, TILE_SIZE]:
 			for oy in [-TILE_SIZE, 0, TILE_SIZE]:
