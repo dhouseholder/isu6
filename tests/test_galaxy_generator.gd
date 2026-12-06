@@ -2574,7 +2574,7 @@ func _test_warp_animation_timing() -> void:
 			"the ship's node should still be at the departure hex %s, got %s" % [home_hex, world.ship_nodes[0].global_position])
 	_check(world._warp_anims.has(ship), "the warp animation should be pending")
 	# A few frames into the fade-out: the ship is dimming at the departure
-	# hex, still well inside the dark beat (0.25s fade + 0.2s pause).
+	# hex, still well inside the dark beat (0.75s fade + 0.6s pause).
 	for i in 3:
 		await process_frame
 	_check(world.ship_nodes[0].modulate.a < 1.0, "the ship should be fading out, alpha %f" % world.ship_nodes[0].modulate.a)
