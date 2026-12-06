@@ -54,6 +54,12 @@ const HULL_SCENES := {
 ## Turn-based movement system
 var turn_manager: TurnManager
 
+## The last idle ship the End Turn button selected in the current cycle;
+## null means a fresh cycle. The button cycles through every idle ship
+## (standing_order == null) once — in roster order, no wrap-around — then
+## ends the turn, which resets the cycle.
+var _idle_cycle_last: Ship = null
+
 
 ## The ship the single-ship proxies refer to: the selected ship, or the
 ## first ship when nothing is selected, so reads before any selection
@@ -117,8 +123,11 @@ func _ready() -> void:
 
 	# The Fleet and Next Ship buttons are anchored to the bottom-left
 	# corner, the End Turn button to the bottom-right; wire their pressed
-	# signals here.
-	end_turn_button.pressed.connect(_on_end_turn_pressed)
+	# signals here. The End Turn button doubles as the idle-ship cycler
+	# (see _on_end_turn_button_pressed), so it goes to the cycle handler,
+	# not the bare end-turn one.
+	end_turn_button.pressed.connect(_on_end_turn_button_pressed)
+	_update_end_turn_button()
 	fleet_button.pressed.connect(_on_fleet_pressed)
 	next_ship_button.pressed.connect(_on_next_ship_pressed)
 	fleet_menu.ship_selected.connect(select_ship)
@@ -257,6 +266,7 @@ func select_ship(ship: Ship) -> void:
 	selected_ship = ship
 	ship_selection_changed.emit()
 	_refresh_order_display()
+	_update_end_turn_button()
 
 
 ## Opens the fleet menu, listing every ship with its galaxy, position and
@@ -321,10 +331,55 @@ func _execute_turn() -> void:
 
 	# Reset for next turn
 	turn_manager.reset_for_turn()
+	_update_end_turn_button()
 
 
 func _on_end_turn_pressed() -> void:
 	turn_manager.end_player_turn()
+
+
+## The bottom-right button's handler. While an idle ship (standing_order ==
+## null) remains unselected in the current cycle, the button reads "Next
+## Ship" and the press selects the next idle ship in roster order (the first
+## idle ship on a fresh cycle) — one pass, no wrap-around. Once every idle
+## ship has been selected (or none are idle), the button reads "End Turn"
+## and the press ends the turn and resets the cycle.
+##
+## The pass counts ships, not order state: issuing an order to a cycled ship
+## just drops it from the idle set, and cancelling an order on an already
+## cycled ship does not reopen the cycle. Manual selection (Fleet menu, the
+## bottom-left Next Ship button) neither advances nor resets the cycle.
+func _on_end_turn_button_pressed() -> void:
+	var next := _next_idle_ship()
+	if next != null:
+		_idle_cycle_last = next
+		select_ship(next)
+		return
+	_idle_cycle_last = null
+	turn_manager.end_player_turn()
+
+
+## The next idle ship the End Turn button should select: the first idle ship
+## in roster order after _idle_cycle_last, or the first idle ship at all on a
+## fresh cycle. Null when the cycle has covered every idle ship (or none are
+## idle) — the button then ends the turn.
+func _next_idle_ship() -> Ship:
+	var last_idx := -1
+	if _idle_cycle_last != null:
+		last_idx = ships.find(_idle_cycle_last)
+	for i in range(last_idx + 1, ships.size()):
+		if ships[i].standing_order == null:
+			return ships[i]
+	return null
+
+
+## The End Turn button's label: "Next Ship" while an unselected idle ship
+## remains in the cycle, "End Turn" otherwise. Refreshed whenever the idle
+## set, the selection or the cycle changes.
+func _update_end_turn_button() -> void:
+	if end_turn_button == null:
+		return
+	end_turn_button.text = "Next Ship" if _next_idle_ship() != null else "End Turn"
 
 
 ## The ship info panel's "Cancel Orders" button: clears the standing order
@@ -616,6 +671,7 @@ func _try_issue_order(ship: Ship, pos: Vector2i) -> bool:
 	if ship == selected_ship:
 		_highlight_order(ship)
 	print("Order: move to tile(%d, %d), %d hexes away" % [pos.x, pos.y, path.size() - 1])
+	_update_end_turn_button()
 	return true
 
 
@@ -626,6 +682,7 @@ func _clear_standing_order(ship: Ship) -> void:
 	ship.standing_order = null
 	if ship == selected_ship:
 		_refresh_order_display()
+	_update_end_turn_button()
 
 
 ## The blue route and the yellow destination show the selected ship's order;

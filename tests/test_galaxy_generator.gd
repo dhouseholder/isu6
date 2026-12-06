@@ -136,6 +136,7 @@ func _tests(update_golden: bool) -> Array:
 		["fleet: a ship's trip executes over multiple turns", _test_fleet_ship2_trip],
 		["fleet: clicking a system keeps the ship selected", _test_fleet_click_keeps_selection],
 		["fleet: the Next Ship button cycles selection", _test_next_ship_button],
+		["fleet: the End Turn button cycles idle ships before ending the turn", _test_end_turn_button_idle_cycle],
 		["fleet: selecting a ship switches the active galaxy", _test_select_ship_switches_active_galaxy],
 		["fleet: ship nodes follow the active galaxy", _test_ship_nodes_follow_active_galaxy],
 		["fleet: _load_fleet validates the galaxy id", _test_load_fleet_rejects_bad_galaxy],
@@ -1799,6 +1800,58 @@ func _test_next_ship_button() -> void:
 	# After the last ship the button wraps around to the first.
 	button.pressed.emit()
 	_check(world.selected_ship == world.ships[0], "Next Ship did not wrap around to ship 1, selected '%s'" % [world.selected_ship])
+	world.queue_free()
+	await process_frame
+
+
+func _test_end_turn_button_idle_cycle() -> void:
+	# The End Turn button (bottom right) doubles as the idle-ship cycler: while
+	# an idle ship (no standing order) remains unselected it reads "Next Ship"
+	# and each press selects the next idle ship in roster order (first press:
+	# the first idle ship); once every idle ship has been selected one time it
+	# reads "End Turn", and the press then ends the turn and resets the cycle.
+	var world: Node = await _make_world()
+	var button: Button = world.get_node("hud_CanvasLayer/EndTurnButton")
+	var gm = world.get_node("GalaxyManager")
+	# Fresh fleet, both ships idle: the button already reads "Next Ship".
+	_check(button.text == "Next Ship", "fresh idle fleet label is '%s', expected 'Next Ship'" % button.text)
+	# First press: selects the first idle ship (ship 1); ship 2 is still idle,
+	# so the button stays "Next Ship".
+	button.pressed.emit()
+	_check(world.selected_ship == world.ships[0], "first press selected '%s', expected ship 1" % [world.selected_ship])
+	_check(button.text == "Next Ship", "label with an idle ship left is '%s', expected 'Next Ship'" % button.text)
+	# Second press: selects the next idle ship (ship 2, in the other galaxy —
+	# the selection switches the map); every idle ship has now been cycled, so
+	# the button reads "End Turn".
+	button.pressed.emit()
+	_check(world.selected_ship == world.ships[1], "second press selected '%s', expected ship 2" % [world.selected_ship])
+	_check(gm.active_galaxy_id == world.ships[1].galaxy_id, "selecting ship 2 did not switch the active galaxy")
+	_check(button.text == "End Turn", "label after cycling every idle ship is '%s', expected 'End Turn'" % button.text)
+	# The "End Turn" press ends the turn and resets the cycle; no orders were
+	# issued, so both ships are idle again and the button reads "Next Ship".
+	button.pressed.emit()
+	await process_frame
+	_check(world.turn_manager.phase == TurnManager.TurnPhase.INPUT, "turn did not resolve back to the input phase")
+	_check(world._idle_cycle_last == null, "cycle was not reset after ending the turn")
+	_check(button.text == "Next Ship", "label after the reset with idle ships is '%s', expected 'Next Ship'" % button.text)
+	# Ordering a ship drops it from the cycle: ship 1 (selected by default)
+	# gets an order to a distant hex; the remaining idle ship (ship 2) is still
+	# offered, and after it the button reads "End Turn".
+	world.select_ship(world.ships[0])
+	var target := Vector2i(10, -5)
+	world._on_move_here_pressed(target)
+	_check(world.ships[0].standing_order == target, "fixture: ship 1's order not set to %s" % [target])
+	_check(button.text == "Next Ship", "label with ship 2 idle is '%s', expected 'Next Ship'" % button.text)
+	button.pressed.emit()
+	_check(world.selected_ship == world.ships[1], "press selected '%s', expected idle ship 2" % [world.selected_ship])
+	_check(button.text == "End Turn", "label with no idle ship left to offer is '%s', expected 'End Turn'" % button.text)
+	# With no ships idle at all the button reads "End Turn" straight away: give
+	# ship 2 an order too (it is selected, so its galaxy is the active one).
+	var target2 := _find_target(world, 1, 2)
+	_check(target2 != Vector2i.MIN, "fixture: no valid target for ship 2 in galaxy 1 (seed 42)")
+	world._on_move_here_pressed(target2)
+	_check(world.ships[1].standing_order == target2, "fixture: ship 2's order not set to %s" % [target2])
+	_check(button.text == "End Turn", "label with no idle ships is '%s', expected 'End Turn'" % button.text)
 	world.queue_free()
 	await process_frame
 
