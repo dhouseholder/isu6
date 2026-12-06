@@ -154,6 +154,7 @@ func _tests(update_golden: bool) -> Array:
 		["components: fleet.json wiring — loadout, defaults, validation", _test_load_fleet_components],
 		["warp: catalog and has_warp_drive() wiring", _test_warp_drive_wiring],
 		["warp: the Warp button queues the focus ship", _test_warp_button],
+		["components: the ship info panel's Components button opens the components screen", _test_components_panel],
 		["warp: the warp resolves at end of turn into a generated galaxy", _test_warp_resolves_at_end_of_turn],
 		["pathfinder: straight line, determinism, start == goal", _test_path_straight_line],
 		["pathfinder: detours around blocked hexes", _test_path_detour],
@@ -1773,24 +1774,19 @@ func _test_fleet_fuel_gauge() -> void:
 	await process_frame
 	var bar: ProgressBar = world.get_node("hud_CanvasLayer/ShipInfoPanel/Margin/VBox/FuelBar")
 	var coords_label: Label = world.get_node("hud_CanvasLayer/ShipInfoPanel/Margin/VBox/Coords")
-	var components_label: Label = world.get_node("hud_CanvasLayer/ShipInfoPanel/Margin/VBox/Components")
 	# Ship 1 is selected by default, so the gauge shows from the start.
 	_check(bar.visible, "fuel gauge not showing for the default selection")
 	_check(int(bar.value) == world.ships[0].fuel, "gauge %s != ship 1 fuel %d" % [bar.value, world.ships[0].fuel])
 	_check(coords_label.text == "Galaxy 1  (10, 5)", "coords line '%s'" % coords_label.text)
-	_check(components_label.text == "Components: sensor ×1, cruiser_engine ×1, warp_drive ×1", "components line '%s'" % components_label.text)
 	world.select_ship(world.ships[1])
 	await process_frame
 	_check(int(bar.value) == world.ships[1].fuel, "gauge %s != ship 2 fuel %d" % [bar.value, world.ships[1].fuel])
 	_check(coords_label.text == "Galaxy 2  (12, 1)", "coords line '%s'" % coords_label.text)
-	# Ship 2's loadout is a single scout engine.
-	_check(components_label.text == "Components: scout_engine ×1", "components line '%s'" % components_label.text)
 	# Deselecting keeps the focus (and the gauge) on the last selected ship.
 	world.select_ship(null)
 	await process_frame
 	_check(bar.visible, "fuel gauge should stay visible for the last selected ship")
 	_check(int(bar.value) == world.ships[1].fuel, "gauge %s != ship 2 fuel %d after deselect" % [bar.value, world.ships[1].fuel])
-	_check(components_label.text == "Components: scout_engine ×1", "components line '%s' after deselect" % components_label.text)
 	world.queue_free()
 	await process_frame
 
@@ -2378,6 +2374,75 @@ func _test_warp_button() -> void:
 	_check(not warp_button.visible, "the Warp button should hide for a ship without a warp drive")
 	world.warp_focus_ship()
 	_check(not world.ships[1].warping, "ship 2 should not be able to queue a warp")
+	world.queue_free()
+	await process_frame
+
+
+## The text of every row in a panel's Rows container, in order.
+func _row_texts(rows: VBoxContainer) -> PackedStringArray:
+	var texts: PackedStringArray = []
+	for row in rows.get_children():
+		texts.append((row as Label).text)
+	return texts
+
+
+func _test_components_panel() -> void:
+	Catalog.reset_cache()
+	var world: Node = await _make_world()
+	var info: Control = world.get_node("hud_CanvasLayer/ShipInfoPanel")
+	var panel: Control = world.get_node("hud_CanvasLayer/ComponentsPanel")
+	# The old one-line components label is gone; a button opens the screen.
+	_check(info.get_node_or_null("Margin/VBox/Components") == null, "the old Components label should be gone")
+	var components_button: Button = info.get_node_or_null("Margin/VBox/ComponentsButton")
+	_check(components_button != null, "the ship info panel has no Components button")
+	_check(not panel.visible, "the components panel should start hidden")
+
+	# Ship 1 (the default selection) is fitted: sensor, cruiser_engine,
+	# warp_drive — one row each, with the display name, the count and the
+	# catalog's stats (sorted by stat name).
+	components_button.pressed.emit()
+	_check(panel.visible, "the Components button did not open the panel")
+	var rows: VBoxContainer = panel.get_node("Panel/Margin/VBox/Rows")
+	var texts := _row_texts(rows)
+	_check(texts.size() == 3, "expected 3 rows, got %d: %s" % [texts.size(), texts])
+	_check(texts[0] == "Sensor ×1  MASS 10, SENSOR 2", "row 1: '%s'" % texts[0])
+	_check(texts[1] == "Cruiser Engine ×1  FUEL_PER_TILE 10, SPEED 1", "row 2: '%s'" % texts[1])
+	_check(texts[2] == "Warp Drive ×1  WARP 1", "row 3: '%s'" % texts[2])
+
+	# A component stored at zero counts nothing and gets no row.
+	world.ships[0].components["sensor"] = 0
+	world.show_components_panel()
+	texts = _row_texts(rows)
+	_check(texts.size() == 2, "a zero-count component should not be listed: %s" % texts)
+	world.ships[0].components["sensor"] = 1
+
+	# An empty loadout lists "None installed".
+	world.ships[0].components = {}
+	world.show_components_panel()
+	texts = _row_texts(rows)
+	_check(texts.size() == 1 and texts[0] == "None installed", "empty loadout: %s" % texts)
+	world.ships[0].components = {"sensor": 1, "cruiser_engine": 1, "warp_drive": 1}
+
+	# Ship 2 lives in galaxy 1: selecting it switches the active galaxy,
+	# which closes the panel (like the system info panel).
+	world.select_ship(world.ships[1])
+	_check(not panel.visible, "selecting a ship in another galaxy should close the panel")
+	world.select_ship(world.ships[0])
+	world.show_components_panel()
+	texts = _row_texts(rows)
+	_check(texts.size() == 3, "reopening for ship 1: %s" % texts)
+
+	# The × button and Esc close it.
+	(panel.get_node("Panel/Margin/VBox/Header/CloseButton") as Button).pressed.emit()
+	_check(not panel.visible, "the × button did not close the panel")
+	world.show_components_panel()
+	var esc := InputEventKey.new()
+	esc.keycode = KEY_ESCAPE
+	esc.physical_keycode = KEY_ESCAPE
+	esc.pressed = true
+	root.push_input(esc)
+	await process_frame
+	_check(not panel.visible, "Esc did not close the components panel")
 	world.queue_free()
 	await process_frame
 
