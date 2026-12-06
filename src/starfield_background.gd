@@ -4,8 +4,9 @@
 # TILE) under the galaxy clip of background.gdshader, and its Parallax2D
 # parent supplies the parallax. This script only supplies the texture: a
 # 512x512 seamless starfield image generated at _ready, seeded from the
-# galaxy seed so the same seed always gives the same starfield
-# (repeatable-runs pillar).
+# active galaxy's seed so the same seed always gives the same starfield
+# (repeatable-runs pillar). Switching the active galaxy regenerates it
+# (regenerate()), so each galaxy has its own starfield.
 #
 # Every mottle is drawn with all wrapped copies of its center, and every
 # star pixel is written modulo the tile, so the image is exactly periodic
@@ -42,15 +43,48 @@ func _ready() -> void:
 	# 1 in TILE stretch mode, so force repeat.
 	texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
 	texture = ImageTexture.create_from_image(generate_starfield(_galaxy_seed()))
+	# One galaxy on screen at a time: re-tile the background whenever the
+	# active galaxy changes (each galaxy has its own seed). The GalaxyManager
+	# is the parent and owns the signal; connecting here keeps the
+	# regeneration in one place.
+	var parent = get_parent()
+	if parent != null and parent.has_signal("active_galaxy_changed"):
+		parent.active_galaxy_changed.connect(_on_active_galaxy_changed)
 
 
-## The galaxy seed (an @export on the GalaxyManager parent, assigned before
-## any _ready runs).
+## The parent switched the active galaxy: regenerate the starfield from that
+## galaxy's own seed.
+func _on_active_galaxy_changed(galaxy_id: int) -> void:
+	var parent = get_parent()
+	if parent == null or not parent.has_method("galaxy_seed_of"):
+		return
+	var seed_value: int = int(parent.call("galaxy_seed_of", galaxy_id))
+	if seed_value == -1:
+		return
+	regenerate(seed_value)
+
+
+## The seed the starfield is generated from: the active galaxy's own seed.
+## At startup the galaxies are not generated yet (a child's _ready runs
+## before its parent's), so this falls back to the GalaxyManager's game seed
+## — galaxy 0's seed, the galaxy that is active at startup.
 func _galaxy_seed() -> int:
 	var parent = get_parent()
-	if parent != null and parent.get("galaxy_seed") != null:
-		return int(parent.get("galaxy_seed"))
+	if parent != null:
+		var active: Variant = parent.get("active_galaxy_id")
+		if active != null and parent.has_method("galaxy_seed_of"):
+			var seed_value: int = int(parent.call("galaxy_seed_of", int(active)))
+			if seed_value != -1:
+				return seed_value
+		if parent.get("galaxy_seed") != null:
+			return int(parent.get("galaxy_seed"))
 	return 42
+
+
+## Rebuilds the starfield tile for a different seed (a galaxy switch): the
+## same periodic generator, a new texture.
+func regenerate(seed_value: int) -> void:
+	texture = ImageTexture.create_from_image(generate_starfield(seed_value))
 
 
 ## The full tile: navy base, soft mottle washes, then the stars. Exactly

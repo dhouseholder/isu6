@@ -98,6 +98,7 @@ func _tests(update_golden: bool) -> Array:
 		["golden snapshot (seed 42)", _test_golden.bind(update_golden)],
 		["map has a graphic for every system type", _test_map_has_graphic_for_every_type],
 		["map graphics sit on hex centers", _test_map_graphics_on_hex_centers],
+		["map: switching galaxies rebuilds the graphics", _test_galaxy_switch_rebuilds_graphics],
 		["map covers every galaxy hex", _test_map_covers_every_hex],
 		["applier stores generated galaxy", _test_applier_stores_galaxy],
 		["applier: active galaxy and accessors", _test_applier_active_galaxy],
@@ -139,6 +140,7 @@ func _tests(update_golden: bool) -> Array:
 		["fleet: clicking a system keeps the ship selected", _test_fleet_click_keeps_selection],
 		["fleet: the Next Ship button cycles selection", _test_next_ship_button],
 		["fleet: selecting a ship switches the active galaxy", _test_select_ship_switches_active_galaxy],
+		["fleet: ship nodes follow the active galaxy", _test_ship_nodes_follow_active_galaxy],
 		["fleet: _load_fleet validates the galaxy id", _test_load_fleet_rejects_bad_galaxy],
 		["pathfinder: straight line, determinism, start == goal", _test_path_straight_line],
 		["pathfinder: detours around blocked hexes", _test_path_detour],
@@ -444,6 +446,48 @@ func _test_map_graphics_on_hex_centers() -> void:
 		if not _check(g.position == want, "graphic for %s at %s, expected %s" % [g.system.position, g.position, want]):
 			break
 	_free_map(ctx)
+
+
+func _test_galaxy_switch_rebuilds_graphics() -> void:
+	# Switching the active galaxy rebuilds the system graphics: one per
+	# non-empty system of the new galaxy, each tagged with that galaxy's id
+	# and seeded from the galaxy's own seed. The graphics stay between the
+	# grid and the overlay in draw order, and switching back restores
+	# galaxy 0's graphics.
+	var ctx := await _make_map()
+	var map: HexMap = ctx["map"]
+	var gm = ctx["gm"]
+	_check(map._graphics.size() > 0, "no graphics for galaxy 0 at start")
+	gm.set_active_galaxy(1)
+	var expected := _count_non_empty(gm.galaxies[1]["systems"])
+	_check(map._graphics.size() == expected, "galaxy 1 has %d graphics, expected %d" % [map._graphics.size(), expected])
+	for g in map._graphics:
+		if not _check(g.system.galaxy_id == 1, "graphic for %s carries galaxy_id %d" % [g.system.position, g.system.galaxy_id]):
+			break
+		if not _check(g.seed_value == gm.galaxy_seed_of(1), "graphic seed is %d, expected %d" % [g.seed_value, gm.galaxy_seed_of(1)]):
+			break
+	# Draw order: grid, graphics container, overlay.
+	var order := []
+	for child in map.get_children():
+		order.append(str(child.name))
+	_check(order == ["grid", "system_graphics", "overlay"], "draw order is %s" % [order])
+	# Back to galaxy 0: its own graphics again.
+	gm.set_active_galaxy(0)
+	var expected0 := _count_non_empty(gm.galaxies[0]["systems"])
+	_check(map._graphics.size() == expected0, "galaxy 0 has %d graphics after switching back, expected %d" % [map._graphics.size(), expected0])
+	for g in map._graphics:
+		if not _check(g.system.galaxy_id == 0, "graphic for %s carries galaxy_id %d after switching back" % [g.system.position, g.system.galaxy_id]):
+			break
+	_free_map(ctx)
+
+
+## How many systems of a galaxy are not empty (each gets a graphic).
+func _count_non_empty(systems: Dictionary) -> int:
+	var n := 0
+	for axial in systems:
+		if systems[axial].type != GalaxyGenerator.SystemType.EMPTY:
+			n += 1
+	return n
 
 
 ## A GalaxyManager with a HexMap sibling, the world scene's layout, with the
@@ -1605,6 +1649,34 @@ func _test_select_ship_switches_active_galaxy() -> void:
 	_check(changes == [1, 0], "active_galaxy_changed emitted %s for a no-op selection" % [changes])
 	world.queue_free()
 	await process_frame
+
+
+func _test_ship_nodes_follow_active_galaxy() -> void:
+	# One galaxy on screen at a time: each ship node is drawn only while its
+	# ship's galaxy is the active one. Ship 1 (galaxy 0) shows at startup;
+	# selecting Ship 2 (galaxy 1) hides it and shows Ship 2's node, and
+	# selecting Ship 1 switches back.
+	var world: Node = await _make_world()
+	_check(world.ships.size() >= 2, "the fixture fleet should hold at least two ships, got %d" % world.ships.size())
+	_check_ship_node_visibility(world)
+	_check(world.ship_nodes[0].visible and not world.ship_nodes[1].visible, "at start only ship 1's node should be visible")
+	world.select_ship(world.ships[1])
+	_check_ship_node_visibility(world)
+	_check(not world.ship_nodes[0].visible and world.ship_nodes[1].visible, "selecting ship 2 should show only its node")
+	world.select_ship(world.ships[0])
+	_check_ship_node_visibility(world)
+	_check(world.ship_nodes[0].visible and not world.ship_nodes[1].visible, "selecting ship 1 should show only its node")
+	world.queue_free()
+	await process_frame
+
+
+## Every ship node is drawn only while its ship's galaxy is the active one.
+func _check_ship_node_visibility(world: Node) -> void:
+	var gm = world.get_node("GalaxyManager")
+	for i in world.ships.size():
+		var want: bool = world.ships[i].galaxy_id == gm.active_galaxy_id
+		_check(world.ship_nodes[i].visible == want,
+				"ship %d (galaxy %d, active galaxy %d): node visible %s, expected %s" % [i + 1, world.ships[i].galaxy_id, gm.active_galaxy_id, world.ship_nodes[i].visible, want])
 
 
 func _test_load_fleet_rejects_bad_galaxy() -> void:

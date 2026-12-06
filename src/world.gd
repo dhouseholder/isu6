@@ -119,6 +119,7 @@ func _ready() -> void:
 		$GalaxyManager.mark_visited(s.hex, s.galaxy_id)
 	if focus_ship != null:
 		$GalaxyManager.set_active_galaxy(focus_ship.galaxy_id)
+	_update_ship_nodes_visibility()
 	$GalaxyManager.update_fleet_sight(_fleet_centers())
 
 	# The Fleet and Next Ship buttons are anchored to the bottom-left
@@ -439,6 +440,16 @@ func get_focus_ship_node() -> Node2D:
 	return ship_nodes[idx if idx >= 0 else 0]
 
 
+## One galaxy on screen at a time: a ship node is drawn only while its ship's
+## galaxy is the active one. Called at startup and whenever the active galaxy
+## changes. Hop tweens of hidden ships keep running (they are visual only);
+## the node is simply not drawn.
+func _update_ship_nodes_visibility() -> void:
+	var active: int = $GalaxyManager.active_galaxy_id
+	for i in ships.size():
+		ship_nodes[i].visible = ships[i].galaxy_id == active
+
+
 ## Every ship's hex, in id order: the centers of the fleet's union sight.
 ## Each center carries the ship's own galaxy id, so each galaxy's fog is
 ## the union of the sight of the ships in it.
@@ -521,13 +532,15 @@ func _on_sight_changed() -> void:
 
 
 ## The active galaxy changed (the focus ship moved to another galaxy): close
-## the panels that could only show the old galaxy's content and refresh the
-## order highlight for the new focus ship.
+## the panels that could only show the old galaxy's content, show only the
+## new galaxy's ship nodes and refresh the order highlight for the new focus
+## ship.
 func _on_active_galaxy_changed(_galaxy_id: int) -> void:
 	var info_panel = $hud_CanvasLayer/SystemInfoPanel
 	if info_panel.visible:
 		info_panel.close()
 	context_menu.close()
+	_update_ship_nodes_visibility()
 	_refresh_order_display()
 
 
