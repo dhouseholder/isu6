@@ -20,6 +20,16 @@ const THICKNESS := 3.0
 const SEGMENTS := 64
 
 
+func _process(_delta: float) -> void:
+	# The tween drives radius and alpha, but the engine has no knowledge of
+	# plain script variables: without a redraw request the ring is drawn once
+	# when it enters the tree and stays frozen at its start radius until it
+	# is freed. Redrawing every frame keeps the collapse visible; it is
+	# self-limiting because the ring only lives for the collapse (~1 s) and
+	# its tween frees it at the end.
+	queue_redraw()
+
+
 func _draw() -> void:
 	if alpha <= 0.0:
 		return
