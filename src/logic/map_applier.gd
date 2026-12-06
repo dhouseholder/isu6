@@ -12,9 +12,6 @@ signal sight_changed
 ## Emitted when the active galaxy changes (set_active_galaxy()).
 signal active_galaxy_changed(galaxy_id: int)
 
-## How far the player can see, in hexes.
-const SIGHT_RADIUS := 3
-
 ## Fog of war for one hex: never seen, seen before (remembered), or in sight now.
 enum Fog { UNSEEN, SEEN, VISIBLE }
 
@@ -134,18 +131,21 @@ func is_in_sight(tile: Vector2i, galaxy_id: int = -1) -> bool:
 	return fog_at(tile, galaxy_id) == Fog.VISIBLE
 
 
-## One-center sight for the active galaxy: delegates to the fleet version.
+## One-center sight for the active galaxy, at the default radius of 1:
+## delegates to the fleet version.
 func update_sight(center_tile: Vector2i) -> void:
 	update_fleet_sight([{"galaxy_id": active_galaxy_id, "tile": center_tile}])
 
 
 ## Recomputes what the fleet can see: `centers` holds one
-## {"galaxy_id": int, "tile": Vector2i} per ship — the hex it is in. Hexes
-## within SIGHT_RADIUS of a center become visible and explored (remembered
+## {"galaxy_id": int, "tile": Vector2i, "radius": int} per ship — the hex it is
+## in and how far it can see (a ship's sight radius comes from its sensors).
+## Hexes within a center's radius of it become visible and explored (remembered
 ## from then on) in that center's galaxy; hexes that drop out of range stay
-## seen. A galaxy with no center has no visible hexes but keeps its explored
-## memory. Centers in galaxies that do not exist are ignored. Emits
-## sight_changed once.
+## seen. A missing or invalid radius defaults to 1, and any radius is clamped
+## to a minimum of 1. A galaxy with no center has no visible hexes but keeps
+## its explored memory. Centers in galaxies that do not exist are ignored.
+## Emits sight_changed once.
 func update_fleet_sight(centers: Array) -> void:
 	for galaxy_id in galaxies:
 		_visible_axials[galaxy_id] = {}
@@ -155,7 +155,11 @@ func update_fleet_sight(centers: Array) -> void:
 			continue
 		var systems: Dictionary = galaxies[galaxy_id]["systems"]
 		var sight: Dictionary = _visible_axials[galaxy_id]
-		for axial in HexCoords.cells_around(HexCoords.tile_to_axial(center["tile"]), SIGHT_RADIUS):
+		var radius: int = 1
+		var radius_raw: Variant = center.get("radius", 1)
+		if radius_raw is int or radius_raw is float:
+			radius = max(1, int(radius_raw))
+		for axial in HexCoords.cells_around(HexCoords.tile_to_axial(center["tile"]), radius):
 			if systems.has(axial):
 				sight[axial] = true
 				systems[axial].explored = true
