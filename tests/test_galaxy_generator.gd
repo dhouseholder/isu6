@@ -120,6 +120,7 @@ func _tests(update_golden: bool) -> Array:
 		["world: fuel costs are fixed per tile and deterministic", _test_fuel_costs_are_fixed],
 		["sight: radius 3 is visible, the rest unseen", _test_sight_initial],
 		["sight: hexes left behind stay seen", _test_sight_remembers],
+		["sight: a move reveals the discs swept along its path", _test_sight_swept_along_path],
 		["sight: two ships with different sensors see different discs", _test_sight_per_ship_discs],
 		["sight: moving a ship updates only its own disc", _test_sight_move_updates_own_disc],
 		["sight: a sensorless ship sees a radius-1 disc", _test_sight_sensorless_radius_one],
@@ -1343,6 +1344,44 @@ func _test_sight_remembers() -> void:
 	_check(counts[gm.Fog.SEEN] > 0, "nothing remembered after moving: %s" % [counts])
 	world.queue_free()
 	await process_frame
+
+
+## mark_swept(): a move reveals the sight discs swept along its path, so the
+## side neighbours of the middle hexes stay SEEN even though the final disc
+## never reaches them. A 5-hex straight path with radius 1: the side hex
+## (2, -1) is 3 hexes from the goal, so only a swept disc can reveal it.
+## mark_swept emits nothing (the turn ends with update_fleet_sight, which
+## emits sight_changed once); the sweep is per galaxy and leaves the goal's
+## disc to the fleet sight refresh.
+func _test_sight_swept_along_path() -> void:
+	var applier := _make_applier()
+	var d: Vector2i = HexCoords.HEX_DIRS[0]
+	var path_axials: Array[Vector2i] = [Vector2i.ZERO, d, d * 2, d * 3, d * 4]
+	var path_tiles: Array = []
+	for axial in path_axials:
+		path_tiles.append(HexCoords.axial_to_tile(axial))
+	var side: Vector2i = path_axials[2] + Vector2i(0, -1)  # 1 hex off the middle, 3 from the goal
+	var far: Vector2i = Vector2i(0, -3)  # 3+ hexes from every path hex
+	var emits := []
+	applier.sight_changed.connect(func() -> void: emits.append(true))
+	# Sweeping galaxy 1 leaves galaxy 0's fog untouched.
+	applier.mark_swept(path_tiles, 1, 1)
+	_check(applier.fog_at_axial(side, 1) == applier.Fog.SEEN, "galaxy 1's swept side hex should be SEEN")
+	_check(applier.fog_at_axial(side, 0) == applier.Fog.UNSEEN, "galaxy 0 should be untouched by a galaxy-1 sweep")
+	# Sweeping the active galaxy marks the side hex explored (SEEN, not
+	# visible) and leaves hexes far from the path UNSEEN.
+	applier.mark_swept(path_tiles, 1)
+	_check(applier.fog_at_axial(side) == applier.Fog.SEEN, "the swept side hex should be SEEN, is %d" % applier.fog_at_axial(side))
+	_check(applier.get_system_at(HexCoords.axial_to_tile(side)).explored, "the swept side hex should be explored")
+	_check(applier.fog_at_axial(far) == applier.Fog.UNSEEN, "a hex far from the path should stay UNSEEN")
+	_check(emits.is_empty(), "mark_swept emitted sight_changed %d times" % emits.size())
+	# The fleet sight refresh still makes the goal's disc VISIBLE; the swept
+	# hexes stay SEEN and the far hex stays UNSEEN.
+	applier.update_fleet_sight([{"galaxy_id": 0, "tile": path_tiles[4], "radius": 1}])
+	_check(applier.fog_at_axial(path_axials[4]) == applier.Fog.VISIBLE, "the goal hex should be VISIBLE")
+	_check(applier.fog_at_axial(side) == applier.Fog.SEEN, "the swept side hex should stay SEEN, not become visible")
+	_check(applier.fog_at_axial(far) == applier.Fog.UNSEEN, "the far hex should stay UNSEEN")
+	applier.free()
 
 
 ## Two ships in one galaxy with different sensors: each ship's disc uses its
