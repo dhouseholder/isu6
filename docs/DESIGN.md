@@ -21,8 +21,8 @@ The player pilots a small low-poly cruiser across a procedurally generated hex-g
 ### 1.2 Current state
 The demo supports:
 - starting a game from a title screen
-- moving around a 721-hex galaxy generated from a seed
-- **controlling a fleet of ships** (two at start) — select a ship, give it orders; each has its own fuel tank
+- moving around one of **two 721-hex galaxies**, both generated from the one game seed (section 4.5)
+- **controlling a fleet of ships** (two at start) — select a ship, give it orders; each has its own fuel tank; the fleet starts split across the two galaxies
 - **turn-based movement** — set a standing order for any hex; each turn the ship moves one hex along the shortest route to it
 - spending fuel on each jump
 - uncovering the map through fog of war
@@ -111,21 +111,30 @@ Title screen ──START──▶ World (exploration)
 
 Resources are generated and shown in the info panel, but the player can't collect or use them yet.
 
+### 4.5 Multiple galaxies
+The game generates **two galaxies** by default (`GalaxyManager.galaxy_count`, ids 0 and 1; display names are 1-based, "Galaxy 1" and "Galaxy 2"). All galaxies share the same shape and radius (§4.1): the radius-15 hexagon of 721 hexes.
+
+One game seed determines everything:
+- **Galaxy 0** uses the game seed unchanged, so its generation — and the seed-42 golden snapshot — are exactly what they were before galaxies existed.
+- Every other galaxy derives its own seed with `GalaxyGenerator.seed_for_galaxy(game_seed, galaxy_id)` (a hash of the game seed and the galaxy id), so each galaxy's systems and contents are reproducible from the one seed.
+
+Each system is stamped with its `galaxy_id`, and the per-hex system graphics are seeded from the active galaxy's own seed (section 9.5), so the same seed always draws the same art in every galaxy. The active galaxy follows the focus ship (section 8), and fog of war is per galaxy (section 7).
+
 ---
 
 ## 5. Fleet and movement
 
 **Implemented** (`src/world.gd`, `scripts/ship.gd`, `scripts/turn_manager.gd`, `scripts/pathfinding.gd`, `data/fleet.json`):
-- **Ships:** each ship is a `Ship` (id, name, hex, fuel, standing order and hull type in `scripts/ship.gd`) drawn as a procedural low-poly hull (section 9.5). The `hull_type` is a `StringName` key that determines the ship's graphic: the world owns the hull_type-to-scene table and spawns the matching scene node per ship, falling back to the cruiser for an unknown type. The starting roster (names, hexes, fuel, hull types) is data, not code: it lives in `data/fleet.json`, and the world reads and validates it at startup — a missing or invalid file logs an error and the game starts with no ships.
-- **Start:** the fleet starts with the two ships defined in `data/fleet.json`, five hexes apart: ship 1 on map cell (10, 5) (axial (10, 0)) and ship 2 on map cell (12, 1) (axial (12, −5)). Both starts count as visited. Ship 2 is a scout, so the game starts showing one of each hull type.
+- **Ships:** each ship is a `Ship` (id, name, hex, `galaxy_id`, fuel, standing order and hull type in `scripts/ship.gd`) drawn as a procedural low-poly hull (section 9.5). A ship's `hex` and `standing_order` are tile coordinates **within its own galaxy**; every query about the ship is resolved against that galaxy. The `hull_type` is a `StringName` key that determines the ship's graphic: the world owns the hull_type-to-scene table and spawns the matching scene node per ship, falling back to the cruiser for an unknown type. The starting roster (names, hexes, fuel, hull types and galaxies) is data, not code: it lives in `data/fleet.json`, and the world reads and validates it at startup — a missing or invalid file logs an error and the game starts with no ships.
+- **Start:** the fleet starts split across the two galaxies, with the two ships defined in `data/fleet.json`: ship 1 on map cell (10, 5) (axial (10, 0)) in galaxy 1, and ship 2 on map cell (12, 1) (axial (12, −5)) in galaxy 2. Both starts count as visited in their own galaxy. Ship 2 is a scout, so the game starts showing one of each hull type.
 - **Selection:** the player selects which ship to give orders to in the **Fleet** menu or with the **Next Ship** button (section 8). **Ship 1 is selected by default**, so the ship info panel shows from the start. With no ship selected (e.g. after inspecting a system) no orders can be issued; the ship info panel and the camera keep following the last selected ship.
 - **Standing orders:** orders are per ship. Instead of one adjacent move per turn, the player sets a standing order for the selected ship: click any hex in the galaxy and choose **Move Here (Ship)** from the tile context menu. The order persists across turns — on each turn the ship moves one hex along the shortest path to its destination, until it arrives and the order completes.
 - **Hop animation:** turn resolution is instant — ship data, fuel, fog and HUD update the moment End Turn is pressed — and the ship node then glides to its new hex over 0.3 s (ease-out) as a purely visual catch-up. While gliding, the hull turns smoothly along the hop (short way around, never a long spin), the engine glow flares, and a particle trail streams from the stern. Rapid End Turns retarget the glide instead of queuing. The animation touches no RNG and no gameplay state, so determinism and the test suite are unaffected.
-- **One ship per hex:** a hex occupied by another ship is impassable to the player's ships, so two ships can never share a hex, and an order to an occupied hex is rejected. A ship's own hex stays passable to itself.
+- **One ship per hex, per galaxy:** a hex occupied by another ship **in the same galaxy** is impassable to the player's ships, so two ships can never share a hex, and an order to an occupied hex is rejected. Ships in different galaxies never block each other. A ship's own hex stays passable to itself.
 - **Pathfinding:** each ship's route is recomputed at the start of every turn by breadth-first search (`Pathfinder.find_path` in `scripts/pathfinding.gd`), all hops cost 1, in ship id order. Routes are recomputed per ship, so a ship stalled behind a ship that just moved proceeds the following turn. Asteroid fields are impassable, so routes go around them; empty space, star systems and nebulae are passable.
 - **Rejected orders:** a destination that is off the galaxy, an asteroid field, occupied by another ship, or has no route is rejected at order time with a message. The galaxy is static, so "no route" is permanent.
 - **Fuel:** each one-hex jump still costs 2d6−1 (1–11) from the seeded dice, out of that ship's own tank (section 6).
-- **Limits:** a ship can only move onto passable galaxy hexes, so it can't leave the galaxy.
+- **Limits:** a ship can only move onto passable galaxy hexes, so it can't leave the galaxy — and there is no travel between galaxies at all: no gates, wormholes or cross-galaxy orders (section 13). The map always shows the focus ship's galaxy (section 8).
 - **Camera:** follows the last selected ship smoothly (the first ship before any selection). Deselecting a ship does not move the camera; it keeps the focus until a different ship is selected in the fleet menu. The mouse wheel zooms.
 
 ---
@@ -136,7 +145,7 @@ Resources are generated and shown in the info panel, but the player can't collec
 - **Starting fuel:** 200 per ship. Placing the fleet at its starts is free.
 - **Jump cost:** two six-sided dice minus one, so 1–11 fuel per jump, about 6 on average. A full tank covers about 33 jumps.
 - **Seeded dice:** the dice use their own random stream, seeded from the galaxy seed, shared by the whole fleet and rolled in ship id order when a jump happens. The same seed and the same moves always cost the same fuel; ships that don't move roll nothing.
-- **HUD:** the ship info panel (section 8) in the top-left corner shows the focus ship's fuel left on a gauge as a percentage of its 200, alongside the ship's name, tile coordinates and current order; it is hidden only before any ship has ever been selected (Ship 1 is selected by default).
+- **HUD:** the ship info panel (section 8) in the top-left corner shows the focus ship's fuel left on a gauge as a percentage of its 200, alongside the ship's name, galaxy and tile coordinates and current order; it is hidden only before any ship has ever been selected (Ship 1 is selected by default).
 
 **Missing:**
 - **Empty tank:** nothing happens at 0. The ship keeps moving and fuel goes negative.
@@ -150,10 +159,11 @@ Resources are generated and shown in the info panel, but the player can't collec
 
 | State | Meaning | Map shows |
 |---|---|---|
-| Visible | within 3 hexes of any ship now (the union of all ships' discs) | bright holo tint, with the system graphic at full strength |
+| Visible | within 3 hexes of any ship **in that galaxy** now (the union of that galaxy's ships' discs) | bright holo tint, with the system graphic at full strength |
 | Seen | in sight at some point, remembered | dimmed to about half strength, with the system graphic still shown |
 | Unseen | never in sight | nearly black navy with a faint outline, so the galaxy's shape shows |
 
+- **Per galaxy:** each galaxy has its own fog. Sight in a galaxy is the union of the discs of the ships stationed there; a galaxy with no ships has no visible hexes but keeps its explored memory. The *explored* and *visited* flags live on each galaxy's own systems, so moving in one galaxy never touches the other's map — switching galaxies shows each galaxy's remembered areas intact.
 - **Flags:** each system has two. *Explored* means the system has been seen. *Visited* means a ship has been on its hex. Both are shown in the system info panel's status line (`Explored, visited`); the map itself draws no visited overlay.
 - **Tuning:** the fog's colours and dimming are constants at the top of `src/hex_map.gd`.
 
@@ -164,11 +174,12 @@ Resources are generated and shown in the info panel, but the player can't collec
 ## 8. Interface
 
 **Implemented:**
-- **Ship info panel** (top left, `src/ui/ship_info_panel.tscn`): the focus ship's (the last selected ship's) name, tile coordinates, fuel gauge (a percentage of 200) and current order, shown as **`Travel to (x, y)`** or **`IDLE`**. It is pinned — no close button, no Esc. It is hidden only before any ship has been selected (Ship 1 is selected by default, so it shows from the start).
+- **Ship info panel** (top left, `src/ui/ship_info_panel.tscn`): the focus ship's (the last selected ship's) name, galaxy and tile coordinates (one line, e.g. **`Galaxy 2  (12, 1)`**), fuel gauge (a percentage of 200) and current order, shown as **`Travel to (x, y)`** or **`IDLE`**. It is pinned — no close button, no Esc. It is hidden only before any ship has been selected (Ship 1 is selected by default, so it shows from the start).
 - **End Turn button** (bottom right, 400×120 with a dark yellow background): press to advance the turn; each ship with an active standing order moves one hex along it.
 - **Tile context menu** (`src/ui/context_menu.tscn`): clicking any galaxy hex pops a small menu at the pointer with a **Move Here (Ship)** row, which sets the clicked hex as the selected ship's standing order (same validation and yellow destination highlight as any other order). The ordered destination is highlighted in yellow for the life of the order, and the highlight tracks the selected ship. Tapping the backdrop over another hex reopens the menu there; over empty space it closes.
-- **Fleet button** (bottom left) and the **Fleet menu** (`src/ui/fleet_menu.tscn`): the menu lists one row per ship with its name, tile position and current order (**`Travel to (x, y)`** or **`IDLE`**), each with a **Select** button; the selected ship's row is marked. Selecting a row makes that ship the one the player orders and closes the menu; it also closes with its × button or Esc. The **Fleet** button reopens it.
+- **Fleet button** (bottom left) and the **Fleet menu** (`src/ui/fleet_menu.tscn`): the menu lists one row per ship with its name, galaxy, tile position and current order (e.g. **`Ship 2  Galaxy 2 (12, 1)  IDLE`**), each with a **Select** button; the selected ship's row is marked. Selecting a row makes that ship the one the player orders and closes the menu; it also closes with its × button or Esc. The **Fleet** button reopens it.
 - **Next Ship button** (bottom left, above the Fleet button): selects the next ship in the roster, wrapping around to the first ship after the last, so the player can cycle through the fleet without opening the menu.
+- **One galaxy on screen:** the map shows the focus ship's galaxy. Selecting a ship in another galaxy (Fleet menu or Next Ship) switches the map to that galaxy — a different set of systems and graphics, a different starfield — shows only that galaxy's ship nodes, snaps the camera onto the ship, and closes the system info panel and the tile context menu, which could only show the old galaxy's content. Each galaxy's fog is remembered independently (section 7), so switching back shows the areas it had uncovered. There is no galaxy picker or overview UI.
 - **HUD layout:** the End Turn button (400×120, dark yellow background) sits in the bottom-right corner. The Fleet button (240×120) sits in the bottom-left corner, with the Next Ship button (240×120) directly above it. All are scene nodes in `src/world.tscn`, anchored to their corners so they stay pinned at any window size. The ship info panel sits in the top left, and the system info panel is 560px wide in the top right.
 - **Clicking a tile or system never deselects the current ship**: inspecting a system only opens the system info panel, and the selected ship's orders can always be issued or changed. Ship selection changes only through the Fleet menu or the Next Ship button.
 - **System info panel** (top right, 560px wide, `src/ui/system_info_panel.tscn`):
@@ -234,13 +245,13 @@ The title card currently reads *"Property of Vengde Soft — Not for Distributio
 
 **Implemented** (`src/hex_map.gd`, `src/ships/ship_mesh.gd`, `src/ships/cruiser_mesh.gd`, `src/ships/scout_mesh.gd`, `src/ships/ship_shadow.gd`, `src/starfield_background.gd`): the prototype replaced the TileMap and the image assets with art generated in code, all derived from the galaxy seed so the repeatable-runs pillar still holds.
 
-- **Holo-table map** (`src/hex_map.gd`, `HexMap`): the map is a Node2D drawn entirely in `_draw` — no TileMap, no map shader, and unlit. It draws the 721 hexes, the fog states (section 7), the visited and order-target overlays, and one procedural graphic per occupied hex: a gold-core, orange-rimmed sphere for star systems, a violet blob for nebulae, and grey chunks for asteroid fields. Per-hex colour and shape variation is seeded from the galaxy seed plus the hex's coordinates, so the same seed draws the same map.
+- **Holo-table map** (`src/hex_map.gd`, `HexMap`): the map is a Node2D drawn entirely in `_draw` — no TileMap, no map shader, and unlit. It draws the 721 hexes, the fog states (section 7), the visited and order-target overlays, and one procedural graphic per occupied hex: a gold-core, orange-rimmed sphere for star systems, a violet blob for nebulae, and grey chunks for asteroid fields. Per-hex colour and shape variation is seeded from the **active galaxy's own seed** (galaxy 0's is the game seed) plus the hex's coordinates, so the same seed draws the same map. The graphics live in a dedicated `system_graphics` container that is rebuilt on a galaxy switch (seeded from the new galaxy's seed), so switching can never reorder the map's layers.
 - **Hull types** (`src/ships/ship_mesh.gd`, `ShipMesh`): one shared base class and one subclass + scene per hull type. Each hull is a Sprite2D built at `_ready`. The base owns the paint pipeline — two procedurally painted 128×128 images (an albedo and a per-facet normal map) wrapped in a CanvasTexture (Godot 4.7 lights any textured CanvasItem per pixel; the old Mesh2D/LightingMaterial2D route is gone), the additive-blend engine glow, the idle bob and the turn-based facing (at turn resolution the hull turns smoothly along the hop, short way around, and keeps that facing when it does not move, shipped idle and on arrival alike; `play_thrust` flares the glow while the ship hops). A subclass fills `_facets` in `_build_hull()`, supplies the silhouette through `hull_outline()`, and may add trims and glow cores; `world.gd` picks the scene per ship from the `hull_type` in its `HULL_SCENES` table (unknown types fall back to the cruiser).
   - **Cruiser** (`src/ships/cruiser_mesh.gd`, `CruiserMesh`, in `src/ships/cruiser.tscn`): the original broad hull — flat facets ringed by wing strakes, a bridge block, gold trim, red wing accents and three orange engine nozzles.
   - **Scout** (`src/ships/scout_mesh.gd`, `ScoutMesh`, in `src/ships/scout.tscn`): a small, slim ship that reads as fast and cheap next to the cruiser — ~30 px long vs 44, a sharp narrow bow, a tapered stern, small dorsal fins instead of wing strakes, a slim bridge sliver and a single nozzle. The same palette in a shifted mix: more gold deck and trim, a lighter steel hull, an orange single-nozzle core and a dimmer gold engine glow. Ship 2 is a scout.
 - **Lighting:** a DirectionalLight2D "sun" (from the top-left, warm colour, `height` 0.6) lives on light layer 2. Only the ship hulls receive it (`light_mask` 2); the map, the drop shadow and the HUD stay on layer 1, so the holo-table is unlit by construction.
 - **Drop shadow** (`src/ships/ship_shadow.gd`, `ShipShadow`): a shared node — a dark copy of the hull silhouette, offset away from the sun and rotated with the ship, faking a shadow on the holo-table. It reads the silhouette from its sibling Hull node (`hull_outline()`), so every hull type gets the right shadow for free.
-- **Starfield** (`src/starfield_background.gd`): the world background is a 512×512 seamless image generated at `_ready` from the galaxy seed: a deep-navy base, seven soft mottle washes, and about 300 stars (mostly white, a few any hue, some with a sparkle cross). Every star is written modulo the tile and every mottle with all wrapped copies of its centre, so tiling shows no seam. `background.gdshader` still clips it to the galaxy hexagon, and its Parallax2D parent still scrolls it at 1.15× camera speed.
+- **Starfield** (`src/starfield_background.gd`): the world background is a 512×512 seamless image generated from the **active galaxy's own seed** — galaxy 0's is the game seed, the others derive theirs from `seed_for_galaxy` (section 4.5) — and regenerated (`regenerate()`) whenever the active galaxy changes, so each galaxy has its own starfield. It is a deep-navy base, seven soft mottle washes, and about 300 stars (mostly white, a few any hue, some with a sparkle cross). Every star is written modulo the tile and every mottle with all wrapped copies of its centre, so tiling shows no seam. `background.gdshader` still clips it to the galaxy hexagon, and its Parallax2D parent still scrolls it at 1.15× camera speed.
 
 ---
 
@@ -253,32 +264,32 @@ The title card currently reads *"Property of Vengde Soft — Not for Distributio
 
 | File | Responsibility |
 |---|---|
-| `scripts/galaxy_generator.gd` | `GalaxyGenerator`: builds the galaxy data from a seed |
+| `scripts/galaxy_generator.gd` | `GalaxyGenerator`: builds one galaxy's data from a seed; `seed_for_galaxy` derives each galaxy's own seed from the one game seed (galaxy 0 uses it unchanged); every system is stamped with its `galaxy_id` |
 | `scripts/hex_coords.gd` | `HexCoords`: hex distance, ranges, axial and tile conversion, the fixed six-neighbor direction order `HEX_DIRS`, and the flat-top drawing geometry (`tile_center`, `tile_at_point`, `hex_points`) used by the HexMap |
-| `scripts/ship.gd` | `Ship`: one ship's data — id, name, hex, fuel, standing order and `hull_type` (the key for the hull graphic); pure data, no scene and no randomness |
+| `scripts/ship.gd` | `Ship`: one ship's data — id, name, hex, `galaxy_id` (which galaxy its hex and orders live in), fuel, standing order and `hull_type` (the key for the hull graphic); pure data, no scene and no randomness |
 | `scripts/pathfinding.gd` | `Pathfinder`: pure breadth-first shortest paths over the axial grid; passability is injected as a callable so it has no scene access |
 | `scripts/turn_manager.gd` | `TurnManager`: tracks turn phase (input vs resolve), queues and resolves movement orders |
-| `src/logic/map_applier.gd` | `GalaxyManager`: generates the galaxy, tracks visited and sight, feeds the HexMap; `is_passable_axial` reports which hexes a ship may occupy; `update_fleet_sight` computes the fleet's union sight (visible = within 3 hexes of any ship) |
-| `src/hex_map.gd` | `HexMap`: the unlit holo-table map — hexes, fog of war, visited and order-target overlays, and the per-hex system graphics, all in `_draw` |
+| `src/logic/map_applier.gd` | `GalaxyManager`: generates and holds every galaxy (`galaxy_count`, ids 0..N-1) from the one game seed, tracks the active galaxy and per-galaxy visited/explored flags, and feeds the HexMap; `is_passable_axial` reports which hexes a ship may occupy (in a given galaxy); `update_fleet_sight` computes each galaxy's sight as the union of its own ships' discs (visible = within 3 hexes of any of them) |
+| `src/hex_map.gd` | `HexMap`: the unlit holo-table map — hexes, fog of war, visited and order-target overlays, and the per-hex system graphics, all in `_draw`; draws the active galaxy, whose graphics are rebuilt (seeded from that galaxy's own seed) when the active galaxy changes |
 | `src/ships/ship_mesh.gd` | `ShipMesh`: the shared hull base — builds the painted albedo and normal maps in a CanvasTexture at `_ready` (facets come from the subclass's `_build_hull`), bobs the ship, turns it smoothly toward its hop (`turn_toward`) and flares its engine glow (`play_thrust`), and exposes `hull_outline()` for the shadow |
 | `src/ships/cruiser_mesh.gd` | `CruiserMesh`: the cruiser hull — outline, facets, palette and the three-nozzle engine glow |
 | `src/ships/scout_mesh.gd` | `ScoutMesh`: the scout hull — a slim single-nozzle ship with a gold-tinged palette and a dimmer glow |
 | `src/ships/ship_shadow.gd` | `ShipShadow`: the fake drop shadow; reads its silhouette from the sibling Hull node so every hull type gets the right shadow |
-| `src/starfield_background.gd` | generates the seamless 512×512 starfield background from the galaxy seed |
+| `src/starfield_background.gd` | generates the seamless 512×512 starfield background from the active galaxy's seed, and regenerates it when the active galaxy changes |
 | `src/world.gd` | the fleet roster and per-ship orders, fuel, selection, clicks, wiring between parts; reads the starting roster from `data/fleet.json` and owns the `HULL_SCENES` table that spawns each ship's hull scene from its `hull_type`; glides ship nodes between hexes after turn resolution (`_animate_hop`) and builds each ship's engine particle trail |
-| `data/fleet.json` | the starting fleet roster (name, hex, fuel, and optional hull type per ship) — data, not code; a missing or invalid file logs an error and starts the game with no ships |
+| `data/fleet.json` | the starting fleet roster (name, hex, fuel, and optional hull type and galaxy per ship) — data, not code; a missing or invalid file logs an error and starts the game with no ships |
 | `src/background.gdshader` | clips the starfield background to the galaxy hexagon |
 | `src/ui/system_info_panel.gd` | info panel |
 | `src/ui/ship_info_panel.gd` | ship info panel: pinned top left, the focus ship's name, tile coordinates, fuel gauge and order (`Travel to (x, y)` / `IDLE`) |
 | `src/ui/fleet_menu.gd` | fleet menu: one row per ship with position and order, selection, ×/Esc to close |
 
-**Determinism:** all randomness that affects a run comes from the galaxy seed, and the prototype's generated art is no exception: the starfield and the per-hex map graphics are derived from the seed, so the same seed draws the same galaxy. Pathfinding is deterministic too: the breadth-first search always visits neighbors in the fixed order of `HexCoords.HEX_DIRS`, so the same galaxy and the same order always give the same route.
+**Determinism:** all randomness that affects a run comes from the galaxy seed, and the prototype's generated art is no exception: the starfield and the per-hex map graphics are derived from the seed (each galaxy's own seed, itself derived from the game seed — section 4.5), so the same seed draws the same galaxies. Pathfinding is deterministic too: the breadth-first search always visits neighbors in the fixed order of `HexCoords.HEX_DIRS`, so the same galaxy and the same order always give the same route.
 
 **Godot 4.7 notes:** the 4.7 line removed the `Mesh2D` node and `LightingMaterial2D`; 2D lighting now works by assigning normal/specular maps through a `CanvasTexture` on any textured CanvasItem, and a `DirectionalLight2D` with `height` 0 shines parallel to the screen (normal maps invisible), which is why the sun sits at `height` 0.6. Per-item light control is by `light_mask` (item) vs `range_item_cull_mask` (light).
 
 ### 10.2 Tests
 
-- `tests/test_galaxy_generator.gd` runs headless. It covers generation (including a golden snapshot for seed 42), coordinates, the map, clicks, the info panel, fuel, fog of war, standing orders (distant travel, rejection, cancelling), the fleet (starts, menu, per-ship orders, per-ship passability, the fuel gauge) and pure pathfinding tests (straight lines, detours, unreachable goals, real seed-42 routes).
+- `tests/test_galaxy_generator.gd` runs headless. It covers generation (including a golden snapshot for seed 42), coordinates, the map, clicks, the info panel, fuel, fog of war, standing orders (distant travel, rejection, cancelling), the fleet (starts, menu, per-ship orders, per-ship passability, the fuel gauge), multiple galaxies (per-galaxy seeds and `galaxy_id` stamping, per-galaxy fog — moving in one galaxy leaves the other's intact — graphics rebuild and ship-node visibility on a galaxy switch, and `_load_fleet` galaxy validation) and pure pathfinding tests (straight lines, detours, unreachable goals, real seed-42 routes).
 - **Clicks are pushed in window coordinates.** `push_input` on the root window expects screen (window) pixel positions, but the tile positions the tests compute are canvas coordinates. Under the project's `canvas_items` stretch the two differ — headless runs use a 64×64 window over a 1600×1600 canvas — so `_click_tile` converts the position with the root window's final transform before pushing.
 - **Local runs use one Godot process per test.** Run `.\tools\run_tests.ps1` (Godot 4.7.2 from `d:\.godot\bin`). The runner asks the suite for its test list, then starts one headless Godot process per test and prints each test's output under a `==> name` header.
 - **Watchdog: every test has a 30-second timeout.** If a test is still running when its time is up, the runner kills the process and prints `TIMEOUT <name> — killed by the watchdog after 30s`; the test counts as failed. Single-process runs (the whole suite, or a golden-snapshot update) carry the same per-test timer inside the harness, which aborts the run at the first timeout.
@@ -361,3 +372,4 @@ These are design decisions to make; the code doesn't answer them yet.
 11. **Sight:** should sight radius stay fixed at 3, or be upgradeable?
 12. **The world's story:** who is the space avatar, and what is "ISU-6"? The setting isn't written down anywhere in the project.
 13. **Fleet growth:** how does the fleet grow past the two starting ships? The data structures already support more than two, but acquisition mechanics (buying, rescuing, building) are out of scope for the current round.
+14. **Travel between galaxies:** how do ships cross — gates, special hexes, a fuel cost? And should galaxies differ in size or shape, or keep the shared radius-15 hexagon? The game now generates two galaxies and the fleet starts split between them (section 4.5), but nothing connects them yet.

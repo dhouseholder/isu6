@@ -36,8 +36,8 @@ var generator := GalaxyGenerator.new()
 var galaxies: Dictionary = {}
 
 ## The galaxy that is "current": sight queries without an explicit galaxy id
-## read it. Ships become galaxy-aware in a later step; until then every ship
-## is in galaxy 0 and it stays active.
+## read it. The world sets it to the focus ship's galaxy whenever the
+## selection changes (select_ship), so it follows the player's focus.
 var active_galaxy_id: int = 0
 
 ## Axial positions currently in sight, keyed by galaxy id:
