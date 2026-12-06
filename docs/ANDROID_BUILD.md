@@ -326,4 +326,4 @@ The test APK is distributed by putting it on Google Drive, not a Play track. rcl
   ```
 
   The two sizes must be equal (verified 2026-12-05: both 92,251,682 bytes).
-- **Benign notice:** every rclone call prints `NOTICE: gdrive: This remote uses rclone's shared Google Drive client_id, which is being retired and will stop working during 2026`. It does not affect uploads — see <https://rclone.org/drive/#making-your-own-client-id> only if the remote ever starts failing.
+- **Own client_id (since 2026-12-05):** the `gdrive:` remote uses its own Google OAuth client_id — `client_id`/`client_secret` in the `[gdrive]` section of `%APPDATA%\rclone\rclone.conf` — replacing rclone's shared one, which Google retired during 2026. The old retirement NOTICE no longer appears. If Drive access ever breaks (e.g. `invalid_grant`), re-authenticate with `rclone config reconnect gdrive:` and complete the sign-in in **Firefox** — Google blocks Edge with "This browser or app may not be secure". The OAuth client (Desktop app type, Google Drive API enabled) lives in a Google Cloud project; see <https://rclone.org/drive/#making-your-own-client-id> if it ever needs to be recreated.
