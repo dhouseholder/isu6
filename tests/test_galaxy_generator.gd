@@ -148,6 +148,9 @@ func _tests(update_golden: bool) -> Array:
 		["components: stats_of cache, unknown types, missing file", _test_component_catalog_stats_of],
 		["ship: components stat() aggregation and sight_radius()", _test_ship_components],
 		["components: fleet.json wiring — loadout, defaults, validation", _test_load_fleet_components],
+		["warp: catalog and has_warp_drive() wiring", _test_warp_drive_wiring],
+		["warp: the Warp button queues the focus ship", _test_warp_button],
+		["warp: the warp resolves at end of turn into a generated galaxy", _test_warp_resolves_at_end_of_turn],
 		["pathfinder: straight line, determinism, start == goal", _test_path_straight_line],
 		["pathfinder: detours around blocked hexes", _test_path_detour],
 		["pathfinder: impassable and enclosed goals give null", _test_path_unreachable],
@@ -1771,7 +1774,7 @@ func _test_fleet_fuel_gauge() -> void:
 	_check(bar.visible, "fuel gauge not showing for the default selection")
 	_check(int(bar.value) == world.ships[0].fuel, "gauge %s != ship 1 fuel %d" % [bar.value, world.ships[0].fuel])
 	_check(coords_label.text == "Galaxy 1  (10, 5)", "coords line '%s'" % coords_label.text)
-	_check(components_label.text == "Components: sensor ×1, cruiser_engine ×1", "components line '%s'" % components_label.text)
+	_check(components_label.text == "Components: sensor ×1, cruiser_engine ×1, warp_drive ×1", "components line '%s'" % components_label.text)
 	world.select_ship(world.ships[1])
 	await process_frame
 	_check(int(bar.value) == world.ships[1].fuel, "gauge %s != ship 2 fuel %d" % [bar.value, world.ships[1].fuel])
@@ -2217,15 +2220,16 @@ func _test_ship_components() -> void:
 
 
 ## fleet.json wiring: _load_fleet reads each entry's optional "components"
-## loadout. The shipped roster gives ship 1 a sensor and a cruiser engine and
-## ship 2 a scout engine; a malformed loadout rejects the whole roster, while
-## an unknown component type is logged by name and skipped, keeping the ship.
+## loadout. The shipped roster gives ship 1 a sensor, a cruiser engine and a
+## warp drive; ship 2 a scout engine; a malformed loadout rejects the whole
+## roster, while an unknown component type is logged by name and skipped,
+## keeping the ship.
 func _test_load_fleet_components() -> void:
 	Catalog.reset_cache()
 	var world: Node = await _make_world()
-	# The shipped fleet.json: ship 1 carries a sensor and a cruiser engine,
-	# ship 2 a scout engine.
-	_check(world.ships[0].components == {&"sensor": 1, &"cruiser_engine": 1}, "ship 1 loadout should be {sensor: 1, cruiser_engine: 1}, got %s" % [world.ships[0].components])
+	# The shipped fleet.json: ship 1 carries a sensor, a cruiser engine and a
+	# warp drive, ship 2 a scout engine.
+	_check(world.ships[0].components == {&"sensor": 1, &"cruiser_engine": 1, &"warp_drive": 1}, "ship 1 loadout should be {sensor: 1, cruiser_engine: 1, warp_drive: 1}, got %s" % [world.ships[0].components])
 	_check(world.ships[1].components == {&"scout_engine": 1}, "ship 2 loadout should be {scout_engine: 1}, got %s" % [world.ships[1].components])
 	_check(world.ships[0].sight_radius() == 3 and world.ships[1].sight_radius() == 1,
 			"sight radii should be 3 and 1, got %d and %d" % [world.ships[0].sight_radius(), world.ships[1].sight_radius()])
@@ -2264,6 +2268,132 @@ func _test_load_fleet_components() -> void:
 	world.queue_free()
 	await process_frame
 
+
+# ---------------------------------------------------------------- warp
+# The warp drive: the catalog keeps warp_drive (placeholder WARP stat), Ship
+# counts it under either key spelling, the ship info panel's Warp button
+# queues the focus ship, and the queued warp resolves at end of turn into a
+# random galaxy id (0..WARP_MAX_GALAXY_ID), generated on demand.
+
+func _test_warp_drive_wiring() -> void:
+	Catalog.reset_cache()
+	var shipped := Catalog.load_catalog("res://data/components.json")
+	var warp: Dictionary = shipped.get(&"warp_drive", {})
+	_check(warp.get("WARP") == 1, "warp_drive should carry the placeholder WARP stat 1: %s" % [warp])
+	_check(Catalog.stats_of(&"warp_drive").get("WARP") == 1,
+			"the cached catalog should keep warp_drive: %s" % [Catalog.stats_of(&"warp_drive")])
+
+	# has_warp_drive() accepts both key spellings (the fleet loader stores
+	# StringName keys, hand-built Ships may use String) and counts nothing at
+	# zero or empty.
+	var fitted := Ship.new(1, "Fitted", Vector2i(10, 5), 200, &"cruiser", 0, {"warp_drive": 1})
+	_check(fitted.has_warp_drive(), "a String-keyed warp_drive should count")
+	var fitted_sn := Ship.new(2, "Fitted", Vector2i(10, 5), 200, &"cruiser", 0, {&"warp_drive": 1})
+	_check(fitted_sn.has_warp_drive(), "a StringName-keyed warp_drive should count")
+	var zeroed := Ship.new(3, "Zeroed", Vector2i(10, 5), 200, &"cruiser", 0, {"warp_drive": 0})
+	_check(not zeroed.has_warp_drive(), "warp_drive x0 should not count")
+	var bare := Ship.new(4, "Bare", Vector2i(10, 5), 200, &"cruiser", 0, {})
+	_check(not bare.has_warp_drive(), "an empty loadout has no warp drive")
+
+
+func _test_warp_button() -> void:
+	Catalog.reset_cache()
+	var world: Node = await _make_world()
+	var panel: Control = world.get_node("hud_CanvasLayer/ShipInfoPanel")
+	var warp_button: Button = panel.get_node("Margin/VBox/WarpButton")
+	var order_label: Label = panel.get_node("Margin/VBox/Order")
+	# Ship 1 (the default selection) is fitted: the button shows, enabled.
+	await process_frame
+	_check(panel.visible, "panel not visible for the default selection")
+	_check(warp_button.visible, "the Warp button should show for a warp-drive ship")
+	_check(not warp_button.disabled, "the Warp button should start enabled")
+
+	# Pressing it with a standing order queues the warp and clears the order.
+	var t := _find_target(world, 0, 2)
+	_check(t != Vector2i.MIN, "fixture: no valid target for ship 1 in galaxy 0 (seed 42)")
+	world._on_move_here_pressed(t)
+	_check(world.standing_order == t, "fixture: ship 1's order not set")
+	warp_button.pressed.emit()
+	_check(world.ships[0].warping, "the warp was not queued")
+	_check(world.standing_order == null, "the warp should clear the standing order, got %s" % [world.standing_order])
+
+	# The panel tracks the queued state: disabled button, "Warping..." order.
+	await process_frame
+	_check(warp_button.disabled, "the Warp button should be disabled while the ship is warping")
+	_check(order_label.text == "Warping...", "order label '%s' should read Warping..." % order_label.text)
+
+	# A warping ship cannot be ordered anywhere.
+	_check(not world._try_issue_order(world.ships[0], t), "an order to a warping ship should be rejected")
+
+	# Ship 2 has no warp drive: selecting it hides the button, and warping is
+	# a no-op for it.
+	world.select_ship(world.ships[1])
+	await process_frame
+	_check(not warp_button.visible, "the Warp button should hide for a ship without a warp drive")
+	world.warp_focus_ship()
+	_check(not world.ships[1].warping, "ship 2 should not be able to queue a warp")
+	world.queue_free()
+	await process_frame
+
+
+func _test_warp_resolves_at_end_of_turn() -> void:
+	Catalog.reset_cache()
+	var world: Node = await _make_world()
+	var gm = world.get_node("GalaxyManager")
+
+	# Find a warp seed whose galaxy draw is >= 2, so the destination galaxy
+	# does not exist yet and on-demand generation is exercised. The probe
+	# mirrors world.warp_rng: same seed, same first draw.
+	var seed_found := 0
+	var galaxy_id := -1
+	for s in range(1, 1000):
+		var probe := RandomNumberGenerator.new()
+		probe.seed = s
+		var g: int = probe.randi_range(0, World.WARP_MAX_GALAXY_ID)
+		if g >= 2:
+			seed_found = s
+			galaxy_id = g
+			break
+	if not _check(seed_found != 0, "no seed in 1..999 draws a galaxy id >= 2"):
+		world.queue_free()
+		await process_frame
+		return
+	_check(not gm.has_galaxy(galaxy_id), "fixture: galaxy %d should not exist yet" % galaxy_id)
+
+	world.warp_rng.seed = seed_found
+	world.warp_focus_ship()
+	world._on_end_turn_pressed()
+	await process_frame
+
+	var ship: Ship = world.ships[0]
+	_check(not ship.warping, "the warp should resolve at end of turn")
+	_check(ship.galaxy_id == galaxy_id, "ship 1 warped to galaxy %d, expected %d (seed %d)" % [ship.galaxy_id, galaxy_id, seed_found])
+	_check(gm.has_galaxy(galaxy_id), "the destination galaxy should have been generated on demand")
+	var dest_axial := HexCoords.tile_to_axial(ship.hex)
+	_check(gm.is_passable_axial(dest_axial, galaxy_id), "the warp landed on an impassable hex %s" % [dest_axial])
+	_check(world._ship_occupying(dest_axial, galaxy_id) == ship, "no ship should occupy the warp destination %s" % [dest_axial])
+	_check(gm.get_system_at(ship.hex, galaxy_id).visited, "the warp destination should be marked visited")
+	_check(gm.active_galaxy_id == galaxy_id, "the active galaxy should follow the focus ship to %d, got %d" % [galaxy_id, gm.active_galaxy_id])
+	var map: HexMap = world.get_node("hex_map")
+	_check(world.ship_nodes[0].global_position.distance_to(map.center_of(ship.hex)) < 0.01,
+			"ship 1's node at %s, expected %s" % [world.ship_nodes[0].global_position, map.center_of(ship.hex)])
+	# Ship 2 stays home.
+	_check(world.ships[1].hex == Vector2i(12, 1) and world.ships[1].galaxy_id == 1 and not world.ships[1].warping,
+			"ship 2 should not have moved: %s in galaxy %d" % [world.ships[1].hex, world.ships[1].galaxy_id])
+
+	# Determinism: a fresh world with the same seed warps to the same galaxy
+	# and the same tile.
+	world.queue_free()
+	await process_frame
+	var world2: Node = await _make_world()
+	world2.warp_rng.seed = seed_found
+	world2.warp_focus_ship()
+	world2._on_end_turn_pressed()
+	await process_frame
+	_check(world2.ships[0].galaxy_id == galaxy_id, "a second run warped to galaxy %d, expected %d" % [world2.ships[0].galaxy_id, galaxy_id])
+	_check(world2.ships[0].hex == ship.hex, "a second run landed on %s, expected %s" % [world2.ships[0].hex, ship.hex])
+	world2.queue_free()
+	await process_frame
 
 
 # ---------------------------------------------------------------- pathfinding

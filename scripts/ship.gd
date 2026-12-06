@@ -26,6 +26,9 @@ var hull_type: StringName = &"cruiser"
 ## come from the catalog (ComponentCatalog), never stored here. An empty
 ## dictionary is a ship with nothing fitted.
 var components: Dictionary = {}
+## Set when the ship is queued to warp to a random galaxy at end of turn.
+## Only meaningful for ships fitted with a warp drive.
+var warping: bool = false
 
 
 func _init(p_id: int, p_name: String, p_hex: Vector2i, p_fuel: int = 200, p_hull_type: StringName = &"cruiser", p_galaxy_id: int = 0, p_components: Dictionary = {}) -> void:
@@ -36,6 +39,15 @@ func _init(p_id: int, p_name: String, p_hex: Vector2i, p_fuel: int = 200, p_hull
 	fuel = p_fuel
 	hull_type = p_hull_type
 	components = p_components
+
+
+## Whether this ship is fitted with a warp drive. The component count may
+## be stored under a String or a StringName key, so both spellings count.
+func has_warp_drive() -> bool:
+	var count: Variant = components.get(&"warp_drive", 0)
+	if not (count is int):
+		count = components.get("warp_drive", 0)
+	return count is int and count > 0
 
 
 ## A ship's total of one stat ("SENSOR", "MASS", ...): the catalog's value
