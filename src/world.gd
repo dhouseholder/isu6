@@ -47,13 +47,14 @@ var _hop_tweens: Dictionary = {}
 ## RNG, no gameplay state.
 const WARP_FADE_DURATION := 0.75
 const WARP_PAUSE_DURATION := 0.6
-## A ring's expansion time in seconds; slightly longer than the fade so the
+## A ring's collapse time in seconds; slightly longer than the fade so the
 ## flash lingers a beat past the ship.
 const WARP_RING_DURATION := 1.05
-## A ring's radius in px: it starts as a small flash around the ship and
-## expands to about one and a half hexes (tiles are 48 px across).
-const WARP_RING_START_RADIUS := 8.0
-const WARP_RING_END_RADIUS := 72.0
+## A ring's radius in px: it starts on the edges of the tile (tiles are 48 px
+## across, so the hex reaches 24 px from its center) and collapses down to
+## zero through the animation.
+const WARP_RING_START_RADIUS := 24.0
+const WARP_RING_END_RADIUS := 0.0
 
 ## One pending warp animation per ship (keyed by the ship, mirroring
 ## _hop_tweens): {"tween": Tween, "galaxy_id": int, "tile": Vector2i} — the
@@ -642,7 +643,7 @@ func _aim_trail(trail: CPUParticles2D, dir: Vector2) -> void:
 
 
 ## Visual staging of a resolved warp for a ship that was in the active galaxy
-## (and so is on screen): fade out inside an expanding gold ring at the
+## (and so is on screen): fade out inside a collapsing blue ring at the
 ## departure hex, a beat of darkness during which the galaxy swap lands
 ## (_land_warp_swap), then reposition at the destination hex and fade back in
 ## inside a second ring. The ship data has already moved on — this only moves
@@ -721,10 +722,11 @@ func _on_warp_anim_finished(ship: Ship, tween: Tween) -> void:
 		node.modulate.a = 1.0
 
 
-## One warp flash ring: an expanding gold/orange circle at `at`, its radius
-## growing while its alpha falls, freed when the fade-out finishes. Purely
-## visual, self-contained (src/warp_ring.gd does the drawing); spawned at the
-## departure and arrival hexes of a warp (see _animate_warp).
+## One warp flash ring: a collapsing blue circle at `at`, its radius shrinking
+## from the tile's edges down to zero while its alpha falls, freed when the
+## collapse finishes. Purely visual, self-contained (src/warp_ring.gd does
+## the drawing); spawned at the departure and arrival hexes of a warp (see
+## _animate_warp).
 func _spawn_warp_ring(at: Vector2) -> void:
 	var ring := WarpRing.new()
 	ring.name = "WarpRing"
