@@ -1404,13 +1404,13 @@ func _test_sight_move_updates_own_disc() -> void:
 
 
 ## A ship with no sensors sees a radius-1 disc: its own hex and its six
-## neighbours, nothing further. Ship 2 of the shipped roster has an empty
-## loadout, so galaxy 1's visible hexes are exactly that disc.
+## neighbours, nothing further. Ship 2 of the shipped roster fits no
+## sensors, so galaxy 1's visible hexes are exactly that disc.
 func _test_sight_sensorless_radius_one() -> void:
 	var world: Node = await _make_world()
 	var gm = world.get_node("GalaxyManager")
 	var s: Ship = world.ships[1]
-	_check(s.components.is_empty(), "fixture: ship 2 should have no components, got %s" % [s.components])
+	_check(s.stat("SENSOR") == 0, "fixture: ship 2 should fit no sensors, got %s" % [s.components])
 	_check(s.sight_radius() == 1, "ship 2's sight radius should be 1, got %d" % s.sight_radius())
 	var own := HexCoords.tile_to_axial(s.hex)
 	var visible := []
