@@ -112,6 +112,7 @@ func _tests(update_golden: bool) -> Array:
 		["world: order to an asteroid field is rejected", _test_order_rejected_on_asteroid_field],
 		["world: order to an unreachable hex is rejected", _test_order_rejected_when_no_route],
 		["world: cancel orders clears the active order", _test_cancel_orders_clears_order],
+		["world: cancel orders also cancels a queued warp", _test_cancel_orders_cancels_warp],
 		["world: the order route highlights the path in blue", _test_order_path_highlight],
 		["world: the selected ship's hex is highlighted green", _test_selected_ship_hex_highlight],
 		["world: map cells are exactly the galaxy", _test_world_cells_match_galaxy],
@@ -1986,6 +1987,38 @@ func _test_end_turn_button_idle_cycle() -> void:
 	_check(button.text == "End Turn", "label with no idle ships is '%s', expected 'End Turn'" % button.text)
 	_check(button.get_theme_stylebox("normal").bg_color == World.END_TURN_GREEN,
 			"background with no idle ships is %s, expected green" % [button.get_theme_stylebox("normal").bg_color])
+	# A queued warp counts as an order: the cycle skips warping ships. Give
+	# ship 2 its order back and mark it warping instead — the only unselected
+	# ship left is warping, so the button reads "End Turn" and the press ends
+	# the turn (resolving the warp) instead of selecting it.
+	world._clear_standing_order(world.ships[1])
+	world.ships[1].warping = true
+	world._update_end_turn_button()
+	_check(button.text == "End Turn", "label with only a warping ship idle is '%s', expected 'End Turn'" % button.text)
+	world.select_ship(world.ships[0])
+	button.pressed.emit()
+	await process_frame
+	_check(world.selected_ship == world.ships[0], "press selected the warping ship '%s', expected ship 1" % [world.selected_ship])
+	_check(not world.ships[1].warping, "the warping ship's warp was not resolved by the End Turn")
+	world.queue_free()
+	await process_frame
+
+
+func _test_cancel_orders_cancels_warp() -> void:
+	# A queued warp is an order: Cancel Orders cancels it too, so the focus
+	# ship is idle again and the following End Turn leaves it in place.
+	var world: Node = await _make_world()
+	world.select_ship(world.ships[0])
+	var ship: Ship = world.ships[0]
+	var galaxy_before: int = ship.galaxy_id
+	var hex_before: Vector2i = ship.hex
+	ship.warping = true
+	world.cancel_focus_ship_order()
+	_check(not ship.warping, "Cancel Orders did not cancel the queued warp")
+	world._on_end_turn_pressed()
+	await process_frame
+	_check(ship.galaxy_id == galaxy_before and ship.hex == hex_before,
+			"the cancelled ship moved anyway: galaxy %d hex %s" % [ship.galaxy_id, ship.hex])
 	world.queue_free()
 	await process_frame
 
