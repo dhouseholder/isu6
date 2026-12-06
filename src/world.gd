@@ -14,6 +14,7 @@ signal ship_selection_changed
 @onready var next_ship_button: Button = $hud_CanvasLayer/NextShipButton
 @onready var fleet_menu: Control = $hud_CanvasLayer/FleetMenu
 @onready var context_menu: Control = $hud_CanvasLayer/ContextMenu
+@onready var components_panel: Control = $hud_CanvasLayer/ComponentsPanel
 
 ## The fleet, in id order. Built in _ready from data/fleet.json (no RNG).
 ## The structures support any number of ships.
@@ -153,6 +154,7 @@ func _ready() -> void:
 	fleet_button.pressed.connect(_on_fleet_pressed)
 	next_ship_button.pressed.connect(_on_next_ship_pressed)
 	fleet_menu.ship_selected.connect(select_ship)
+	ship_selection_changed.connect(_refresh_components_panel_if_open)
 	context_menu.background_clicked.connect(_on_context_menu_background_clicked)
 
 	# The camera starts centered on the fleet instead of panning in from the
@@ -296,6 +298,22 @@ func select_ship(ship: Ship) -> void:
 ## order.
 func _on_fleet_pressed() -> void:
 	fleet_menu.refresh(ships, selected_ship, $GalaxyManager)
+
+
+## Opens the components screen for the focus ship: one row per installed
+## component type with its count and catalog stats. The ship info panel's
+## Components button calls this.
+func show_components_panel() -> void:
+	if focus_ship != null:
+		components_panel.refresh(focus_ship)
+
+
+## The components screen shows the focus ship's loadout: rebuild it when the
+## selection changes while it is open, so it never lists the previous ship's
+## components. A galaxy switch closes it first (see _on_active_galaxy_changed).
+func _refresh_components_panel_if_open() -> void:
+	if components_panel.visible and focus_ship != null:
+		components_panel.refresh(focus_ship)
 
 
 ## The Next Ship button: selects the next ship in the roster, wrapping
@@ -786,6 +804,8 @@ func _on_active_galaxy_changed(_galaxy_id: int) -> void:
 	var info_panel = $hud_CanvasLayer/SystemInfoPanel
 	if info_panel.visible:
 		info_panel.close()
+	if components_panel.visible:
+		components_panel.close()
 	context_menu.close()
 	_update_ship_nodes_visibility()
 	_refresh_order_display()

@@ -1,9 +1,9 @@
 # ship_info_panel.gd
 # Pinned HUD panel (top left) showing the focus ship (the last ship
-# selected): name, galaxy, tile coordinates, fuel gauge, current order and
-# installed components, plus a Cancel Orders button that clears the focus
-# ship's standing order and a Warp button (warp-drive ships only) that
-# queues the ship to warp at end of turn.
+# selected): name, galaxy, tile coordinates, fuel gauge and current order,
+# plus a Components button that opens the components screen, a Cancel Orders
+# button that clears the focus ship's standing order and a Warp button
+# (warp-drive ships only) that queues the ship to warp at end of turn.
 # Persists after deselection, like the old fuel bar; it only hides before any
 # ship has ever been selected. No close button, no Esc handling.
 extends PanelContainer
@@ -12,7 +12,7 @@ extends PanelContainer
 @onready var coords_label: Label = $Margin/VBox/Coords
 @onready var fuel_bar: ProgressBar = $Margin/VBox/FuelBar
 @onready var order_label: Label = $Margin/VBox/Order
-@onready var components_label: Label = $Margin/VBox/Components
+@onready var components_button: Button = $Margin/VBox/ComponentsButton
 @onready var cancel_orders_button: Button = $Margin/VBox/CancelOrders
 @onready var warp_button: Button = $Margin/VBox/WarpButton
 
@@ -20,6 +20,7 @@ extends PanelContainer
 func _ready() -> void:
 	cancel_orders_button.pressed.connect(_on_cancel_orders_pressed)
 	warp_button.pressed.connect(_on_warp_pressed)
+	components_button.pressed.connect(_on_components_pressed)
 
 
 ## Shows the focus ship's data. Refreshed every frame so the panel tracks
@@ -43,26 +44,10 @@ func _process(_delta) -> void:
 		order_label.text = "Warping..."
 	else:
 		order_label.text = "Travel to (%d, %d)" % [order.x, order.y] if order != null else "IDLE"
-	components_label.text = _components_line(world.focus_ship)
 	# The warp button only exists for warp-drive ships and is disabled while
 	# the ship is already queued.
 	warp_button.visible = world.focus_ship.has_warp_drive()
 	warp_button.disabled = world.focus_ship.warping
-
-
-## The ship's loadout as one "type ×count" per installed component,
-## comma-separated (only entries with a count of at least 1 are listed), or
-## "Components: none" when it has nothing installed.
-func _components_line(ship: Ship) -> String:
-	var parts: PackedStringArray = []
-	for type in ship.components:
-		var count: int = ship.components[type]
-		if count < 1:
-			continue
-		parts.append("%s ×%d" % [type, count])
-	if parts.is_empty():
-		return "Components: none"
-	return "Components: " + ", ".join(parts)
 
 
 ## Clears the focus ship's standing order (the World clears the highlight
@@ -76,3 +61,10 @@ func _on_cancel_orders_pressed() -> void:
 func _on_warp_pressed() -> void:
 	var world = get_node("/root/World")
 	world.warp_focus_ship()
+
+
+## Opens the components screen for the focus ship (the World lists the
+## loadout).
+func _on_components_pressed() -> void:
+	var world = get_node("/root/World")
+	world.show_components_panel()

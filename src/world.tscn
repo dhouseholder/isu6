@@ -1,4 +1,4 @@
-[gd_scene load_steps=19 format=3 uid="uid://cxv07utupg6q2"]
+[gd_scene load_steps=20 format=3 uid="uid://cxv07utupg6q2"]
 
 [ext_resource type="Script" uid="uid://cnh1eqjr2yp3w" path="res://src/world.gd" id="1_036b0"]
 [ext_resource type="Shader" uid="uid://bo7mv2r1ctbog" path="res://src/background.gdshader" id="2_ioo17"]
@@ -11,6 +11,7 @@
 [ext_resource type="PackedScene" path="res://src/ui/fleet_menu.tscn" id="13_fleet"]
 [ext_resource type="PackedScene" path="res://src/ui/ship_info_panel.tscn" id="14_shipinfo"]
 [ext_resource type="PackedScene" path="res://src/ui/context_menu.tscn" id="15_ctxmenu"]
+[ext_resource type="PackedScene" path="res://src/ui/components_panel.tscn" id="16_comppanel"]
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_endturn"]
 content_margin_left = 16.0
@@ -136,6 +137,8 @@ text = "Next Ship"
 [node name="FleetMenu" parent="hud_CanvasLayer" instance=ExtResource("13_fleet")]
 
 [node name="SystemInfoPanel" parent="hud_CanvasLayer" instance=ExtResource("12_sysinfo")]
+
+[node name="ComponentsPanel" parent="hud_CanvasLayer" instance=ExtResource("16_comppanel")]
 
 [node name="ContextMenu" parent="hud_CanvasLayer" instance=ExtResource("15_ctxmenu")]
 
