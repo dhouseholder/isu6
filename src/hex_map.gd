@@ -227,6 +227,20 @@ class OverlayLayer extends Node2D:
 			draw_colored_polygon(m, map.ORDER_MARKER_COLOR)
 
 
+## One asteroid chunk: `verts` points around `pos`, each jittered inside its own
+## 1/verts slice of the circle. The slices keep the vertices angularly ordered,
+## so the chunk is always a simple polygon: draw_colored_polygon() triangulates
+## with ear clipping, which refuses self-intersecting input ("Invalid polygon
+## data, triangulation failed") and drops the chunk.
+static func asteroid_chunk(rng: RandomNumberGenerator, pos: Vector2, verts: int, base: float) -> PackedVector2Array:
+	var pts := PackedVector2Array()
+	for v in verts:
+		var ang := TAU * (float(v) + rng.randf_range(0.2, 0.8)) / float(verts)
+		var rad := base * rng.randf_range(0.7, 1.3)
+		pts.append(pos + Vector2.from_angle(ang) * rad)
+	return pts
+
+
 # One procedural graphic per occupied system, seeded from the galaxy seed
 # plus the hex's axial position, so a seed always draws the same galaxy.
 class SystemGraphic extends Node2D:
@@ -260,14 +274,10 @@ class SystemGraphic extends Node2D:
 			GalaxyGenerator.SystemType.ASTEROID_FIELD:
 				var n := _rng.randi_range(4, 6)
 				for i in n:
-					var pts := PackedVector2Array()
 					var pos := Vector2(_rng.randf_range(-9.0, 9.0), _rng.randf_range(-8.0, 8.0))
 					var verts := _rng.randi_range(3, 5)
 					var base := _rng.randf_range(3.0, 7.0)
-					for v in verts:
-						var ang := _rng.randf_range(0.0, TAU)
-						var rad := base * _rng.randf_range(0.7, 1.3)
-						pts.append(pos + Vector2.from_angle(ang) * rad)
+					var pts := HexMap.asteroid_chunk(_rng, pos, verts, base)
 					var grey := _rng.randf_range(0.42, 0.58)
 					_asteroids.append([pts, Color(grey, grey, grey + 0.03, 0.9)])
 

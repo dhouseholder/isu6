@@ -98,6 +98,7 @@ func _tests(update_golden: bool) -> Array:
 		["golden snapshot (seed 42)", _test_golden.bind(update_golden)],
 		["map has a graphic for every system type", _test_map_has_graphic_for_every_type],
 		["map graphics sit on hex centers", _test_map_graphics_on_hex_centers],
+		["map: asteroid chunks are simple polygons", _test_asteroid_chunks_are_simple],
 		["map: switching galaxies rebuilds the graphics", _test_galaxy_switch_rebuilds_graphics],
 		["map covers every galaxy hex", _test_map_covers_every_hex],
 		["applier stores generated galaxy", _test_applier_stores_galaxy],
@@ -446,6 +447,70 @@ func _test_map_graphics_on_hex_centers() -> void:
 		if not _check(g.position == want, "graphic for %s at %s, expected %s" % [g.system.position, g.position, want]):
 			break
 	_free_map(ctx)
+
+
+func _test_asteroid_chunks_are_simple() -> void:
+	# Asteroid chunks are drawn with draw_colored_polygon(), whose ear-clipping
+	# triangulation refuses a self-intersecting polygon ("Invalid polygon data,
+	# triangulation failed") and drops the chunk without a word to the player.
+	# The chunk vertices used to be placed at unsorted random angles, so a good
+	# share of the fields silently lost chunks. Every chunk must be a simple
+	# polygon: enough distinct vertices, no crossing edges, and a triangulation
+	# that succeeds.
+	var seeds := [GALAXY_SEED, 1, 7, 123, 999]
+	var chunks := 0
+	for seed in seeds:
+		var systems: Dictionary = _make_galaxy(seed)["systems"]
+		var graphics: Array = []
+		for axial in systems:
+			var s: Dictionary = systems[axial]
+			if s.type != GalaxyGenerator.SystemType.ASTEROID_FIELD:
+				continue
+			# Build the graphic the way the map does, so the chunks checked are
+			# the ones _draw_asteroids() hands to the renderer.
+			var g := HexMap.SystemGraphic.new()
+			g.system = s
+			g.seed_value = seed
+			graphics.append(g)
+			root.add_child(g)
+		# The chunks are built in _ready(), on the frame the graphics enter the
+		# tree.
+		await process_frame
+		for g in graphics:
+			for chunk in g._asteroids:
+				chunks += 1
+				var bad := _first_polygon_problem(chunk[0], "seed %d hex %s" % [seed, g.system.position])
+				if bad != "":
+					for old in graphics:
+						old.queue_free()
+					_check(false, bad)
+					return
+			g.queue_free()
+	_check(chunks > 0, "no asteroid chunks built for seeds %s" % [seeds])
+
+
+## A description of the first way `pts` isn't a polygon the renderer can
+## triangulate, or "" when it is one.
+func _first_polygon_problem(pts: PackedVector2Array, where: String) -> String:
+	if pts.size() < 3:
+		return "%s: chunk has %d vertices" % [where, pts.size()]
+	var n := pts.size()
+	for i in n:
+		var a: Vector2 = pts[i]
+		var b: Vector2 = pts[(i + 1) % n]
+		if a == b:
+			return "%s: chunk vertices %d and %d coincide" % [where, i, (i + 1) % n]
+		for j in range(i + 2, n):
+			# The pair (0, n-1) is adjacent through the closing edge.
+			if i == 0 and j == n - 1:
+				continue
+			var c: Vector2 = pts[j]
+			var d: Vector2 = pts[(j + 1) % n]
+			if Geometry2D.segment_intersects_segment(a, b, c, d) != null:
+				return "%s: chunk edges %d-%d and %d-%d cross" % [where, i, (i + 1) % n, j, (j + 1) % n]
+	if Geometry2D.triangulate_polygon(pts).is_empty():
+		return "%s: chunk triangulation failed" % where
+	return ""
 
 
 func _test_galaxy_switch_rebuilds_graphics() -> void:
