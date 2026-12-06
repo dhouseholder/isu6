@@ -92,15 +92,12 @@ func _tests(update_golden: bool) -> Array:
 		["non-star systems are blank", _test_non_star_systems],
 		["star system contents", _test_star_systems],
 		["galaxy is 95% empty, mix kept", _test_type_distribution],
-		["galaxy seed determines output", _test_seed_determines_output],
-		["same seed reproduces across instances and calls", _test_seed_reproducible],
+		["seed: same seed reproduces, different seeds differ", _test_seed_reproduces_and_differs],
 		["per-galaxy seeds and galaxy_id stamping", _test_seed_for_galaxy],
 		["golden snapshot (seed 42)", _test_golden.bind(update_golden)],
-		["map has a graphic for every system type", _test_map_has_graphic_for_every_type],
-		["map graphics sit on hex centers", _test_map_graphics_on_hex_centers],
+		["map: a graphic per system type, on hex centers", _test_map_graphics_per_type_on_hex_centers],
 		["map: asteroid chunks are simple polygons", _test_asteroid_chunks_are_simple],
 		["map: switching galaxies rebuilds the graphics", _test_galaxy_switch_rebuilds_graphics],
-		["map covers every galaxy hex", _test_map_covers_every_hex],
 		["applier stores generated galaxy", _test_applier_stores_galaxy],
 		["applier: active galaxy and accessors", _test_applier_active_galaxy],
 		["applier: fog is per galaxy", _test_applier_per_galaxy_fog],
@@ -113,28 +110,23 @@ func _tests(update_golden: bool) -> Array:
 		["world: cancel orders clears the active order", _test_cancel_orders_clears_order],
 		["world: map cells are exactly the galaxy", _test_world_cells_match_galaxy],
 		["world: background clip matches the galaxy", _test_background_clip_synced],
-		["world: clicking a tile selects its system", _test_world_click_selects_system],
-		["info panel: star system details", _test_panel_star_system],
-		["info panel: non-star system", _test_panel_non_star],
+		["world: clicking a tile selects its system and opens the info panel", _test_world_click_selects_and_opens_panel],
+		["info panel: star and non-star system details", _test_panel_star_and_non_star],
 		["info panel: closes with button and Esc", _test_panel_closes],
-		["world: clicking a tile opens the info panel", _test_world_click_opens_panel],
 		["mark_visited sets flags and signals once", _test_mark_visited],
 		["world: start and moves mark hexes visited", _test_world_marks_visited],
 		["world: open panel updates when its hex is visited", _test_panel_updates_on_visit],
-		["world: fuel costs repeat for the same seed", _test_fuel_repeats_for_seed],
-		["world: fuel costs differ for another seed", _test_fuel_differs_by_seed],
+		["world: fuel costs repeat for the same seed and differ across seeds", _test_fuel_repeats_and_differs],
 		["sight: radius 3 is visible, the rest unseen", _test_sight_initial],
 		["sight: hexes left behind stay seen", _test_sight_remembers],
-		["sight: each galaxy's explored flags come from its own ships", _test_sight_per_galaxy_isolated],
 		["sight: moving in one galaxy leaves the other's fog intact", _test_move_one_galaxy_leaves_the_other],
 		["sight: only visible systems can be selected", _test_sight_gates_clicks],
 		["sight: panel closes when its system leaves sight", _test_sight_closes_panel],
 		["sight: map shader gets the fog state", _test_sight_fog_on_map],
 		["fleet: two ships start on distinct passable hexes", _test_fleet_roster_starts],
 		["fleet: menu opens, lists the ships, closes on selection and Esc", _test_fleet_menu],
-		["fleet: selecting a ship re-targets orders", _test_fleet_selection_retargets_orders],
+		["fleet: orders and their display follow the selected ship", _test_fleet_orders_and_display_follow_selection],
 		["fleet: fuel gauge keeps the last selected ship's tank", _test_fleet_fuel_gauge],
-		["fleet: order display follows the selected ship", _test_fleet_order_display_follows_selection],
 		["fleet: ordering to another ship's hex is rejected", _test_fleet_order_to_occupied_hex_rejected],
 		["fleet: hexes are blocked for the other ships only", _test_fleet_passability],
 		["fleet: a ship's trip executes over multiple turns", _test_fleet_ship2_trip],
@@ -330,23 +322,21 @@ func _test_type_distribution() -> void:
 	_check(stars_per_nebula > 1.5 and stars_per_nebula < 2.5, "%.2f star systems per nebula, expected about 2" % stars_per_nebula)
 
 
-func _test_seed_determines_output() -> void:
+func _test_seed_reproduces_and_differs() -> void:
+	# The seed determines everything: different seeds give different galaxies.
 	var a := _serialize(_make_galaxy(7))
 	var c := _serialize(_make_galaxy(8))
 	_check(a != c, "different galaxy seeds produced the same galaxy")
-
-
-func _test_seed_reproducible() -> void:
 	# Fresh instances with the same seed must match (was broken: rng unseeded).
-	var a := _serialize(Gen.new().generate_galaxy(GALAXY_SEED))
-	var b := _serialize(Gen.new().generate_galaxy(GALAXY_SEED))
-	_check(a == b, "two fresh generators with the same seed differ")
+	var s1 := _serialize(Gen.new().generate_galaxy(GALAXY_SEED))
+	var s2 := _serialize(Gen.new().generate_galaxy(GALAXY_SEED))
+	_check(s1 == s2, "two fresh generators with the same seed differ")
 	# Reusing one instance must also match: generate_galaxy reseeds every call,
 	# so earlier calls on the same generator can't shift it.
 	var gen = Gen.new()
 	gen.generate_galaxy(99)
-	var c := _serialize(gen.generate_galaxy(GALAXY_SEED))
-	_check(a == c, "a reused generator gave a different galaxy for the same seed")
+	var s3 := _serialize(gen.generate_galaxy(GALAXY_SEED))
+	_check(s1 == s3, "a reused generator gave a different galaxy for the same seed")
 
 
 func _test_seed_for_galaxy() -> void:
@@ -418,34 +408,28 @@ func _serialize(result: Dictionary) -> String:
 
 # ---------------------------------------------------------------- map applier
 
-func _test_map_has_graphic_for_every_type() -> void:
-	# Every non-empty system gets its own graphic on the map; catches a new
-	# type added to the generator but not to the HexMap.
+func _test_map_graphics_per_type_on_hex_centers() -> void:
+	# Every non-empty system gets its own graphic on the map, sitting at the
+	# center of its system's hex; catches a new type added to the generator
+	# but not to the HexMap.
 	var ctx := await _make_map()
 	var map: HexMap = ctx["map"]
 	var systems: Dictionary = ctx["gm"].galaxy_data["systems"]
+	_check(map._graphics.size() > 0, "no system graphics at all")
 	var types_on_map := {}
+	var misplaced := []
 	for g in map._graphics:
 		types_on_map[g.system.type] = true
+		var want := HexCoords.tile_center(HexCoords.axial_to_tile(g.system.position), map.TILE_SIZE)
+		if g.position != want:
+			misplaced.append("%s at %s, expected %s" % [g.system.position, g.position, want])
+	_check(misplaced.is_empty(), "graphics off their hex centers, first %s" % [misplaced.slice(0, 3)])
 	var types_in_galaxy := {}
 	for axial in systems:
 		var t = systems[axial].type
 		if t != GalaxyGenerator.SystemType.EMPTY:
 			types_in_galaxy[t] = true
 	_check(types_on_map == types_in_galaxy, "map types %s, galaxy types %s" % [types_on_map.keys(), types_in_galaxy.keys()])
-	_free_map(ctx)
-
-
-func _test_map_graphics_on_hex_centers() -> void:
-	# Each system graphic sits at the center of its system's hex.
-	var ctx := await _make_map()
-	var map: HexMap = ctx["map"]
-	_check(map._graphics.size() > 0, "no system graphics at all")
-	for g in map._graphics:
-		var tile := HexCoords.axial_to_tile(g.system.position)
-		var want := HexCoords.tile_center(tile, map.TILE_SIZE)
-		if not _check(g.position == want, "graphic for %s at %s, expected %s" % [g.system.position, g.position, want]):
-			break
 	_free_map(ctx)
 
 
@@ -580,24 +564,6 @@ func _make_applier() -> Node:
 	applier.generator = Gen.new()
 	applier.generate_and_apply(GALAXY_SEED)  # called directly; _ready() is not run
 	return applier
-
-
-func _test_map_covers_every_hex() -> void:
-	# The map draws exactly the galaxy: every axial system on its converted
-	# odd-q tile, once each, and nothing else.
-	var ctx := await _make_map()
-	var map: HexMap = ctx["map"]
-	_check(map._tiles.size() == EXPECTED_HEX_COUNT, "map has %d cells, expected %d" % [map._tiles.size(), EXPECTED_HEX_COUNT])
-	var tiles := {}
-	for t in map._tiles:
-		_check(not tiles.has(t), "tile %s is on the map twice" % [t])
-		tiles[t] = true
-	var systems: Dictionary = _make_galaxy()["systems"]
-	for pos in systems:
-		var tile := HexCoords.axial_to_tile(pos)
-		if not _check(tiles.has(tile), "axial %s (tile %s) is not on the map" % [pos, tile]):
-			break
-	_free_map(ctx)
 
 
 func _test_applier_stores_galaxy() -> void:
@@ -748,9 +714,10 @@ func _click_at(viewport_pos: Vector2) -> void:
 		root.push_input(ev)
 
 
-func _test_world_click_selects_system() -> void:
+func _test_world_click_selects_and_opens_panel() -> void:
 	# End to end: real world.tscn, a real mouse event pushed into the viewport,
-	# through the GUI (background TextureRect, HUD) to hex_map -> world.
+	# through the GUI (background TextureRect, HUD) to hex_map -> world. A click
+	# selects the system (signals fire) and opens the info panel on it.
 	var world: Node = load("res://src/world.tscn").instantiate()
 	root.add_child(world)
 	await process_frame
@@ -758,18 +725,22 @@ func _test_world_click_selects_system() -> void:
 
 	var map: HexMap = world.get_node("hex_map")
 	_check(map.tile_clicked.is_connected(world._on_tile_clicked), "world is not connected to tile_clicked")
+	var panel: Control = world.get_node("hud_CanvasLayer/SystemInfoPanel")
+	_check(not panel.visible, "panel should start hidden")
 
 	var clicked_tiles := []
 	var selected := []
 	map.tile_clicked.connect(func(t, _p): clicked_tiles.append(t))
 	world.system_selected.connect(func(s): selected.append(s))
 
+	# A real click on the player's hex: the signals fire and the panel opens
+	# on the clicked system.
 	var tile: Vector2i = world.current_hex
 	await _click_tile(world, tile)
-
+	var expected = world.get_node("GalaxyManager").get_system_at(tile)
 	if _check(clicked_tiles == [tile], "tile_clicked got %s, expected [%s]" % [clicked_tiles, tile]):
-		var expected = world.get_node("GalaxyManager").get_system_at(tile)
 		_check(selected.size() == 1 and selected[0] == expected, "system_selected got %s" % [selected])
+	_check(panel.visible and panel.system == expected, "click on %s: panel visible=%s system=%s" % [tile, panel.visible, panel.system])
 
 	# A click on a hex with no system emits nothing.
 	clicked_tiles.clear()
@@ -779,6 +750,20 @@ func _test_world_click_selects_system() -> void:
 	await _click_tile(world, empty_tile)
 	_check(clicked_tiles.is_empty() and selected.is_empty(), "click on empty cell emitted %s / %s" % [clicked_tiles, selected])
 
+	# Selecting a star system shows its name.
+	var star_tile := Vector2i(-999, -999)
+	for axial in world.get_node("GalaxyManager").galaxy_data["systems"]:
+		if world.get_node("GalaxyManager").galaxy_data["systems"][axial].type == GalaxyGenerator.SystemType.STAR_SYSTEM:
+			star_tile = HexCoords.axial_to_tile(axial)
+			break
+	# Out of sight it can't be selected; once in sight (looking from it) it can.
+	var shown_before: Dictionary = panel.system
+	world._on_tile_clicked(star_tile)
+	_check(is_same(panel.system, shown_before), "a star out of sight opened the panel")
+	world.get_node("GalaxyManager").update_sight(star_tile)
+	world._on_tile_clicked(star_tile)
+	var star = world.get_node("GalaxyManager").get_system_at(star_tile)
+	_check(panel.title_label.text == star.name, "star title '%s', expected '%s'" % [panel.title_label.text, star.name])
 	world.queue_free()
 	await process_frame
 
@@ -948,8 +933,9 @@ func _test_cancel_orders_clears_order() -> void:
 
 
 func _test_world_cells_match_galaxy() -> void:
-	# In the real scene, every map cell must be a galaxy hex: no stray
-	# hand-painted tiles the player could walk onto outside the galaxy.
+	# In the real scene the map cells are exactly the galaxy hexes, once each:
+	# no stray hand-painted tiles the player could walk onto outside the
+	# galaxy, and no galaxy hex missing from the map.
 	var world: Node = load("res://src/world.tscn").instantiate()
 	root.add_child(world)
 	await process_frame
@@ -959,8 +945,15 @@ func _test_world_cells_match_galaxy() -> void:
 		galaxy[HexCoords.axial_to_tile(axial)] = true
 	var cells := map._tiles
 	_check(cells.size() == EXPECTED_HEX_COUNT, "%d map cells, expected %d" % [cells.size(), EXPECTED_HEX_COUNT])
+	var on_map := {}
 	for c in cells:
 		if not _check(galaxy.has(c), "map cell %s is outside the galaxy" % [c]):
+			break
+		if not _check(not on_map.has(c), "map cell %s is on the map twice" % [c]):
+			break
+		on_map[c] = true
+	for c in galaxy:
+		if not _check(on_map.has(c), "galaxy hex %s is not on the map" % [c]):
 			break
 	world.queue_free()
 	await process_frame
@@ -1022,7 +1015,7 @@ func _make_panel() -> Control:
 	return panel
 
 
-func _test_panel_star_system() -> void:
+func _test_panel_star_and_non_star() -> void:
 	var panel := await _make_panel()
 	_check(not panel.visible, "panel should start hidden")
 	panel.show_system(STAR_SYSTEM_FIXTURE)
@@ -1035,13 +1028,8 @@ func _test_panel_star_system() -> void:
 	_check(panel.resources_label.text == "Resources: Helium-3 42, Fuel 7", "resources '%s'" % panel.resources_label.text)
 	_check(panel.status_label.text == "Unexplored, not visited", "status '%s'" % panel.status_label.text)
 	_check(panel.format_resources([]) == "None", "empty resources should read None")
-	panel.queue_free()
-	await process_frame
 
-
-func _test_panel_non_star() -> void:
-	var panel := await _make_panel()
-	panel.show_system(STAR_SYSTEM_FIXTURE)  # then switch: nothing may linger
+	# A non-star system on the same panel: nothing may linger from the star.
 	var nebula := {"position": Vector2i(0, 1), "type": GalaxyGenerator.SystemType.NEBULA, "name": "",
 		"planet_type": GalaxyGenerator.PlanetType.MOON, "resources": [], "danger_level": 0,
 		"explored": true, "visited": false}
@@ -1070,38 +1058,6 @@ func _test_panel_closes() -> void:
 	await process_frame
 	_check(not panel.visible, "Esc did not close the panel")
 	panel.queue_free()
-	await process_frame
-
-
-func _test_world_click_opens_panel() -> void:
-	var world: Node = load("res://src/world.tscn").instantiate()
-	root.add_child(world)
-	await process_frame
-	await process_frame
-	var panel: Control = world.get_node("hud_CanvasLayer/SystemInfoPanel")
-	_check(not panel.visible, "panel should start hidden")
-
-	# A real click on the player's hex.
-	var tile: Vector2i = world.current_hex
-	await _click_tile(world, tile)
-	var expected = world.get_node("GalaxyManager").get_system_at(tile)
-	_check(panel.visible and panel.system == expected, "click on %s: panel visible=%s system=%s" % [tile, panel.visible, panel.system])
-
-	# Selecting a star system shows its name.
-	var star_tile := Vector2i(-999, -999)
-	for axial in world.get_node("GalaxyManager").galaxy_data["systems"]:
-		if world.get_node("GalaxyManager").galaxy_data["systems"][axial].type == GalaxyGenerator.SystemType.STAR_SYSTEM:
-			star_tile = HexCoords.axial_to_tile(axial)
-			break
-	# Out of sight it can't be selected; once in sight (looking from it) it can.
-	var shown_before: Dictionary = panel.system
-	world._on_tile_clicked(star_tile)
-	_check(is_same(panel.system, shown_before), "a star out of sight opened the panel")
-	world.get_node("GalaxyManager").update_sight(star_tile)
-	world._on_tile_clicked(star_tile)
-	var star = world.get_node("GalaxyManager").get_system_at(star_tile)
-	_check(panel.title_label.text == star.name, "star title '%s', expected '%s'" % [panel.title_label.text, star.name])
-	world.queue_free()
 	await process_frame
 
 
@@ -1214,7 +1170,7 @@ func _fuel_history(galaxy_seed: int) -> Array:
 	return history
 
 
-func _test_fuel_repeats_for_seed() -> void:
+func _test_fuel_repeats_and_differs() -> void:
 	var a: Array = await _fuel_history(GALAXY_SEED)
 	randomize()  # the global generator used to drive the dice; it must not matter now
 	var b: Array = await _fuel_history(GALAXY_SEED)
@@ -1227,12 +1183,9 @@ func _test_fuel_repeats_for_seed() -> void:
 		if not _check(cost >= 1 and cost <= 11, "fuel step cost %d in %s" % [cost, a]):
 			break
 		prev = f
-
-
-func _test_fuel_differs_by_seed() -> void:
-	var a: Array = await _fuel_history(GALAXY_SEED)
-	var b: Array = await _fuel_history(GALAXY_SEED + 1)
-	_check(a != b, "seeds %d and %d gave the same fuel: %s" % [GALAXY_SEED, GALAXY_SEED + 1, a])
+	# A different galaxy seed changes the map layout, so the fuel history differs.
+	var other: Array = await _fuel_history(GALAXY_SEED + 1)
+	_check(a != other, "seeds %d and %d gave the same fuel: %s" % [GALAXY_SEED, GALAXY_SEED + 1, a])
 
 
 # ---------------------------------------------------------------- fog of war
@@ -1248,7 +1201,8 @@ func _test_sight_initial() -> void:
 	var world: Node = await _make_world()
 	var gm = world.get_node("GalaxyManager")
 	# Fleet sight is per galaxy: each ship's radius-3 disc is visible only in
-	# its own galaxy. Seed 42 fixtures: ship 1 in galaxy 0, ship 2 in galaxy
+	# its own galaxy, and each galaxy's explored flags come only from the
+	# ships in it. Seed 42 fixtures: ship 1 in galaxy 0, ship 2 in galaxy
 	# 1, and both discs sit fully inside the map, so each galaxy shows exactly
 	# one 37-hex disc.
 	for i in world.ships.size():
@@ -1267,6 +1221,8 @@ func _test_sight_initial() -> void:
 				visible += 1
 				if not galaxy["systems"][axial].explored:
 					bad.append([axial, "visible but not explored"])
+			elif galaxy["systems"][axial].explored:
+				bad.append([axial, "explored outside the own-galaxy disc"])
 		_check(bad.is_empty(), "galaxy %d: wrong fog for %d hexes, first %s" % [s.galaxy_id, bad.size(), bad.slice(0, 3)])
 		_check(visible == 37, "galaxy %d: %d hexes visible, expected 37 (ship %d's radius-3 disc)" % [s.galaxy_id, visible, i + 1])
 	world.queue_free()
@@ -1354,24 +1310,6 @@ func _test_sight_fog_on_map() -> void:
 		if map._fog[i] != gm.fog_at(tile):
 			bad.append([tile, map._fog[i], gm.fog_at(tile)])
 	_check(bad.is_empty(), "map disagrees for %d cells, first %s" % [bad.size(), bad.slice(0, 3)])
-	world.queue_free()
-	await process_frame
-
-
-func _test_sight_per_galaxy_isolated() -> void:
-	# At start each galaxy's explored flags come only from the ships in it:
-	# galaxy 0 from ship 1's disc, galaxy 1 from ship 2's disc — never the
-	# other way around.
-	var world: Node = await _make_world()
-	var gm = world.get_node("GalaxyManager")
-	var centers := {0: HexCoords.tile_to_axial(world.ships[0].hex), 1: HexCoords.tile_to_axial(world.ships[1].hex)}
-	for g in [0, 1]:
-		var bad := []
-		for axial in gm.galaxies[g]["systems"]:
-			var in_own_disc: bool = HexCoords.distance(centers[g], axial) <= gm.SIGHT_RADIUS
-			if gm.galaxies[g]["systems"][axial].explored != in_own_disc:
-				bad.append([axial, in_own_disc, gm.galaxies[g]["systems"][axial].explored])
-		_check(bad.is_empty(), "galaxy %d: explored flags disagree with the own-galaxy disc for %d hexes, first %s" % [g, bad.size(), bad.slice(0, 3)])
 	world.queue_free()
 	await process_frame
 
@@ -1488,26 +1426,48 @@ func _test_fleet_menu() -> void:
 	await process_frame
 
 
-func _test_fleet_selection_retargets_orders() -> void:
+func _test_fleet_orders_and_display_follow_selection() -> void:
+	# Orders are per ship: the order API (standing_order) and both displays
+	# (the map's yellow destination highlight and the ship info panel's order
+	# line) follow the selected ship.
 	var world: Node = load("res://src/world.tscn").instantiate()
 	root.add_child(world)
 	await process_frame
+	await process_frame
+	var map: HexMap = world.get_node("hex_map")
+	var order_label: Label = world.get_node("hud_CanvasLayer/ShipInfoPanel/Margin/VBox/Order")
+
+	# Ship 1 (selected by default) gets an order.
 	world.select_ship(world.ships[0])
 	var t1 := Vector2i(10, -5)
 	world._on_move_here_pressed(t1)
 	_check(world.standing_order == t1, "ship 1's order not set to %s" % [t1])
-	# Switching ships re-targets the order API at the other ship.
+	_check(map._order_target == t1, "ship 1's order not highlighted")
+	await process_frame
+	_check(order_label.text.contains("(%d, %d)" % [t1.x, t1.y]), "panel '%s' does not show ship 1's target" % order_label.text)
+
+	# Switching ships re-targets the order API at the other ship: ship 2 is idle.
 	world.select_ship(world.ships[1])
 	_check(world.standing_order == null, "proxy still shows ship 1's order after selecting ship 2")
+	_check(map._order_target == Vector2i(-1, -1), "highlight not cleared for ship 2 (no order)")
+	await process_frame
+	_check(order_label.text == "IDLE", "panel still shows ship 1's order: '%s'" % order_label.text)
+
 	# Ship 2 gets its own order.
 	var t2 := _find_target(world, 1, 2)
 	_check(t2 != Vector2i.MIN, "fixture: no valid target for ship 2 in galaxy 1 (seed 42)")
 	world._on_move_here_pressed(t2)
 	_check(world.standing_order == t2, "ship 2's order not set to %s" % [t2])
+	_check(map._order_target == t2, "ship 2's order not highlighted")
+	await process_frame
+	_check(order_label.text.contains("(%d, %d)" % [t2.x, t2.y]), "panel '%s' does not show ship 2's target" % order_label.text)
+
 	# Back to ship 1: its order survived the switch.
 	world.select_ship(world.ships[0])
 	_check(world.standing_order == t1, "ship 1's order lost after switching ships")
 	_check(world.ships[1].standing_order == t2, "ship 2's order changed by selecting ship 1")
+	await process_frame
+	_check(order_label.text.contains("(%d, %d)" % [t1.x, t1.y]), "panel '%s' does not show ship 1's target after switching back" % order_label.text)
 	world.queue_free()
 	await process_frame
 
@@ -1532,36 +1492,6 @@ func _test_fleet_fuel_gauge() -> void:
 	await process_frame
 	_check(bar.visible, "fuel gauge should stay visible for the last selected ship")
 	_check(int(bar.value) == world.ships[1].fuel, "gauge %s != ship 2 fuel %d after deselect" % [bar.value, world.ships[1].fuel])
-	world.queue_free()
-	await process_frame
-
-
-func _test_fleet_order_display_follows_selection() -> void:
-	var world: Node = load("res://src/world.tscn").instantiate()
-	root.add_child(world)
-	await process_frame
-	var map: HexMap = world.get_node("hex_map")
-	# The ship info panel's order line shows the focus ship's target.
-	var order_label: Label = world.get_node("hud_CanvasLayer/ShipInfoPanel/Margin/VBox/Order")
-	world.select_ship(world.ships[0])
-	var t1 := Vector2i(10, -5)
-	world._on_move_here_pressed(t1)
-	_check(map._order_target == t1, "ship 1's order not highlighted")
-	await process_frame
-	_check(order_label.text.contains("(%d, %d)" % [t1.x, t1.y]), "panel '%s' does not show ship 1's target" % order_label.text)
-	world.select_ship(world.ships[1])
-	_check(map._order_target == Vector2i(-1, -1), "highlight not cleared for ship 2 (no order)")
-	await process_frame
-	_check(order_label.text == "IDLE", "panel still shows ship 1's order: '%s'" % order_label.text)
-	var t2 := _find_target(world, 1, 2)
-	_check(t2 != Vector2i.MIN, "fixture: no valid target for ship 2 in galaxy 1 (seed 42)")
-	world._on_move_here_pressed(t2)
-	_check(map._order_target == t2, "ship 2's order not highlighted")
-	await process_frame
-	_check(order_label.text.contains("(%d, %d)" % [t2.x, t2.y]), "panel '%s' does not show ship 2's target" % order_label.text)
-	world.select_ship(world.ships[0])
-	await process_frame
-	_check(order_label.text.contains("(%d, %d)" % [t1.x, t1.y]), "panel '%s' does not show ship 1's target after switching back" % order_label.text)
 	world.queue_free()
 	await process_frame
 
