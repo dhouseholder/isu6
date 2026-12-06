@@ -117,7 +117,7 @@ func _tests(update_golden: bool) -> Array:
 		["mark_visited sets flags and signals once", _test_mark_visited],
 		["world: start and moves mark hexes visited", _test_world_marks_visited],
 		["world: open panel updates when its hex is visited", _test_panel_updates_on_visit],
-		["world: fuel costs repeat for the same seed and differ across seeds", _test_fuel_repeats_and_differs],
+		["world: fuel costs are fixed per tile and deterministic", _test_fuel_costs_are_fixed],
 		["sight: radius 3 is visible, the rest unseen", _test_sight_initial],
 		["sight: hexes left behind stay seen", _test_sight_remembers],
 		["sight: two ships with different sensors see different discs", _test_sight_per_ship_discs],
@@ -815,9 +815,9 @@ func _test_axial_neighbors() -> void:
 
 func _test_standing_order_travels_distant_hex() -> void:
 	# A distant order via the tile context menu's "Move Here" row. The order
-	# persists: each ended turn moves the ship one hex along the shortest
-	# path until it arrives. In seed 42 the corridor from the start to tile
-	# (10, -5) is clear, so the trip takes exactly 10 turns.
+	# persists: each ended turn moves the ship its speed (2) tiles along the
+	# shortest path until it arrives. In seed 42 the corridor from the start to
+	# tile (10, -5) is clear, so the trip takes exactly 5 turns.
 	var world: Node = load("res://src/world.tscn").instantiate()
 	root.add_child(world)
 	await process_frame
@@ -828,6 +828,7 @@ func _test_standing_order_travels_distant_hex() -> void:
 	var fuel_before: int = world.fuel
 	var dist: int = HexCoords.distance(HexCoords.tile_to_axial(start), HexCoords.tile_to_axial(target))
 	_check(dist == 10, "fixture: start is %d hexes from target, expected 10" % dist)
+	_check(world.ships[0].speed() == 2, "fixture: ship 1 should have speed 2, got %d" % world.ships[0].speed())
 
 	world._on_move_here_pressed(target)
 	_check(world.standing_order == target, "order not set to %s" % [target])
@@ -839,12 +840,12 @@ func _test_standing_order_travels_distant_hex() -> void:
 		await process_frame
 		turns += 1
 		var d: int = HexCoords.distance(HexCoords.tile_to_axial(world.current_hex), HexCoords.tile_to_axial(target))
-		_check(d == dist - turns, "after %d turns, %d hexes from target, expected %d" % [turns, d, dist - turns])
-	_check(turns == 10, "trip took %d turns, expected 10" % turns)
+		_check(d == dist - turns * 2, "after %d turns, %d hexes from target, expected %d" % [turns, d, dist - turns * 2])
+	_check(turns == 5, "trip took %d turns, expected 5" % turns)
 	_check(world.current_hex == target, "ship at %s, expected %s" % [world.current_hex, target])
 	_check(world.standing_order == null, "order not cleared on arrival")
 	_check(map._order_target == Vector2i(-1, -1), "highlight not cleared on arrival")
-	_check(world.fuel < fuel_before, "fuel did not decrease over the trip")
+	_check(world.fuel == fuel_before - 100, "fuel is %d, expected the full trip cost of 100" % world.fuel)
 	world.queue_free()
 	await process_frame
 
@@ -972,11 +973,12 @@ func _test_order_path_highlight() -> void:
 			break
 	_check(contiguous, "route tiles are not hex-adjacent")
 
-	# One turn: the ship moves one hex and the route shrinks from the front.
+	# One turn: the ship moves its speed (2) hexes and the route shrinks from
+	# the front.
 	world._on_end_turn_pressed()
 	await process_frame
 	_check(world.current_hex != start, "ship did not move")
-	_check(map._order_path.size() == dist - 1, "route has %d tiles after one turn, expected %d" % [map._order_path.size(), dist - 1])
+	_check(map._order_path.size() == dist - 2, "route has %d tiles after one turn, expected %d" % [map._order_path.size(), dist - 2])
 	_check(map._order_path.size() > 0 and map._order_path[0] == world.current_hex, "route does not start at the ship's new hex")
 
 	# Cancel Orders clears the route along with the order.
@@ -986,11 +988,11 @@ func _test_order_path_highlight() -> void:
 	# A new order draws the route again; it follows the selection: ship 2 is
 	# idle, so switching to it clears the route and back restores it.
 	world._on_move_here_pressed(target)
-	_check(map._order_path.size() == dist - 1, "route not drawn for the new order")
+	_check(map._order_path.size() == dist - 2, "route not drawn for the new order")
 	world.select_ship(world.ships[1])
 	_check(map._order_path.is_empty(), "route still shown for ship 2 (no order)")
 	world.select_ship(world.ships[0])
-	_check(map._order_path.size() == dist - 1, "route not restored for ship 1")
+	_check(map._order_path.size() == dist - 2, "route not restored for ship 1")
 
 	# The route keeps shrinking until the ship arrives; on arrival the order,
 	# the destination highlight and the route all clear.
@@ -1001,7 +1003,7 @@ func _test_order_path_highlight() -> void:
 		turns += 1
 		var d: int = HexCoords.distance(HexCoords.tile_to_axial(world.current_hex), HexCoords.tile_to_axial(target))
 		_check(map._order_path.size() == d, "after %d turns the route has %d tiles, expected %d" % [turns, map._order_path.size(), d])
-	_check(turns == 10, "trip took %d turns, expected 10" % turns)
+	_check(turns == 5, "trip took %d turns, expected 5" % turns)
 	_check(world.current_hex == target, "ship at %s, expected %s" % [world.current_hex, target])
 	_check(map._order_target == Vector2i(-1, -1), "destination highlight not cleared on arrival")
 	_check(map._order_path.is_empty(), "route not cleared on arrival")
@@ -1247,22 +1249,21 @@ func _fuel_history(galaxy_seed: int) -> Array:
 	return history
 
 
-func _test_fuel_repeats_and_differs() -> void:
+func _test_fuel_costs_are_fixed() -> void:
 	var a: Array = await _fuel_history(GALAXY_SEED)
-	randomize()  # the global generator used to drive the dice; it must not matter now
+	randomize()  # the global generator must not matter: costs are pure data now
 	var b: Array = await _fuel_history(GALAXY_SEED)
 	_check(a == b, "same seed, different fuel: %s vs %s" % [a, b])
-	# Placement is free; each move costs two dice minus one: 1 to 11.
+	# Placement is free; each move burns the engines' fixed FUEL_PER_TILE
+	# (10) per tile, and every _press_move step is exactly one tile.
 	_check(a[0] == 200, "fuel after placement is %d, expected the full 200" % a[0])
-	var prev: int = a[0]
-	for f in a.slice(1):
-		var cost: int = prev - f
-		if not _check(cost >= 1 and cost <= 11, "fuel step cost %d in %s" % [cost, a]):
+	for i in range(1, a.size()):
+		if not _check(a[i] == a[i - 1] - 10, "fuel step %d in %s is not a fixed 10" % [i, a]):
 			break
-		prev = f
-	# A different galaxy seed changes the map layout, so the fuel history differs.
+	# Costs are data, not RNG: a different galaxy seed changes the map layout
+	# but never the fuel history.
 	var other: Array = await _fuel_history(GALAXY_SEED + 1)
-	_check(a != other, "seeds %d and %d gave the same fuel: %s" % [GALAXY_SEED, GALAXY_SEED + 1, a])
+	_check(a == other, "seeds %d and %d gave different fuel: %s vs %s" % [GALAXY_SEED, GALAXY_SEED + 1, a, other])
 
 
 # ---------------------------------------------------------------- fog of war
@@ -1403,13 +1404,13 @@ func _test_sight_move_updates_own_disc() -> void:
 
 
 ## A ship with no sensors sees a radius-1 disc: its own hex and its six
-## neighbours, nothing further. Ship 2 of the shipped roster has an empty
-## loadout, so galaxy 1's visible hexes are exactly that disc.
+## neighbours, nothing further. Ship 2 of the shipped roster fits no
+## sensors, so galaxy 1's visible hexes are exactly that disc.
 func _test_sight_sensorless_radius_one() -> void:
 	var world: Node = await _make_world()
 	var gm = world.get_node("GalaxyManager")
 	var s: Ship = world.ships[1]
-	_check(s.components.is_empty(), "fixture: ship 2 should have no components, got %s" % [s.components])
+	_check(s.stat("SENSOR") == 0, "fixture: ship 2 should fit no sensors, got %s" % [s.components])
 	_check(s.sight_radius() == 1, "ship 2's sight radius should be 1, got %d" % s.sight_radius())
 	var own := HexCoords.tile_to_axial(s.hex)
 	var visible := []
@@ -1651,19 +1652,19 @@ func _test_fleet_fuel_gauge() -> void:
 	_check(bar.visible, "fuel gauge not showing for the default selection")
 	_check(int(bar.value) == world.ships[0].fuel, "gauge %s != ship 1 fuel %d" % [bar.value, world.ships[0].fuel])
 	_check(coords_label.text == "Galaxy 1  (10, 5)", "coords line '%s'" % coords_label.text)
-	_check(components_label.text == "Components: sensor ×1", "components line '%s'" % components_label.text)
+	_check(components_label.text == "Components: sensor ×1, cruiser_engine ×1", "components line '%s'" % components_label.text)
 	world.select_ship(world.ships[1])
 	await process_frame
 	_check(int(bar.value) == world.ships[1].fuel, "gauge %s != ship 2 fuel %d" % [bar.value, world.ships[1].fuel])
 	_check(coords_label.text == "Galaxy 2  (12, 1)", "coords line '%s'" % coords_label.text)
-	# Ship 2 has no loadout, so its line reads "none".
-	_check(components_label.text == "Components: none", "components line '%s'" % components_label.text)
+	# Ship 2's loadout is a single scout engine.
+	_check(components_label.text == "Components: scout_engine ×1", "components line '%s'" % components_label.text)
 	# Deselecting keeps the focus (and the gauge) on the last selected ship.
 	world.select_ship(null)
 	await process_frame
 	_check(bar.visible, "fuel gauge should stay visible for the last selected ship")
 	_check(int(bar.value) == world.ships[1].fuel, "gauge %s != ship 2 fuel %d after deselect" % [bar.value, world.ships[1].fuel])
-	_check(components_label.text == "Components: none", "components line '%s' after deselect" % components_label.text)
+	_check(components_label.text == "Components: scout_engine ×1", "components line '%s' after deselect" % components_label.text)
 	world.queue_free()
 	await process_frame
 
@@ -1721,9 +1722,9 @@ func _test_fleet_passability() -> void:
 
 
 func _test_fleet_ship2_trip() -> void:
-	# Per-ship order execution: ship 2 (galaxy 1) travels a two-hex order
-	# over two turns while ship 1, with no order, stays put in galaxy 0 and
-	# spends no fuel.
+	# Per-ship order execution: ship 2 (galaxy 1, scout engines, speed 3)
+	# covers a two-hex order in a single turn while ship 1, with no order,
+	# stays put in galaxy 0 and spends no fuel.
 	var world: Node = load("res://src/world.tscn").instantiate()
 	root.add_child(world)
 	await process_frame
@@ -1738,9 +1739,9 @@ func _test_fleet_ship2_trip() -> void:
 		world._on_end_turn_pressed()
 		await process_frame
 		turns += 1
-	_check(turns == 2, "ship 2's trip took %d turns, expected 2" % turns)
+	_check(turns == 1, "ship 2's trip took %d turns, expected 1" % turns)
 	_check(world.ships[1].hex == target, "ship 2 at %s, expected %s" % [world.ships[1].hex, target])
-	_check(world.ships[1].fuel < fuel_before, "fuel did not decrease over the trip")
+	_check(world.ships[1].fuel == fuel_before - 20, "ship 2 fuel is %d, expected the 2-tile cost of 20" % world.ships[1].fuel)
 	_check(world.ships[0].hex == Vector2i(10, 5), "ship 1 moved to %s without an order" % [world.ships[0].hex])
 	_check(world.ships[0].fuel == 200, "ship 1 fuel is %d, expected the full 200" % world.ships[0].fuel)
 	world.queue_free()
@@ -1945,6 +1946,9 @@ func _test_ship_components() -> void:
 	_check(bare.stat("SENSOR") == 0, "bare ship SENSOR should be 0, got %d" % bare.stat("SENSOR"))
 	_check(bare.stat("MASS") == 0, "bare ship MASS should be 0, got %d" % bare.stat("MASS"))
 	_check(bare.sight_radius() == 1, "bare ship sight radius should be 1, got %d" % bare.sight_radius())
+	# Every ship has a base speed of 1 and burns no fuel without engines.
+	_check(bare.speed() == 1, "bare ship speed should be 1, got %d" % bare.speed())
+	_check(bare.fuel_per_tile() == 0, "bare ship fuel_per_tile should be 0, got %d" % bare.fuel_per_tile())
 
 	# Aggregation: one sensor is SENSOR 2 (radius 3); two is SENSOR 4 (radius 5).
 	var one := Ship.new(2, "One", Vector2i(10, 5), 200, &"cruiser", 0, {"sensor": 1})
@@ -1955,6 +1959,21 @@ func _test_ship_components() -> void:
 	_check(two.stat("SENSOR") == 4, "sensor x2 should give SENSOR 4, got %d" % two.stat("SENSOR"))
 	_check(two.sight_radius() == 5, "sensor x2 sight radius should be 5, got %d" % two.sight_radius())
 
+	# Engines: cruiser_engine adds SPEED 1 (speed 2), scout_engine adds
+	# SPEED 2 (speed 3); both burn FUEL_PER_TILE 10 per tile moved. An empty
+	# tank leaves only the base speed.
+	var cruiser := Ship.new(5, "Cruiser", Vector2i(10, 5), 200, &"cruiser", 0, {"cruiser_engine": 1})
+	_check(cruiser.stat("SPEED") == 1, "cruiser_engine should give SPEED 1, got %d" % cruiser.stat("SPEED"))
+	_check(cruiser.speed() == 2, "cruiser_engine ship speed should be 2, got %d" % cruiser.speed())
+	_check(cruiser.fuel_per_tile() == 10, "cruiser_engine fuel_per_tile should be 10, got %d" % cruiser.fuel_per_tile())
+	var scout := Ship.new(6, "Scout", Vector2i(10, 5), 200, &"scout", 0, {"scout_engine": 1})
+	_check(scout.stat("SPEED") == 2, "scout_engine should give SPEED 2, got %d" % scout.stat("SPEED"))
+	_check(scout.speed() == 3, "scout_engine ship speed should be 3, got %d" % scout.speed())
+	_check(scout.fuel_per_tile() == 10, "scout_engine fuel_per_tile should be 10, got %d" % scout.fuel_per_tile())
+	var empty := Ship.new(7, "Empty", Vector2i(10, 5), 0, &"scout", 0, {"scout_engine": 1})
+	_check(empty.speed() == 1, "an empty tank should leave speed 1, got %d" % empty.speed())
+	_check(empty.fuel_per_tile() == 10, "fuel_per_tile should not depend on the tank, got %d" % empty.fuel_per_tile())
+
 	# Types the catalog does not know contribute nothing; neither does a stat
 	# they do not carry, and a count that is not a positive integer.
 	var junk := Ship.new(4, "Junk", Vector2i(10, 5), 200, &"cruiser", 0, {"engine": 1, "sensor": 0, "warp": -3, "life_support": 1.5})
@@ -1963,15 +1982,16 @@ func _test_ship_components() -> void:
 
 
 ## fleet.json wiring: _load_fleet reads each entry's optional "components"
-## loadout. The shipped roster gives ship 1 one sensor and ship 2 nothing;
-## a malformed loadout rejects the whole roster, while an unknown component
-## type is logged by name and skipped, keeping the ship.
+## loadout. The shipped roster gives ship 1 a sensor and a cruiser engine and
+## ship 2 a scout engine; a malformed loadout rejects the whole roster, while
+## an unknown component type is logged by name and skipped, keeping the ship.
 func _test_load_fleet_components() -> void:
 	Catalog.reset_cache()
 	var world: Node = await _make_world()
-	# The shipped fleet.json: ship 1 carries one sensor, ship 2 none.
-	_check(world.ships[0].components == {&"sensor": 1}, "ship 1 loadout should be {sensor: 1}, got %s" % [world.ships[0].components])
-	_check(world.ships[1].components.is_empty(), "ship 2 should have an empty loadout, got %s" % [world.ships[1].components])
+	# The shipped fleet.json: ship 1 carries a sensor and a cruiser engine,
+	# ship 2 a scout engine.
+	_check(world.ships[0].components == {&"sensor": 1, &"cruiser_engine": 1}, "ship 1 loadout should be {sensor: 1, cruiser_engine: 1}, got %s" % [world.ships[0].components])
+	_check(world.ships[1].components == {&"scout_engine": 1}, "ship 2 loadout should be {scout_engine: 1}, got %s" % [world.ships[1].components])
 	_check(world.ships[0].sight_radius() == 3 and world.ships[1].sight_radius() == 1,
 			"sight radii should be 3 and 1, got %d and %d" % [world.ships[0].sight_radius(), world.ships[1].sight_radius()])
 

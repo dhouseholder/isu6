@@ -15,9 +15,8 @@ signal ship_selection_changed
 @onready var fleet_menu: Control = $hud_CanvasLayer/FleetMenu
 @onready var context_menu: Control = $hud_CanvasLayer/ContextMenu
 
-## The fleet, in id order. Built in _ready from data/fleet.json (no RNG),
-## so ship creation never touches the fuel dice stream. The structures
-## support any number of ships.
+## The fleet, in id order. Built in _ready from data/fleet.json (no RNG).
+## The structures support any number of ships.
 var ships: Array[Ship] = []
 ## The ship the player is giving orders to. Ship 1 by default; only the
 ## Fleet menu and the Next Ship button change it — clicking a tile or
@@ -51,11 +50,6 @@ const HULL_SCENES := {
 	&"cruiser": preload("res://src/ships/cruiser.tscn"),
 	&"scout": preload("res://src/ships/scout.tscn"),
 }
-
-## Rolls the fuel-cost dice. Seeded from the galaxy seed in _ready, so the
-## same galaxy and the same moves always cost the same fuel. Shared by every
-## ship: ships roll in id order, two rolls per jump.
-var fuel_rng := RandomNumberGenerator.new()
 
 ## Turn-based movement system
 var turn_manager: TurnManager
@@ -93,7 +87,6 @@ func _ready() -> void:
 	turn_manager = TurnManager.new()
 	add_child(turn_manager)
 
-	fuel_rng.seed = fuel_seed_for($GalaxyManager.galaxy_seed)
 	_build_fleet()
 	# Ship 1 is selected by default, so the ship info panel shows from the
 	# start without an explicit fleet-menu selection.
@@ -284,8 +277,8 @@ func _on_next_ship_pressed() -> void:
 
 func _execute_turn() -> void:
 	# Resolve every order, in ship-id order: each ship with a standing order
-	# moves one hex along its recomputed shortest path. The path is
-	# recomputed per ship so a ship stalled behind a ship that just moved
+	# moves up to its speed tiles along its recomputed shortest path. The path
+	# is recomputed per ship so a ship stalled behind a ship that just moved
 	# proceeds next turn.
 	var gm = $GalaxyManager
 	for ship in ships:
@@ -297,13 +290,16 @@ func _execute_turn() -> void:
 		if path != null and path.size() > 1:
 			# The hop direction is computed before the move, while the ship
 			# still sits on its old hex; the visual glide catches up after
-			# the logic has already resolved.
-			var next_tile := HexCoords.axial_to_tile(path[1])
+			# the logic has already resolved. A multi-tile move glides
+			# straight to the final hex.
+			var steps: int = mini(ship.speed(), path.size() - 1)
+			var next_tile := HexCoords.axial_to_tile(path[steps])
 			var hop_dir := hex_map.center_of(next_tile) - hex_map.center_of(ship.hex)
 			ship.hex = next_tile
 			_animate_hop(ship, hop_dir)
-			_spend_jump_fuel(ship)
-			gm.mark_visited(ship.hex, ship.galaxy_id)
+			for i in range(1, steps + 1):
+				gm.mark_visited(HexCoords.axial_to_tile(path[i]), ship.galaxy_id)
+			_spend_move_fuel(ship, steps)
 			print("Moved to", ship.hex)
 			if ship.hex == ship.standing_order:
 				# Arrived: the order is done
@@ -436,18 +432,11 @@ func _make_trail_texture() -> ImageTexture:
 	return ImageTexture.create_from_image(img)
 
 
-## Each jump to a neighbouring hex costs two dice minus one (1 to 11) fuel.
-## Placing the fleet at its starts is free.
-func _spend_jump_fuel(ship: Ship) -> void:
-	var dice1 = fuel_rng.randi_range(1,6)
-	var dice2 = fuel_rng.randi_range(1,6)
-	ship.fuel -= dice1 + dice2 - 1
-
-
-## Seed for the fuel dice: derived from the galaxy seed, but a different
-## stream from the generator's, so fuel rolls never repeat galaxy rolls.
-static func fuel_seed_for(galaxy_seed: int) -> int:
-	return hash("fuel:%d" % galaxy_seed)
+## Each tile a ship moves burns its engines' FUEL_PER_TILE (10 for both
+## engine types); the tank never drops below 0. A ship with no engines burns
+## no fuel. Placing the fleet at its starts is free.
+func _spend_move_fuel(ship: Ship, tiles: int) -> void:
+	ship.fuel = maxi(0, ship.fuel - ship.fuel_per_tile() * tiles)
 
 
 func _hex_exists(hex_coord: Vector2i, galaxy_id: int) -> bool:

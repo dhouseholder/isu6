@@ -16,7 +16,7 @@
 ## 1. Overview
 
 ### 1.1 Concept
-The player pilots a small low-poly cruiser across a procedurally generated hex-grid galaxy. Most of the galaxy is empty space. The player can only see a few hexes around the ship, and every jump costs fuel, so exploring is a series of choices about where to spend a limited budget.
+The player pilots a small low-poly cruiser across a procedurally generated hex-grid galaxy. Most of the galaxy is empty space. The player can only see a few hexes around the ship, and every move costs fuel, so exploring is a series of choices about where to spend a limited budget.
 
 ### 1.2 Current state
 The demo supports:
@@ -24,14 +24,14 @@ The demo supports:
 - moving around one of **two 721-hex galaxies**, both generated from the one game seed (section 4.5)
 - **controlling a fleet of ships** (two at start) — select a ship, give it orders; each has its own fuel tank; the fleet starts split across the two galaxies
 - **turn-based movement** — set a standing order for any hex; each turn the ship moves one hex along the shortest route to it
-- spending fuel on each jump
+- spending fuel on each move
 - uncovering the map through fog of war
 - inspecting nearby systems in an info panel
 
 There is no goal, no way to fail, and no use for the resources systems carry yet.
 
 ### 1.3 Design pillars (Proposed)
-1. **Exploration under scarcity.** Each jump costs fuel, and each ship sees only a few hexes ahead (its sensors set the radius). Every move is a decision.
+1. **Exploration under scarcity.** Movement costs fuel, and each ship sees only a few hexes ahead (its sensors set the radius). Every move is a decision.
 2. **Repeatable runs.** A seed determines everything: the galaxy, the system contents and fuel costs. Two players with the same seed face the same run.
 3. **A readable map.** The hex map always shows what you know: what is in sight, what you remember, and where you've been.
 
@@ -63,8 +63,8 @@ Title screen ──START──▶ World (exploration)
 1. **Look.** Everything within each ship's sight radius (1 + SENSOR from its components, section 5) is visible.
 2. **Inspect.** Click a visible hex to see its system in the info panel.
 3. **Set an order.** Pick a ship in the **Fleet** menu, then click any hex in the galaxy: the tile context menu offers **Move Here (Ship)**, which sets that hex as the ship's standing-order destination. The destination is highlighted in yellow, and the tiles the ship will travel through are highlighted in blue along its route. Asteroid fields, hexes occupied by another ship, and hexes with no route are rejected.
-4. **End turn.** Press the **End Turn** button to advance the turn. Each ship with a standing order moves one hex along its own shortest path to its ordered destination, in id order, and each order carries on until that ship arrives.
-5. **Pay.** Each jump costs 1–11 fuel from that ship's tank.
+4. **End turn.** Press the **End Turn** button to advance the turn. Each ship with a standing order moves up to its speed tiles along its own shortest path to its ordered destination, in id order, and each order carries on until that ship arrives.
+5. **Pay.** Each tile moved burns the ship's engines' fuel cost (10 per tile for both engine types) from its tank; a ship with no engines burns nothing.
 6. **Reveal.** The view follows the selected ship; hexes left behind stay remembered on the map.
 
 **Proposed:** the loop needs a reason to jump and a way to recover fuel. For example, a star system's fuel resource could refill the tank when visited, which turns exploration into a route-planning puzzle between fuel stops. See section 13.
@@ -126,15 +126,15 @@ Each system is stamped with its `galaxy_id`, and the per-hex system graphics are
 
 **Implemented** (`src/world.gd`, `scripts/ship.gd`, `scripts/turn_manager.gd`, `scripts/pathfinding.gd`, `data/fleet.json`):
 - **Ships:** each ship is a `Ship` (id, name, hex, `galaxy_id`, fuel, standing order, hull type and loadout in `scripts/ship.gd`) drawn as a procedural low-poly hull (section 9.5). A ship's `hex` and `standing_order` are tile coordinates **within its own galaxy**; every query about the ship is resolved against that galaxy. The `hull_type` is a `StringName` key that determines the ship's graphic: the world owns the hull_type-to-scene table and spawns the matching scene node per ship, falling back to the cruiser for an unknown type. The starting roster (names, hexes, fuel, hull types, galaxies and loadouts) is data, not code: it lives in `data/fleet.json`, and the world reads and validates it at startup — a missing or invalid file logs an error and the game starts with no ships.
-- **Components:** each ship's `components` is a loadout — component type → how many are installed (e.g. `{"sensor": 1}`; an empty dictionary means nothing is fitted). What a type is worth comes from the catalog (`data/components.json`, loaded by `ComponentCatalog` in `scripts/component_catalog.gd`), currently the single type `sensor` (SENSOR 2, MASS 10). Derived values live on `Ship`: `stat(name)` totals the catalog value of each fitted type times its count (types the catalog doesn't know, stats they don't carry, and counts that are not a positive integer all contribute 0), and `sight_radius()` returns 1 + SENSOR — one hex of own presence plus the ship's sensors (section 7). `fleet.json` may set `components` per ship; an invalid loadout (not an object, or a non-numeric, fractional or negative count) rejects the whole roster like an invalid galaxy does, while an unknown component type is logged and skipped, keeping the ship. MASS and POWER are catalogued but not wired to anything yet (section 13).
-- **Start:** the fleet starts split across the two galaxies, with the two ships defined in `data/fleet.json`: ship 1 on map cell (10, 5) (axial (10, 0)) in galaxy 1, and ship 2 on map cell (12, 1) (axial (12, −5)) in galaxy 2. Both starts count as visited in their own galaxy. Ship 2 is a scout, so the game starts showing one of each hull type. Ship 1 fits one sensor (sight radius 3); ship 2 has no loadout (sight radius 1).
+- **Components:** each ship's `components` is a loadout — component type → how many are installed (e.g. `{"sensor": 1}`; an empty dictionary means nothing is fitted). What a type is worth comes from the catalog (`data/components.json`, loaded by `ComponentCatalog` in `scripts/component_catalog.gd`), currently `sensor` (SENSOR 2, MASS 10), `cruiser_engine` (SPEED 1, FUEL_PER_TILE 10) and `scout_engine` (SPEED 2, FUEL_PER_TILE 10). Derived values live on `Ship`: `stat(name)` totals the catalog value of each fitted type times its count (types the catalog doesn't know, stats they don't carry, and counts that are not a positive integer all contribute 0), `sight_radius()` returns 1 + SENSOR — one hex of own presence plus the ship's sensors (section 7) — `speed()` returns 1 + SPEED (a base speed of 1 for every ship, even with no engines; an empty tank leaves only the base speed), and `fuel_per_tile()` returns FUEL_PER_TILE (section 6). `fleet.json` may set `components` per ship; an invalid loadout (not an object, or a non-numeric, fractional or negative count) rejects the whole roster like an invalid galaxy does, while an unknown component type is logged and skipped, keeping the ship. MASS is catalogued but not wired to anything yet (section 13).
+- **Start:** the fleet starts split across the two galaxies, with the two ships defined in `data/fleet.json`: ship 1 on map cell (10, 5) (axial (10, 0)) in galaxy 1, and ship 2 on map cell (12, 1) (axial (12, −5)) in galaxy 2. Both starts count as visited in their own galaxy. Ship 2 is a scout, so the game starts showing one of each hull type. Ship 1 fits one sensor and one cruiser engine (sight radius 3, speed 2); ship 2 fits one scout engine (sight radius 1, speed 3).
 - **Selection:** the player selects which ship to give orders to in the **Fleet** menu or with the **Next Ship** button (section 8). **Ship 1 is selected by default**, so the ship info panel shows from the start. With no ship selected (e.g. after inspecting a system) no orders can be issued; the ship info panel and the camera keep following the last selected ship.
-- **Standing orders:** orders are per ship. Instead of one adjacent move per turn, the player sets a standing order for the selected ship: click any hex in the galaxy and choose **Move Here (Ship)** from the tile context menu. The order persists across turns — on each turn the ship moves one hex along the shortest path to its destination, until it arrives and the order completes.
+- **Standing orders:** orders are per ship. Instead of one adjacent move per turn, the player sets a standing order for the selected ship: click any hex in the galaxy and choose **Move Here (Ship)** from the tile context menu. The order persists across turns — on each turn the ship moves up to its `speed()` tiles along the shortest path to its destination, until it arrives and the order completes.
 - **Hop animation:** turn resolution is instant — ship data, fuel, fog and HUD update the moment End Turn is pressed — and the ship node then glides to its new hex over 0.3 s (ease-out) as a purely visual catch-up. While gliding, the hull turns smoothly along the hop (short way around, never a long spin), the engine glow flares, and a particle trail streams from the stern. Rapid End Turns retarget the glide instead of queuing. The animation touches no RNG and no gameplay state, so determinism and the test suite are unaffected.
 - **One ship per hex, per galaxy:** a hex occupied by another ship **in the same galaxy** is impassable to the player's ships, so two ships can never share a hex, and an order to an occupied hex is rejected. Ships in different galaxies never block each other. A ship's own hex stays passable to itself.
 - **Pathfinding:** each ship's route is recomputed at the start of every turn by breadth-first search (`Pathfinder.find_path` in `scripts/pathfinding.gd`), all hops cost 1, in ship id order. Routes are recomputed per ship, so a ship stalled behind a ship that just moved proceeds the following turn. Asteroid fields are impassable, so routes go around them; empty space, star systems and nebulae are passable.
 - **Rejected orders:** a destination that is off the galaxy, an asteroid field, occupied by another ship, or has no route is rejected at order time with a message. The galaxy is static, so "no route" is permanent.
-- **Fuel:** each one-hex jump still costs 2d6−1 (1–11) from the seeded dice, out of that ship's own tank (section 6).
+- **Fuel:** each tile moved burns the ship's engines' FUEL_PER_TILE (10 for both engine types) out of that ship's own tank; a ship with no engines burns nothing (section 6).
 - **Limits:** a ship can only move onto passable galaxy hexes, so it can't leave the galaxy — and there is no travel between galaxies at all: no gates, wormholes or cross-galaxy orders (section 13). The map always shows the focus ship's galaxy (section 8).
 - **Camera:** follows the last selected ship smoothly (the first ship before any selection). Deselecting a ship does not move the camera; it keeps the focus until a different ship is selected in the fleet menu. The mouse wheel zooms.
 
@@ -144,12 +144,13 @@ Each system is stamped with its `galaxy_id`, and the per-hex system graphics are
 
 **Implemented:**
 - **Starting fuel:** 200 per ship. Placing the fleet at its starts is free.
-- **Jump cost:** two six-sided dice minus one, so 1–11 fuel per jump, about 6 on average. A full tank covers about 33 jumps.
-- **Seeded dice:** the dice use their own random stream, seeded from the galaxy seed, shared by the whole fleet and rolled in ship id order when a jump happens. The same seed and the same moves always cost the same fuel; ships that don't move roll nothing.
+- **Move cost:** fixed and data-driven — each tile moved burns the ship's engines' FUEL_PER_TILE (10 for both cruiser_engine and scout_engine). A ship with no engines burns no fuel. A full tank covers 20 tiles of engine-powered movement.
+- **Deterministic:** fuel costs are pure data — no RNG anywhere in the fuel chain. The same moves always cost the same fuel, in every galaxy and every seed.
+- **Speed:** each ship moves `speed()` tiles per turn: a base speed of 1 — every ship, even with no engines and no fuel — plus the SPEED sum of its fitted engines (cruiser_engine +1 → 2, scout_engine +2 → 3).
 - **HUD:** the ship info panel (section 8) in the top-left corner shows the focus ship's fuel left on a gauge as a percentage of its 200, alongside the ship's name, galaxy and tile coordinates and current order; it is hidden only before any ship has ever been selected (Ship 1 is selected by default).
 
 **Missing:**
-- **Empty tank:** nothing happens at 0. The ship keeps moving and fuel goes negative.
+- **Empty tank:** at 0 fuel the ship keeps moving at the base speed of 1 (the tank never goes negative), but nothing else happens.
 - **Refuelling:** there's no way to refuel.
 
 ---
@@ -281,7 +282,7 @@ The title card currently reads *"Property of Vengde Soft — Not for Distributio
 | `src/starfield_background.gd` | generates the seamless 512×512 starfield background from the active galaxy's seed, and regenerates it when the active galaxy changes |
 | `src/world.gd` | the fleet roster and per-ship orders, fuel, selection, clicks, wiring between parts; reads the starting roster from `data/fleet.json` and owns the `HULL_SCENES` table that spawns each ship's hull scene from its `hull_type`; validates each roster entry's `components` loadout; glides ship nodes between hexes after turn resolution (`_animate_hop`) and builds each ship's engine particle trail |
 | `data/fleet.json` | the starting fleet roster (name, hex, fuel, and optional hull type, galaxy and `components` loadout per ship) — data, not code; a missing or invalid file logs an error and starts the game with no ships |
-| `data/components.json` | the component catalog (type → stats contributed; currently `sensor`: SENSOR 2, MASS 10) — data, not code; a missing or malformed file logs an error and loads with no components |
+| `data/components.json` | the component catalog (type → stats contributed; currently `sensor`: SENSOR 2, MASS 10, `cruiser_engine`: SPEED 1, FUEL_PER_TILE 10, `scout_engine`: SPEED 2, FUEL_PER_TILE 10) — data, not code; a missing or malformed file logs an error and loads with no components |
 | `src/background.gdshader` | clips the starfield background to the galaxy hexagon |
 | `src/ui/system_info_panel.gd` | info panel |
 | `src/ui/ship_info_panel.gd` | ship info panel: pinned top left, the focus ship's name, tile coordinates, fuel gauge, order (`Travel to (x, y)` / `IDLE`) and components line (`Components: sensor ×1` / `Components: none`) |
@@ -293,7 +294,7 @@ The title card currently reads *"Property of Vengde Soft — Not for Distributio
 
 ### 10.2 Tests
 
-- `tests/test_galaxy_generator.gd` runs headless. It covers generation (including a golden snapshot for seed 42), coordinates, the map, clicks, the info panel, fuel, fog of war (including per-ship sight discs — ships with different sensors see different radii, moving a ship updates only its own disc, and a sensorless ship sees a radius-1 disc), standing orders (distant travel, rejection, cancelling), the fleet (starts, menu, per-ship orders, per-ship passability, the fuel gauge and its components line), the component catalog (loading and malformed entries, the `stats_of` cache, unknown types, a missing file) and ship loadouts (`stat()` aggregation, `sight_radius()`, and `fleet.json` `components` wiring and validation), multiple galaxies (per-galaxy seeds and `galaxy_id` stamping, per-galaxy fog — moving in one galaxy leaves the other's intact — graphics rebuild and ship-node visibility on a galaxy switch, and `_load_fleet` galaxy validation) and pure pathfinding tests (straight lines, detours, unreachable goals, real seed-42 routes).
+- `tests/test_galaxy_generator.gd` runs headless. It covers generation (including a golden snapshot for seed 42), coordinates, the map, clicks, the info panel, fixed deterministic fuel costs, fog of war (including per-ship sight discs — ships with different sensors see different radii, moving a ship updates only its own disc, and a sensorless ship sees a radius-1 disc), standing orders (distant travel, rejection, cancelling), the fleet (starts, menu, per-ship orders, per-ship passability, the fuel gauge and its components line), the component catalog (loading and malformed entries, the `stats_of` cache, unknown types, a missing file) and ship loadouts (`stat()` aggregation, `sight_radius()`, `speed()` and `fuel_per_tile()` — including base speed 1 and the empty-tank fallback — and `fleet.json` `components` wiring and validation), multiple galaxies (per-galaxy seeds and `galaxy_id` stamping, per-galaxy fog — moving in one galaxy leaves the other's intact — graphics rebuild and ship-node visibility on a galaxy switch, and `_load_fleet` galaxy validation) and pure pathfinding tests (straight lines, detours, unreachable goals, real seed-42 routes).
 - **Clicks are pushed in window coordinates.** `push_input` on the root window expects screen (window) pixel positions, but the tile positions the tests compute are canvas coordinates. Under the project's `canvas_items` stretch the two differ — headless runs use a 64×64 window over a 1600×1600 canvas — so `_click_tile` converts the position with the root window's final transform before pushing.
 - **Local runs use one Godot process per test.** Run `.\tools\run_tests.ps1` (Godot 4.7.2 from `d:\.godot\bin`). The runner asks the suite for its test list, then starts one headless Godot process per test and prints each test's output under a `==> name` header.
 - **Watchdog: every test has a 30-second timeout.** If a test is still running when its time is up, the runner kills the process and prints `TIMEOUT <name> — killed by the watchdog after 30s`; the test counts as failed. Single-process runs (the whole suite, or a golden-snapshot update) carry the same per-test timer inside the harness, which aborts the run at the first timeout.
@@ -377,6 +378,6 @@ These are design decisions to make; the code doesn't answer them yet.
 12. **The world's story:** who is the space avatar, and what is "ISU-6"? The setting isn't written down anywhere in the project.
 13. **Fleet growth:** how does the fleet grow past the two starting ships? The data structures already support more than two, but acquisition mechanics (buying, rescuing, building) are out of scope for the current round.
 14. **Travel between galaxies:** how do ships cross — gates, special hexes, a fuel cost? And should galaxies differ in size or shape, or keep the shared radius-15 hexagon? The game now generates two galaxies and the fleet starts split between them (section 4.5), but nothing connects them yet.
-15. **Stats beyond SENSOR:** MASS and POWER are in the component catalog but do nothing yet. How should they wire in — fuel cost driven by engine mass, a per-ship power budget that components draw from, life support? (Section 5.)
+15. **Stats beyond SENSOR:** MASS is in the component catalog but does nothing yet. How should it wire in — fuel cost driven by engine mass, a per-ship power budget that components draw from, life support? (Section 5.)
 16. **Component swapping:** how do players fit, swap or remove components — at star systems, at stations, or never? There is no loadout-editing UI; loadouts are set only in `data/fleet.json`.
 17. **Per-instance component state:** components are currently anonymous counts. Damage, levels or unique named components would need per-instance state, which the data model doesn't have yet.
