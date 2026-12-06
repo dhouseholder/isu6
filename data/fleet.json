@@ -3,7 +3,8 @@
     {
       "name": "Ship 1",
       "hex": [10, 5],
-      "fuel": 200
+      "fuel": 200,
+      "components": { "sensor": 1 }
     },
     {
       "name": "Ship 2",

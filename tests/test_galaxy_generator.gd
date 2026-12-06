@@ -138,6 +138,7 @@ func _tests(update_golden: bool) -> Array:
 		["components: catalog loads and skips malformed entries", _test_component_catalog],
 		["components: stats_of cache, unknown types, missing file", _test_component_catalog_stats_of],
 		["ship: components stat() aggregation and sight_radius()", _test_ship_components],
+		["components: fleet.json wiring — loadout, defaults, validation", _test_load_fleet_components],
 		["pathfinder: straight line, determinism, start == goal", _test_path_straight_line],
 		["pathfinder: detours around blocked hexes", _test_path_detour],
 		["pathfinder: impassable and enclosed goals give null", _test_path_unreachable],
@@ -1791,6 +1792,54 @@ func _test_ship_components() -> void:
 	var junk := Ship.new(4, "Junk", Vector2i(10, 5), 200, &"cruiser", 0, {"engine": 1, "sensor": 0, "warp": -3, "life_support": 1.5})
 	_check(junk.stat("SENSOR") == 0, "unknown types and non-positive counts should give SENSOR 0, got %d" % junk.stat("SENSOR"))
 	_check(junk.sight_radius() == 1, "junk loadout sight radius should be 1, got %d" % junk.sight_radius())
+
+
+## fleet.json wiring: _load_fleet reads each entry's optional "components"
+## loadout. The shipped roster gives ship 1 one sensor and ship 2 nothing;
+## a malformed loadout rejects the whole roster, while an unknown component
+## type is logged by name and skipped, keeping the ship.
+func _test_load_fleet_components() -> void:
+	Catalog.reset_cache()
+	var world: Node = await _make_world()
+	# The shipped fleet.json: ship 1 carries one sensor, ship 2 none.
+	_check(world.ships[0].components == {&"sensor": 1}, "ship 1 loadout should be {sensor: 1}, got %s" % [world.ships[0].components])
+	_check(world.ships[1].components.is_empty(), "ship 2 should have an empty loadout, got %s" % [world.ships[1].components])
+	_check(world.ships[0].sight_radius() == 3 and world.ships[1].sight_radius() == 1,
+			"sight radii should be 3 and 1, got %d and %d" % [world.ships[0].sight_radius(), world.ships[1].sight_radius()])
+
+	# The loader: an entry without "components" defaults to an empty loadout;
+	# a JSON number becomes an int count.
+	var tmp := "user://fleet_components_fixture.json"
+	_write_fixture(tmp, {"ships": [
+		{"name": "A", "hex": [10, 5], "components": {"sensor": 2}},
+		{"name": "B", "hex": [12, 1]},
+	]})
+	world.fleet_data_path = tmp
+	var roster: Array = world._load_fleet()
+	if not _check(roster.size() == 2, "fixture should load 2 entries, got %d" % roster.size()):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(tmp))
+		world.queue_free()
+		await process_frame
+		return
+	_check(roster[0]["components"] == {&"sensor": 2}, "sensor x2 should load as {sensor: 2}, got %s" % [roster[0]["components"]])
+	_check(roster[1]["components"].is_empty(), "an entry without 'components' should default to {}, got %s" % [roster[1]["components"]])
+
+	# A malformed loadout rejects the whole roster: a non-object loadout, a
+	# non-numeric count, a fractional count, a negative count.
+	for bad in ["nope", {"sensor": "many"}, {"sensor": 1.5}, {"sensor": -1}]:
+		_write_fixture(tmp, {"ships": [{"name": "A", "hex": [10, 5], "components": bad}]})
+		_check(world._load_fleet().is_empty(), "a loadout of %s should reject the roster" % [bad])
+
+	# An unknown type is logged by name and skipped; the ship and the rest of
+	# its loadout are kept.
+	_write_fixture(tmp, {"ships": [{"name": "A", "hex": [10, 5], "components": {"engine": 1, "sensor": 1}}]})
+	roster = world._load_fleet()
+	_check(roster.size() == 1 and roster[0]["components"] == {&"sensor": 1},
+			"an unknown type should be skipped, keeping sensor x1, got %s" % [roster])
+
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(tmp))
+	world.queue_free()
+	await process_frame
 
 
 
