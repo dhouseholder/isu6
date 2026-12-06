@@ -22,7 +22,12 @@ Debug export APKs (`docs/ANDROID_BUILD.md` §12): the `version/code`/`version/na
   `D:/.godot/bin/Godot_v4.7.2-stable_win64_console.exe --headless --path . --import`
 - Shell is Windows PowerShell 5.1: no `&&` (use `;`), use forward slashes in paths.
 - Run scripts with `powershell -ExecutionPolicy Bypass -File <script>.ps1`.
-- Powershell mangles quoting. Use text files / body files / ps1 script files when possible.
+- PowerShell mangles quoting. Rules, in order of robustness:
+  - **Never use `\"` inside a PowerShell double-quoted string.** PowerShell escapes with the backtick, not backslash; a `"` after a backslash *closes* the string, so everything after it re-splits at shifted boundaries and words arrive as stray argv entries (git sees them as pathspecs, `gh` reports `unknown argument`). This has broken `git commit -m` and `gh pr create --title` before.
+  - **Pass multi-word text through files:** `git commit -F <file>`, `gh pr create --body-file <file>`. Write the file first (e.g. with the write tool), then reference it.
+  - `gh` has no `--title-file`: keep PR titles quote-free, or use `--fill` to pull title and body from the commit message.
+  - Single-quoted PowerShell strings are literal, so embedded double quotes pass through fine (`'He said "hi"'`). Works, but PS 5.1 still reconstructs the native command line, so exotic characters can still surprise you.
+  - When in doubt, put the whole command in a `.ps1` script file and run it with `powershell -ExecutionPolicy Bypass -File <script>.ps1`.
 
 ## Compaction
 - If the user asks to compact the conversation, run the OpenCode CLI bundled with the desktop app against the current session (its id is in `$env:OPENCODE_SESSION_ID`):
