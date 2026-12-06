@@ -1,6 +1,6 @@
 # ship_info_panel.gd
 # Pinned HUD panel (top left) showing the focus ship (the last ship
-# selected): name, tile coordinates, fuel gauge and current order,
+# selected): name, galaxy, tile coordinates, fuel gauge and current order,
 # plus a Cancel Orders button that clears the focus ship's standing order.
 # Persists after deselection, like the old fuel bar; it only hides before any
 # ship has ever been selected. No close button, no Esc handling.
@@ -26,7 +26,11 @@ func _process(_delta) -> void:
 		return
 	visible = true
 	name_label.text = world.focus_ship.name
-	coords_label.text = "(%d, %d)" % [world.focus_ship.hex.x, world.focus_ship.hex.y]
+	var gm = world.get_node("GalaxyManager")
+	coords_label.text = "%s  (%d, %d)" % [
+		gm.galaxy_name(world.focus_ship.galaxy_id),
+		world.focus_ship.hex.x, world.focus_ship.hex.y,
+	]
 	fuel_bar.max_value = 200.0
 	fuel_bar.value = world.focus_ship.fuel
 	var order = world.focus_ship.standing_order

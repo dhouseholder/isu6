@@ -1399,9 +1399,11 @@ func _test_fleet_menu() -> void:
 	var rows: VBoxContainer = menu.get_node("Panel/Margin/VBox/Rows")
 	_check(rows.get_child_count() == 2, "menu lists %d rows, expected 2" % rows.get_child_count())
 	var row0: HBoxContainer = rows.get_child(0)
-	_check((row0.get_child(0) as Label).text.contains(world.ships[0].name), "first row: '%s'" % (row0.get_child(0) as Label).text)
+	_check((row0.get_child(0) as Label).text == "Ship 1  Galaxy 1 (10, 5)  IDLE",
+		"first row: '%s'" % (row0.get_child(0) as Label).text)
 	var row1: HBoxContainer = rows.get_child(1)
-	_check((row1.get_child(0) as Label).text.contains(world.ships[1].name), "second row: '%s'" % (row1.get_child(0) as Label).text)
+	_check((row1.get_child(0) as Label).text == "Ship 2  Galaxy 2 (12, 1)  IDLE",
+		"second row: '%s'" % (row1.get_child(0) as Label).text)
 	(rows.get_child(1).get_child(1) as Button).pressed.emit()
 	_check(not menu.visible, "menu did not close on selection")
 	_check(world.selected_ship == world.ships[1], "selecting row 2 selected '%s'" % [world.selected_ship])
@@ -1451,12 +1453,15 @@ func _test_fleet_fuel_gauge() -> void:
 	await process_frame
 	await process_frame
 	var bar: ProgressBar = world.get_node("hud_CanvasLayer/ShipInfoPanel/Margin/VBox/FuelBar")
+	var coords_label: Label = world.get_node("hud_CanvasLayer/ShipInfoPanel/Margin/VBox/Coords")
 	# Ship 1 is selected by default, so the gauge shows from the start.
 	_check(bar.visible, "fuel gauge not showing for the default selection")
 	_check(int(bar.value) == world.ships[0].fuel, "gauge %s != ship 1 fuel %d" % [bar.value, world.ships[0].fuel])
+	_check(coords_label.text == "Galaxy 1  (10, 5)", "coords line '%s'" % coords_label.text)
 	world.select_ship(world.ships[1])
 	await process_frame
 	_check(int(bar.value) == world.ships[1].fuel, "gauge %s != ship 2 fuel %d" % [bar.value, world.ships[1].fuel])
+	_check(coords_label.text == "Galaxy 2  (12, 1)", "coords line '%s'" % coords_label.text)
 	# Deselecting keeps the focus (and the gauge) on the last selected ship.
 	world.select_ship(null)
 	await process_frame

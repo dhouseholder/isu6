@@ -228,9 +228,10 @@ func select_ship(ship: Ship) -> void:
 	_refresh_order_display()
 
 
-## Opens the fleet menu, listing every ship with its position and order.
+## Opens the fleet menu, listing every ship with its galaxy, position and
+## order.
 func _on_fleet_pressed() -> void:
-	fleet_menu.refresh(ships, selected_ship)
+	fleet_menu.refresh(ships, selected_ship, $GalaxyManager)
 
 
 ## The Next Ship button: selects the next ship in the roster, wrapping
