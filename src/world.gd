@@ -319,6 +319,10 @@ func _execute_turn() -> void:
 	# all moves.
 	gm.update_fleet_sight(_fleet_centers())
 
+	# The blue route follows the selected ship's hex, so it shrinks as the
+	# ship moves along its order.
+	_refresh_order_display()
+
 	# Reset for next turn
 	turn_manager.reset_for_turn()
 
@@ -621,7 +625,7 @@ func _try_issue_order(ship: Ship, pos: Vector2i) -> bool:
 	# Valid destination — set the standing order
 	ship.standing_order = pos
 	if ship == selected_ship:
-		_highlight_order(pos)
+		_highlight_order(ship)
 	print("Order: move to tile(%d, %d), %d hexes away" % [pos.x, pos.y, path.size() - 1])
 	return true
 
@@ -635,21 +639,44 @@ func _clear_standing_order(ship: Ship) -> void:
 		_refresh_order_display()
 
 
-## The yellow destination highlight shows the selected ship's order; it
-## clears when there is no selection or no order.
+## The blue route and the yellow destination show the selected ship's order;
+## they clear when there is no selection or no order.
 func _refresh_order_display() -> void:
 	if selected_ship == null or selected_ship.standing_order == null:
 		_clear_highlight()
 		return
-	_highlight_order(selected_ship.standing_order)
+	_highlight_order(selected_ship)
 
 
-## Show yellow highlight on the ordered destination hex. It stays up for the
-## life of the order; see _clear_highlight().
-func _highlight_order(pos: Vector2i) -> void:
-	hex_map.set_order_target(pos)
+## Show the selected ship's ordered route: the yellow destination hex plus a
+## blue highlight over every tile the ship will travel through, starting at
+## its own hex and stopping before the destination. The route is recomputed
+## from the ship's current hex, so it shortens as the ship moves; when no
+## route is currently possible the blue path clears but the yellow
+## destination stays. See _clear_highlight().
+func _highlight_order(ship: Ship) -> void:
+	hex_map.set_order_target(ship.standing_order)
+	hex_map.set_order_path(_route_tiles_for(ship))
 
 
-## Clear the destination highlight (leaves the order itself alone).
+## The tiles from `ship`'s hex to its standing-order destination, inclusive
+## of the ship's own hex and exclusive of the destination (the yellow
+## highlight already marks that hex). Empty when the ship has no order or no
+## route is currently possible (e.g. a blocked corridor).
+func _route_tiles_for(ship: Ship) -> Array[Vector2i]:
+	var tiles: Array[Vector2i] = []
+	if ship.standing_order == null:
+		return tiles
+	var path = Pathfinder.find_path(HexCoords.tile_to_axial(ship.hex), HexCoords.tile_to_axial(ship.standing_order), func(a: Vector2i) -> bool: return _passable_for_ship(ship, a))
+	if path == null or path.size() < 2:
+		return tiles
+	for i in range(path.size() - 1):
+		tiles.append(HexCoords.axial_to_tile(path[i]))
+	return tiles
+
+
+## Clear the destination highlight and the blue route (leaves the order
+## itself alone).
 func _clear_highlight() -> void:
 	hex_map.set_order_target(null)
+	hex_map.set_order_path(null)

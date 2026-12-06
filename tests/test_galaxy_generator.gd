@@ -108,6 +108,7 @@ func _tests(update_golden: bool) -> Array:
 		["world: order to an asteroid field is rejected", _test_order_rejected_on_asteroid_field],
 		["world: order to an unreachable hex is rejected", _test_order_rejected_when_no_route],
 		["world: cancel orders clears the active order", _test_cancel_orders_clears_order],
+		["world: the order route highlights the path in blue", _test_order_path_highlight],
 		["world: map cells are exactly the galaxy", _test_world_cells_match_galaxy],
 		["world: background clip matches the galaxy", _test_background_clip_synced],
 		["world: clicking a tile selects its system and opens the info panel", _test_world_click_selects_and_opens_panel],
@@ -935,6 +936,75 @@ func _test_cancel_orders_clears_order() -> void:
 	await process_frame
 	_check(world.current_hex == start, "ship moved to %s after the order was cancelled" % [world.current_hex])
 	_check(world.fuel == fuel_before, "fuel changed without a move")
+	world.queue_free()
+	await process_frame
+
+
+func _test_order_path_highlight() -> void:
+	# The selected ship's standing order is drawn as a blue route: the tiles
+	# it will travel through, starting at its own hex and stopping before the
+	# destination (which keeps the yellow highlight). The route shortens as
+	# the ship moves, follows the selection, and clears when the order is
+	# cancelled or fulfilled.
+	var world: Node = load("res://src/world.tscn").instantiate()
+	root.add_child(world)
+	await process_frame
+	world.select_ship(world.ships[0])  # orders are per selected ship
+	var map: HexMap = world.get_node("hex_map")
+	var start: Vector2i = world.current_hex
+	var target := Vector2i(10, -5)
+	var dist: int = HexCoords.distance(HexCoords.tile_to_axial(start), HexCoords.tile_to_axial(target))
+	_check(dist == 10, "fixture: start is %d hexes from target, expected 10" % dist)
+
+	world._on_move_here_pressed(target)
+	_check(world.standing_order == target, "order not set to %s" % [target])
+	_check(map._order_target == target, "destination not highlighted")
+	var route: Array = map._order_path
+	_check(route.size() == dist, "route has %d tiles, expected %d" % [route.size(), dist])
+	_check(route.size() > 0 and route[0] == start, "route does not start at the ship's hex")
+	_check(route.size() > 0 and HexCoords.distance(HexCoords.tile_to_axial(route[route.size() - 1]), HexCoords.tile_to_axial(target)) == 1,
+		"route does not end one hex from the destination")
+	_check(not route.has(target), "route includes the destination hex")
+	var contiguous := true
+	for i in range(1, route.size()):
+		if HexCoords.distance(HexCoords.tile_to_axial(route[i]), HexCoords.tile_to_axial(route[i - 1])) != 1:
+			contiguous = false
+			break
+	_check(contiguous, "route tiles are not hex-adjacent")
+
+	# One turn: the ship moves one hex and the route shrinks from the front.
+	world._on_end_turn_pressed()
+	await process_frame
+	_check(world.current_hex != start, "ship did not move")
+	_check(map._order_path.size() == dist - 1, "route has %d tiles after one turn, expected %d" % [map._order_path.size(), dist - 1])
+	_check(map._order_path.size() > 0 and map._order_path[0] == world.current_hex, "route does not start at the ship's new hex")
+
+	# Cancel Orders clears the route along with the order.
+	world.cancel_focus_ship_order()
+	_check(map._order_path.is_empty(), "route not cleared with the order")
+
+	# A new order draws the route again; it follows the selection: ship 2 is
+	# idle, so switching to it clears the route and back restores it.
+	world._on_move_here_pressed(target)
+	_check(map._order_path.size() == dist - 1, "route not drawn for the new order")
+	world.select_ship(world.ships[1])
+	_check(map._order_path.is_empty(), "route still shown for ship 2 (no order)")
+	world.select_ship(world.ships[0])
+	_check(map._order_path.size() == dist - 1, "route not restored for ship 1")
+
+	# The route keeps shrinking until the ship arrives; on arrival the order,
+	# the destination highlight and the route all clear.
+	var turns := 1
+	while world.standing_order != null and turns < 30:
+		world._on_end_turn_pressed()
+		await process_frame
+		turns += 1
+		var d: int = HexCoords.distance(HexCoords.tile_to_axial(world.current_hex), HexCoords.tile_to_axial(target))
+		_check(map._order_path.size() == d, "after %d turns the route has %d tiles, expected %d" % [turns, map._order_path.size(), d])
+	_check(turns == 10, "trip took %d turns, expected 10" % turns)
+	_check(world.current_hex == target, "ship at %s, expected %s" % [world.current_hex, target])
+	_check(map._order_target == Vector2i(-1, -1), "destination highlight not cleared on arrival")
+	_check(map._order_path.is_empty(), "route not cleared on arrival")
 	world.queue_free()
 	await process_frame
 

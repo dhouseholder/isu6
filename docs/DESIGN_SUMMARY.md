@@ -10,7 +10,7 @@ Condensed from `docs/DESIGN.md` (the authoritative document). Read the full doc 
 ## 3. Core loop
 1. **Look** — everything within each ship's sight radius (1 + SENSOR from its components, §5) is visible.
 2. **Inspect** — click a visible hex to see its system in the info panel.
-3. **Set an order** — pick a ship in the Fleet menu, click a hex, choose **Move Here (Ship)** from the tile context menu; the destination is highlighted yellow. Asteroid fields, hexes occupied by another ship, and routeless hexes are rejected.
+3. **Set an order** — pick a ship in the Fleet menu, click a hex, choose **Move Here (Ship)** from the tile context menu; the destination is highlighted yellow and the route the ship will travel is highlighted blue. Asteroid fields, hexes occupied by another ship, and routeless hexes are rejected.
 4. **End turn** — each ship with a standing order moves one hex along its shortest path (id order); orders persist until arrival.
 5. **Pay** — each jump costs 1–11 fuel from that ship's tank.
 6. **Reveal** — the view follows the selected ship; hexes left behind stay remembered.
@@ -59,7 +59,7 @@ Proposed: the loop needs a reason to jump and a way to recover fuel (e.g. visiti
 ## 8. Interface
 - **Ship info panel** (top left, pinned): focus ship's name, galaxy and tile coordinates (one line, e.g. `Galaxy 2  (12, 1)`), fuel gauge, order (`Travel to (x, y)` or `IDLE`) and components line (`Components: sensor ×1` — one `type ×count` per fitted component, comma-separated — or `Components: none`). Hidden only before any ship has been selected.
 - **End Turn button** (bottom right, 400×120, dark yellow): advances the turn.
-- **Tile context menu** (`src/ui/context_menu.tscn`): click a hex → menu with **Move Here (Ship)**; destination highlighted yellow for the order's life. Tapping another hex reopens the menu there; empty space closes it.
+- **Tile context menu** (`src/ui/context_menu.tscn`): click a hex → menu with **Move Here (Ship)**; destination highlighted yellow and the ship's route highlighted blue for the order's life. Tapping another hex reopens the menu there; empty space closes it.
 - **Fleet button/menu** (bottom left): one row per ship (name, galaxy, position, order) with a Select button; selected row marked; closes on selection, × or Esc.
 - **Next Ship button** (bottom left, above Fleet): cycles selection, wrapping around.
 - **One galaxy on screen:** the map shows the focus ship's galaxy. Selecting a ship in another galaxy switches the map (systems, graphics, starfield), shows only that galaxy's ship nodes, snaps the camera onto the ship, and closes the system info panel and tile context menu. Each galaxy's fog is remembered independently. No galaxy picker or overview UI.
