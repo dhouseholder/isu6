@@ -1,21 +1,21 @@
 class_name WarpRing
 extends Node2D
 
-## One expanding warp flash ring: a circle outline whose radius grows while
-## its alpha falls, drawn fresh every frame by _draw. Spawned by
-## World._spawn_warp_ring at the departure and arrival hexes of a warp
-## (see World._animate_warp); its tween frees the ring when the fade-out
-## finishes. Purely visual: no gameplay state, no assets — the arc is drawn
-## from code.
+## One collapsing warp flash ring: a circle outline that starts on the edges
+## of the tile and shrinks down to nothing while its alpha falls, drawn fresh
+## every frame by _draw. Spawned by World._spawn_warp_ring at the departure
+## and arrival hexes of a warp (see World._animate_warp); its tween frees the
+## ring when the collapse finishes. Purely visual: no gameplay state, no
+## assets — the arc is drawn from code.
 
 
-## Current circle radius in px. Tweened by the spawner (World grows it from
+## Current circle radius in px. Tweened by the spawner (World shrinks it from
 ## WARP_RING_START_RADIUS to WARP_RING_END_RADIUS).
-var radius := 8.0
-## Current ring alpha. Tweened by the spawner down to 0 as the ring expands.
+var radius := 24.0
+## Current ring alpha. Tweened by the spawner down to 0 as the ring collapses.
 var alpha := 1.0
 
-const COLOR := Color(1.0, 0.78, 0.3)  # gold, like the engine trail's nozzle
+const COLOR := Color(0.35, 0.7, 1.0)  # bright blue, brighter than the route highlight
 const THICKNESS := 3.0
 const SEGMENTS := 64
 
