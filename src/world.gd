@@ -75,6 +75,10 @@ var _warp_anims: Dictionary = {}
 ## at a fixture file under user://.
 var fleet_data_path := "res://data/fleet.json"
 
+## The save format version (see _save_dict / _load_save). Bumped when the
+## saved layout changes in a way older saves cannot be read back from.
+const SAVE_VERSION := 1
+
 ## The highest galaxy id a warp can target: warp destinations are drawn from
 ## 0..WARP_MAX_GALAXY_ID, generated on demand (see ensure_galaxy).
 const WARP_MAX_GALAXY_ID := 1023
@@ -145,13 +149,21 @@ func _ready() -> void:
 	turn_manager = TurnManager.new()
 	add_child(turn_manager)
 
-	_build_fleet()
-	# Ship 1 is selected by default, so the ship info panel shows from the
-	# start without an explicit fleet-menu selection.
-	# (Skipped if the roster file failed to load and the fleet is empty.)
-	if not ships.is_empty():
-		selected_ship = ships[0]
-		focus_ship = ships[0]
+	# A saved game continues from its state (the title screen's Continue
+	# button reads it into the SaveGame autoload first); a fresh game builds
+	# the fleet from data/fleet.json.
+	var savegame := _savegame()
+	if not savegame.loaded_state.is_empty():
+		_load_save(savegame.loaded_state)
+		savegame.loaded_state = {}
+	else:
+		_build_fleet()
+		# Ship 1 is selected by default, so the ship info panel shows from the
+		# start without an explicit fleet-menu selection.
+		# (Skipped if the roster file failed to load and the fleet is empty.)
+		if not ships.is_empty():
+			selected_ship = ships[0]
+			focus_ship = ships[0]
 	_refresh_ship_highlight()
 
 	var info_panel = $hud_CanvasLayer/SystemInfoPanel
@@ -188,9 +200,11 @@ func _ready() -> void:
 	context_menu.background_clicked.connect(_on_context_menu_background_clicked)
 	# The main menu and the settings menu swap into each other: the game menu
 	# opens from the Menu button, its Settings button trades it for the
-	# settings menu, and closing the settings menu comes back here.
+	# settings menu, and closing the settings menu comes back here. The game
+	# menu's Exit Game button saves and closes the game.
 	menu_button.pressed.connect(_on_menu_pressed)
 	game_menu.settings_pressed.connect(_on_settings_pressed)
+	game_menu.exit_pressed.connect(_on_exit_game_pressed)
 	settings_menu.closed.connect(_on_settings_menu_closed)
 
 	# The camera starts centered on the fleet instead of panning in from the
@@ -309,6 +323,160 @@ func _valid_components(entry: Dictionary) -> Variant:
 	return components
 
 
+# ---------------------------------------------------------------- save / load
+
+## Serializes the game state for the save file: the fleet (per ship: id,
+## name, hex, galaxy, fuel, standing order, hull type, components loadout and
+## queued warp), the galaxy state (seed, count, the galaxies that exist, and
+## their explored/visited hexes — the galaxies themselves regenerate from the
+## seed, so only the flags need saving), the active galaxy, the selection and
+## the End Turn idle cycle. Versioned so future layouts can migrate.
+func _save_dict() -> Dictionary:
+	var gm = $GalaxyManager
+	var galaxy_records := {}
+	for galaxy_id in gm.galaxies:
+		var record := {"explored": [], "visited": []}
+		var systems: Dictionary = gm.galaxies[galaxy_id]["systems"]
+		for axial in systems:
+			var system: Dictionary = systems[axial]
+			if system.explored:
+				record["explored"].append([axial.x, axial.y])
+			if system.visited:
+				record["visited"].append([axial.x, axial.y])
+		galaxy_records[str(galaxy_id)] = record
+	var ship_records: Array = []
+	for s in ships:
+		ship_records.append({
+			"id": s.id,
+			"name": s.name,
+			"hex": [s.hex.x, s.hex.y],
+			"galaxy": s.galaxy_id,
+			"fuel": s.fuel,
+			"standing_order": [s.standing_order.x, s.standing_order.y] if s.standing_order != null else null,
+			"hull_type": str(s.hull_type),
+			"components": _string_keyed(s.components),
+			"warping": s.warping,
+		})
+	return {
+		"version": SAVE_VERSION,
+		"galaxy_seed": gm.galaxy_seed,
+		"galaxy_count": gm.galaxy_count,
+		"active_galaxy_id": gm.active_galaxy_id,
+		"galaxies": galaxy_records,
+		"ships": ship_records,
+		"selected_ship": ships.find(selected_ship),
+		"focus_ship": ships.find(focus_ship),
+		"idle_cycle_last": ships.find(_idle_cycle_last),
+	}
+
+
+## The loadout with String keys (StringName keys would not survive JSON).
+func _string_keyed(components: Dictionary) -> Dictionary:
+	var out := {}
+	for type in components:
+		out[str(type)] = components[type]
+	return out
+
+
+## Writes the current state to the save file (SaveGame.save_path). A failed
+## write is logged; the game keeps running.
+func save_game() -> void:
+	var savegame := _savegame()
+	if not savegame.save_game(_save_dict()):
+		push_error("Save failed: %s could not be written" % savegame.save_path)
+
+
+## The SaveGame autoload node, fetched by path instead of by identifier: this
+## script carries the World class_name the -s test harness references, and the
+## harness compiles it before the engine registers the autoload singletons
+## (the same reason the tests fetch Settings from the tree).
+func _savegame() -> Node:
+	return get_node("/root/SaveGame")
+
+
+## Restores a saved state (the SaveGame autoload's loaded_state) into this
+## world, replacing the fleet _build_fleet() would have created. The galaxies
+## regenerate from the saved seed and count (the same seed always produces
+## the same galaxies), the explored/visited flags are re-applied to the fresh
+## systems, and the fleet, selection, active galaxy and End Turn cycle come
+## back from the save. Called from _ready before the scene's own setup
+## continues.
+func _load_save(state: Dictionary) -> void:
+	var gm = $GalaxyManager
+	var saved_seed: int = int(state.get("galaxy_seed", gm.galaxy_seed))
+	var saved_count: int = int(state.get("galaxy_count", gm.galaxy_count))
+	# Regenerate only when the save's seed/count differ from the scene's
+	# defaults (the common case: the game seed never changes, so the galaxies
+	# the scene already generated are the right ones and the map's graphics
+	# stay valid). The rare path rebuilds the map's graphics, which were
+	# built from the scene's galaxies.
+	if gm.galaxy_seed != saved_seed or gm.galaxy_count != saved_count:
+		gm.galaxy_seed = saved_seed
+		gm.galaxy_count = saved_count
+		gm.generate_and_apply(saved_seed)
+		hex_map._rebuild_graphics()
+		hex_map._refresh_fog()
+	# Galaxies beyond galaxy_count (warped to) regenerate on demand; re-apply
+	# the explored/visited flags to every saved galaxy.
+	var galaxy_records: Dictionary = state.get("galaxies", {})
+	for galaxy_key in galaxy_records:
+		var galaxy_id := int(galaxy_key)
+		if not gm.ensure_galaxy(galaxy_id):
+			continue
+		var systems: Dictionary = gm.galaxies[galaxy_id]["systems"]
+		for pair in galaxy_records[galaxy_key].get("explored", []):
+			var axial := Vector2i(int(pair[0]), int(pair[1]))
+			if systems.has(axial):
+				systems[axial].explored = true
+		for pair in galaxy_records[galaxy_key].get("visited", []):
+			var axial := Vector2i(int(pair[0]), int(pair[1]))
+			if systems.has(axial):
+				systems[axial].visited = true
+	# The fleet, in save order.
+	ships.clear()
+	ship_nodes.clear()
+	for record in state.get("ships", []):
+		var ship := Ship.new(
+				int(record["id"]), str(record["name"]),
+				Vector2i(int(record["hex"][0]), int(record["hex"][1])),
+				int(record["fuel"]), StringName(str(record["hull_type"])),
+				int(record["galaxy"]), _load_components(record.get("components", {})))
+		ship.warping = bool(record.get("warping", false))
+		var order: Variant = record.get("standing_order")
+		ship.standing_order = Vector2i(int(order[0]), int(order[1])) if order is Array else null
+		ships.append(ship)
+		var node: Node2D = _hull_scene_for(ship.hull_type).instantiate()
+		node.name = "Ship%d" % ship.id
+		# First child, so the trail draws behind the shadow and hull.
+		node.add_child(_make_trail())
+		add_child(node)
+		ship_nodes.append(node)
+		_update_ship_position(ship)
+	# The selection, the active galaxy and the End Turn cycle.
+	var sel_idx := int(state.get("selected_ship", -1))
+	selected_ship = ships[sel_idx] if sel_idx >= 0 and sel_idx < ships.size() else (ships[0] if not ships.is_empty() else null)
+	var focus_idx := int(state.get("focus_ship", -1))
+	focus_ship = ships[focus_idx] if focus_idx >= 0 and focus_idx < ships.size() else selected_ship
+	var idle_idx := int(state.get("idle_cycle_last", -1))
+	_idle_cycle_last = ships[idle_idx] if idle_idx >= 0 and idle_idx < ships.size() else null
+	var active := int(state.get("active_galaxy_id", 0))
+	if gm.has_galaxy(active):
+		gm.set_active_galaxy(active)
+
+
+## One saved loadout: type -> count, with String keys converted back to
+## StringName (the Ship's documented key type). JSON parses every number as
+## a float, so the counts are converted back to int (the Ship's stat() and
+## has_warp_drive() only count int values).
+func _load_components(raw: Variant) -> Dictionary:
+	var components := {}
+	if not raw is Dictionary:
+		return components
+	for type in raw:
+		components[StringName(str(type))] = int(raw[type])
+	return components
+
+
 ## The hull scene for a hull_type; unknown types fall back to the cruiser.
 func _hull_scene_for(hull_type: StringName) -> PackedScene:
 	return HULL_SCENES.get(hull_type, HULL_SCENES[&"cruiser"])
@@ -386,6 +554,13 @@ func _on_settings_menu_closed() -> void:
 	game_menu.open()
 
 
+## The main menu's Exit Game button: saves the current state and closes the
+## game.
+func _on_exit_game_pressed() -> void:
+	save_game()
+	get_tree().quit()
+
+
 func _execute_turn() -> void:
 	# Resolve every order, in ship-id order: each ship with a standing order
 	# moves up to its speed tiles along its recomputed shortest path. The path
@@ -442,6 +617,11 @@ func _execute_turn() -> void:
 	# Reset for next turn
 	turn_manager.reset_for_turn()
 	_update_end_turn_button()
+
+	# The turn's outcome is the save point: the game state is persisted at the
+	# end of every turn (the menu's Exit Game button saves again before
+	# closing).
+	save_game()
 
 
 func _on_end_turn_pressed() -> void:

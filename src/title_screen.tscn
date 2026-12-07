@@ -95,12 +95,12 @@ script = ExtResource("3_05l2w")
 layout_mode = 2
 text = "Choose your fate:"
 
-[node name="QuitButton" type="MenuButton" parent="VBoxContainer"]
+[node name="ExitButton" type="MenuButton" parent="VBoxContainer"]
 custom_minimum_size = Vector2(320, 72)
 layout_mode = 2
 theme_override_styles/pressed = SubResource("StyleBoxFlat_hafda")
 theme_override_styles/normal = SubResource("StyleBoxFlat_05l2w")
-text = "QUIT"
+text = "EXIT"
 
 [node name="StartButton" type="MenuButton" parent="VBoxContainer"]
 custom_minimum_size = Vector2(320, 72)
@@ -108,12 +108,22 @@ layout_mode = 2
 theme_override_colors/font_color = Color(0, 0, 0, 1)
 theme_override_styles/pressed = SubResource("StyleBoxFlat_jqemp")
 theme_override_styles/normal = SubResource("StyleBoxFlat_tpml5")
-text = "START"
+text = "NEW GAME"
+icon_alignment = 1
+
+[node name="ContinueButton" type="MenuButton" parent="VBoxContainer"]
+custom_minimum_size = Vector2(320, 72)
+layout_mode = 2
+theme_override_colors/font_color = Color(0, 0, 0, 1)
+theme_override_styles/pressed = SubResource("StyleBoxFlat_jqemp")
+theme_override_styles/normal = SubResource("StyleBoxFlat_tpml5")
+text = "CONTINUE"
 icon_alignment = 1
 
 [node name="AudioStreamPlayer" type="AudioStreamPlayer" parent="."]
 stream = ExtResource("3_ig5kc")
 autoplay = true
 
-[connection signal="pressed" from="VBoxContainer/QuitButton" to="." method="_on_quit_button_pressed"]
+[connection signal="pressed" from="VBoxContainer/ExitButton" to="." method="_on_quit_button_pressed"]
 [connection signal="pressed" from="VBoxContainer/StartButton" to="." method="_on_start_button_pressed"]
+[connection signal="pressed" from="VBoxContainer/ContinueButton" to="." method="_on_continue_button_pressed"]

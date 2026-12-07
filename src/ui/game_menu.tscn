@@ -59,3 +59,9 @@ flat = true
 unique_name_in_owner = true
 layout_mode = 2
 text = "Settings"
+
+[node name="ExitButton" type="Button" parent="Panel/Margin/VBox"]
+unique_name_in_owner = true
+layout_mode = 2
+tooltip_text = "Save and close the game"
+text = "Exit Game"
