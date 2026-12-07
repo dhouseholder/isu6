@@ -435,7 +435,7 @@ func warp_focus_ship() -> void:
 ## galaxy id (0..WARP_MAX_GALAXY_ID, generated on demand) and lands on a
 ## random valid tile there — not an asteroid field, not occupied by another
 ## ship in that galaxy. A ship with no valid landing tile stays put
-## (practically impossible: a galaxy holds 721 hexes and only a handful of
+## (practically impossible: a galaxy holds 1951 hexes and only a handful of
 ## ships). A queued warp is an order: the warp is resolved here and the ship
 ## is idle again afterwards.
 ##

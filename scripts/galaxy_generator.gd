@@ -11,7 +11,7 @@
 class_name GalaxyGenerator
 extends RefCounted
 
-const HEX_RADIUS := 15
+const HEX_RADIUS := 25
 
 ## Share of hexes that hold a star system, nebula or asteroid field; the rest
 ## (95%) are empty space. Applies to mixed regions, where nearly every hex is.
