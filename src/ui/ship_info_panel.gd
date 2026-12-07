@@ -37,8 +37,11 @@ func _process(_delta) -> void:
 		gm.galaxy_name(world.focus_ship.galaxy_id),
 		world.focus_ship.hex.x, world.focus_ship.hex.y,
 	]
-	fuel_bar.max_value = 200.0
+	# Exact units ("173 / 200"); maxf keeps a 0-capacity tank from dividing
+	# by zero.
+	fuel_bar.max_value = maxf(1.0, float(world.focus_ship.fuel_capacity()))
 	fuel_bar.value = world.focus_ship.fuel
+	fuel_bar.text = "%d / %d" % [world.focus_ship.fuel, world.focus_ship.fuel_capacity()]
 	var order = world.focus_ship.standing_order
 	if world.focus_ship.warping:
 		order_label.text = "Warping..."

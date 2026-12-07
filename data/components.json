@@ -2,7 +2,9 @@
   "components": {
     "sensor": { "SENSOR": 2, "MASS": 10 },
     "cruiser_engine": { "SPEED": 1, "FUEL_PER_TILE": 10 },
-    "scout_engine": { "SPEED": 2, "FUEL_PER_TILE": 10 },
-    "warp_drive": { "WARP": 1 }
+    "scout_engine": { "SPEED": 2, "FUEL_PER_TILE": 1 },
+    "warp_drive": { "WARP": 1 },
+    "capital_ship_fuel_tank": { "FUEL_CAPACITY": 200 },
+    "scout_fuel_tank": { "FUEL_CAPACITY": 30 }
   }
 }

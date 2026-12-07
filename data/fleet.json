@@ -3,16 +3,14 @@
     {
       "name": "Ship 1",
       "hex": [10, 5],
-      "fuel": 200,
-      "components": { "sensor": 1, "cruiser_engine": 1, "warp_drive": 1 }
+      "components": { "sensor": 1, "cruiser_engine": 1, "warp_drive": 1, "capital_ship_fuel_tank": 1 }
     },
     {
       "name": "Ship 2",
       "hex": [12, 1],
-      "fuel": 200,
       "hull_type": "scout",
       "galaxy": 1,
-      "components": { "scout_engine": 1 }
+      "components": { "scout_engine": 1, "scout_fuel_tank": 1 }
     }
   ]
 }

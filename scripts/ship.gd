@@ -31,7 +31,7 @@ var components: Dictionary = {}
 var warping: bool = false
 
 
-func _init(p_id: int, p_name: String, p_hex: Vector2i, p_fuel: int = 200, p_hull_type: StringName = &"cruiser", p_galaxy_id: int = 0, p_components: Dictionary = {}) -> void:
+func _init(p_id: int, p_name: String, p_hex: Vector2i, p_fuel: int = 0, p_hull_type: StringName = &"cruiser", p_galaxy_id: int = 0, p_components: Dictionary = {}) -> void:
 	id = p_id
 	name = p_name
 	hex = p_hex
@@ -83,6 +83,12 @@ func speed() -> int:
 
 
 ## Fuel burned per tile moved: the FUEL_PER_TILE sum of the fitted engines
-## (10 for both engine types). A ship with no engines burns no fuel.
+## (cruiser_engine 10, scout_engine 1). A ship with no engines burns no fuel.
 func fuel_per_tile() -> int:
 	return stat("FUEL_PER_TILE")
+
+
+## The ship's fuel capacity: the FUEL_CAPACITY sum of its fitted fuel tanks.
+## A ship with no tank has capacity 0.
+func fuel_capacity() -> int:
+	return stat("FUEL_CAPACITY")

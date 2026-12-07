@@ -63,7 +63,7 @@ const WARP_RING_TILE_RADIUS := 24.0
 var _warp_anims: Dictionary = {}
 
 ## The fleet roster is data, not code: read from this file (name, hex,
-## fuel, and optional hull_type and galaxy per ship). Editing the fleet
+## components, and optional hull_type and galaxy per ship). Editing the fleet
 ## never touches GDScript. A var rather than a const so tests can point it
 ## at a fixture file under user://.
 var fleet_data_path := "res://data/fleet.json"
@@ -198,7 +198,10 @@ func _build_fleet() -> void:
 	for i in roster.size():
 		var entry: Dictionary = roster[i]
 		var hull_type: StringName = entry.get("hull_type", &"cruiser")
-		ships.append(Ship.new(i, entry["name"], entry["hex"], entry.get("fuel", 200), hull_type, entry.get("galaxy", 0), entry.get("components", {})))
+		var ship := Ship.new(i, entry["name"], entry["hex"], 0, hull_type, entry.get("galaxy", 0), entry.get("components", {}))
+		# Ships start full at their fuel tank capacity (a tankless ship at 0).
+		ship.fuel = ship.fuel_capacity()
+		ships.append(ship)
 		var node: Node2D = _hull_scene_for(hull_type).instantiate()
 		node.name = "Ship%d" % i
 		# First child, so the trail draws behind the shadow and hull.
@@ -209,9 +212,10 @@ func _build_fleet() -> void:
 
 
 ## Reads the fleet roster from fleet_data_path. Each JSON entry becomes
-## {"name": String, "hex": Vector2i, "fuel": int, "hull_type": StringName,
-## "galaxy": int, "components": Dictionary}, with fuel, hull_type, galaxy and
-## components defaulted when absent. Returns an empty roster (and an error) if
+## {"name": String, "hex": Vector2i, "hull_type": StringName, "galaxy": int,
+## "components": Dictionary}, with hull_type, galaxy and components defaulted
+## when absent. A stray "fuel" key in the JSON is ignored (fuel comes from
+## fuel tank components). Returns an empty roster (and an error) if
 ## the file is missing, unreadable, its "ships" list is not a valid array, or
 ## an entry names a galaxy that does not exist, carries a malformed "components"
 ## loadout, or has a non-integer/negative component count — there is no
@@ -255,7 +259,6 @@ func _load_fleet() -> Array:
 		roster.append({
 			"name": str(entry.get("name", "Ship")),
 			"hex": Vector2i(int(hex_raw[0]), int(hex_raw[1])),
-			"fuel": int(entry.get("fuel", 200)),
 			"hull_type": StringName(str(entry.get("hull_type", "cruiser"))),
 			"galaxy": galaxy,
 			"components": components,
@@ -798,8 +801,8 @@ func _make_trail_texture() -> ImageTexture:
 	return ImageTexture.create_from_image(img)
 
 
-## Each tile a ship moves burns its engines' FUEL_PER_TILE (10 for both
-## engine types); the tank never drops below 0. A ship with no engines burns
+## Each tile a ship moves burns its engines' FUEL_PER_TILE (cruiser_engine 10,
+## scout_engine 1); the tank never drops below 0. A ship with no engines burns
 ## no fuel. Placing the fleet at its starts is free.
 func _spend_move_fuel(ship: Ship, tiles: int) -> void:
 	ship.fuel = maxi(0, ship.fuel - ship.fuel_per_tile() * tiles)
