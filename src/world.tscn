@@ -1,4 +1,4 @@
-[gd_scene load_steps=23 format=3 uid="uid://cxv07utupg6q2"]
+[gd_scene load_steps=31 format=3 uid="uid://cxv07utupg6q2"]
 
 [ext_resource type="Script" uid="uid://cnh1eqjr2yp3w" path="res://src/world.gd" id="1_036b0"]
 [ext_resource type="Shader" uid="uid://bo7mv2r1ctbog" path="res://src/background.gdshader" id="2_ioo17"]
@@ -10,6 +10,14 @@
 [ext_resource type="AudioStream" uid="uid://5d6mkpkcgpb8" path="res://audio/sfx/jet_engine.wav" id="18_enginesfx"]
 [ext_resource type="AudioStream" uid="uid://dwnjes8xmlmrn" path="res://audio/sfx/warp_horn_up.wav" id="19_warpsfxup"]
 [ext_resource type="AudioStream" uid="uid://csvqckgl5024y" path="res://audio/sfx/warp_horn_down.wav" id="20_warpsfxdn"]
+[ext_resource type="AudioStream" uid="uid://bmqgansv3tb4t" path="res://audio/music/abstract_atmospheric.mp3" id="21_t0"]
+[ext_resource type="AudioStream" uid="uid://dcjlyyah0bp3h" path="res://audio/music/ambient_future_garage.mp3" id="22_t1"]
+[ext_resource type="AudioStream" uid="uid://c25wygfdfcw8t" path="res://audio/music/ambient_hip_hop.mp3" id="23_t2"]
+[ext_resource type="AudioStream" uid="uid://bhlv5an2ej8om" path="res://audio/music/ambient_house.mp3" id="24_t3"]
+[ext_resource type="AudioStream" uid="uid://dltx02glt3chq" path="res://audio/music/ambient_music.mp3" id="25_t4"]
+[ext_resource type="AudioStream" uid="uid://87yvyg13eb0c" path="res://audio/music/cinematic_technology.mp3" id="26_t5"]
+[ext_resource type="AudioStream" uid="uid://bacj7frosutwx" path="res://audio/music/ocean_oscillate.mp3" id="27_t6"]
+[ext_resource type="AudioStream" uid="uid://b2pylfjys0w3w" path="res://audio/music/space_lofi_traveling.mp3" id="28_t7"]
 [ext_resource type="PackedScene" path="res://src/ui/system_info_panel.tscn" id="12_sysinfo"]
 [ext_resource type="PackedScene" path="res://src/ui/fleet_menu.tscn" id="13_fleet"]
 [ext_resource type="PackedScene" path="res://src/ui/ship_info_panel.tscn" id="14_shipinfo"]
@@ -151,6 +159,7 @@ script = ExtResource("8_gbfbk")
 
 [node name="WorldMusic" type="AudioStreamPlayer" parent="."]
 script = ExtResource("17_worldmusic")
+tracks = Array[AudioStream]([ExtResource("21_t0"), ExtResource("22_t1"), ExtResource("23_t2"), ExtResource("24_t3"), ExtResource("25_t4"), ExtResource("26_t5"), ExtResource("27_t6"), ExtResource("28_t7")])
 
 [node name="EngineSfx" type="AudioStreamPlayer" parent="."]
 stream = ExtResource("18_enginesfx")

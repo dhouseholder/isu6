@@ -1,17 +1,17 @@
 # world_music.gd
-# World-scene background music: cycles through the royalty-free MP3s in
-# res://audio/music. Autoplays when the world loads, full volume, forever:
-# each pass is a Fisher-Yates shuffle of all tracks with no repeats within
-# the pass, and a fresh pass never restarts the track that just ended.
-# Music order affects no gameplay state, so determinism is untouched.
-# The title screen keeps its own track (title_screen.tscn) — this player
-# only exists in the world scene.
+# World-scene background music: cycles through the royalty-free tracks,
+# shuffled without repeats within a pass, at full volume, forever; a
+# reshuffled pass never restarts the track that just ended.
+#
+# The tracks are assigned in the scene (the `tracks` array, one entry per
+# royalty-free MP3), NOT discovered at runtime: exported games ship only
+# the imported .mp3str resources (resolved by uid) — the source .mp3 files
+# and a usable res:// directory listing do not exist inside a package — so
+# a DirAccess scan plus path loads would only ever work in the editor.
 extends AudioStreamPlayer
 
-const MUSIC_DIR := "res://audio/music"
-
-## Sorted track filenames found in MUSIC_DIR (exposed for tests).
-var tracks: PackedStringArray = []
+## The playlist, assigned in world.tscn (one entry per royalty-free track).
+@export var tracks: Array[AudioStream] = []
 
 var _order: Array[int] = []
 var _next := 0
@@ -21,25 +21,13 @@ var _rng := RandomNumberGenerator.new()
 
 func _ready() -> void:
 	volume_db = 0.0  # full volume
-	_scan_tracks()
 	if tracks.is_empty():
 		# Warn, never error: headless test logs must stay SCRIPT ERROR-free.
-		push_warning("WorldMusic: no MP3s found in %s" % MUSIC_DIR)
+		push_warning("WorldMusic: no tracks assigned in the scene")
 		return
 	_shuffle()
 	_play_current()
 	finished.connect(_play_next)
-
-
-func _scan_tracks() -> void:
-	tracks.clear()
-	var dir := DirAccess.open(MUSIC_DIR)
-	if dir == null:
-		return
-	for file in dir.get_files():
-		if file.get_extension().to_lower() == "mp3":
-			tracks.append(file)
-	tracks.sort()
 
 
 func _shuffle() -> void:
@@ -61,13 +49,13 @@ func _shuffle() -> void:
 
 
 func _play_current() -> void:
-	stream = load(MUSIC_DIR.path_join(tracks[_order[_next]]))
+	stream = tracks[_order[_next]]
 	play()
 	_last = _order[_next]
 
 
 func _play_next() -> void:
 	_next += 1
-	if _next >= _order.size():
+	if _next >= tracks.size():
 		_shuffle()
 	_play_current()
