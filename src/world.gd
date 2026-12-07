@@ -589,6 +589,10 @@ func _animate_hop(ship: Ship, hop_axials: Array) -> void:
 		old.kill()
 	if hop_axials.is_empty():
 		return
+	if node.visible:
+		# The engines roar when an on-screen ship starts its hop; a ship
+		# hopping in another galaxy is silent.
+		$EngineSfx.play()
 	var legs: int = hop_axials.size()
 	var from: Vector2 = node.global_position
 	var tween := create_tween()
@@ -658,6 +662,8 @@ func _animate_warp(ship: Ship, galaxy_id: int, tile: Vector2i) -> void:
 		return
 	if _warp_anims.has(ship):
 		_finish_warp_anim(ship)
+	# The horn sounds as the ship fades out at the departure hex.
+	$WarpStartSfx.play()
 	var tween := create_tween()
 	_warp_anims[ship] = {"tween": tween, "galaxy_id": galaxy_id, "tile": tile}
 	node.modulate.a = 1.0
@@ -714,11 +720,13 @@ func _finish_pending_warp_anims() -> void:
 
 
 ## A warp animation ran to its end: drop it from _warp_anims (only if it is
-## still the pending one — a newer animation may have replaced it) and make
-## sure the node is fully visible again.
+## still the pending one — a newer animation may have replaced it), sound the
+## arrival horn, and make sure the node is fully visible again.
 func _on_warp_anim_finished(ship: Ship, tween: Tween) -> void:
 	if _warp_anims.get(ship, {}).get("tween") == tween:
 		_warp_anims.erase(ship)
+		# The horn sounds once the ship has fully faded in at its destination.
+		$WarpEndSfx.play()
 	var node := _ship_node(ship)
 	if node != null:
 		node.modulate.a = 1.0
