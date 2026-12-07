@@ -7,9 +7,8 @@
     },
     {
       "name": "Ship 2",
-      "hex": [12, 1],
+      "hex": [12, 6],
       "hull_type": "scout",
-      "galaxy": 1,
       "components": { "scout_engine": 1, "scout_fuel_tank": 1 }
     }
   ]
