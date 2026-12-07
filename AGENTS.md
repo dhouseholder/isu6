@@ -12,7 +12,7 @@
 4. After making changes: commit and test. If the test is successful then open a PR and immediately merge it. CI runs the test suite on every PR but don't wait for CI test suite to finish if local testing was successful; merge the PR.
 
 ## Build
-After every successfully merged PR, build a debug export APK and upload it to Google Drive (`docs/ANDROID_BUILD.md` §12, including the rclone upload instructions there). Skip this step when the merged PR is itself a debug-build version bump — the build it produced already went to Drive, and building again would loop. Skip it for documentation-only changes (AGENTS.md, docs/, comments) — they don't affect the game, so the existing APK on Drive is still current.
+Before each PR build a debug export APK and upload it to Google Drive (`docs/ANDROID_BUILD.md` §12, including the rclone upload instructions there). Skip it for documentation-only changes (AGENTS.md, docs/, comments) — they don't affect the game, so the existing APK on Drive is still current.
 
 Debug export APKs (`docs/ANDROID_BUILD.md` §12): the `version/code`/`version/name` bump in `export_presets.cfg` is the only tracked change a debug build makes — do it on a branch and open a PR after the bump. The APK output is gitignored. Never bump versions directly on master. Instructions for rclone are in docs/ANDROID_BUILD.md
 
@@ -45,4 +45,3 @@ Debug export APKs (`docs/ANDROID_BUILD.md` §12): the `version/code`/`version/na
 - You cannot see the game. Never claim something looks right. Check the Godot output and logs, then ask the user for visual feedback and iterate.
 - Work one step at a time; don't implement beyond the current step.
 - When creating a plan, write separate steps for tests. Don't put tests in the same step as feature implementation.
-- When implenting a plan, compact after completing a step, before starting a new step. There should be a single compaction in between steps.
