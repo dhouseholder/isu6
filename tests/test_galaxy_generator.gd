@@ -147,6 +147,7 @@ func _tests(update_golden: bool) -> Array:
 		["world: start and moves mark hexes visited", _test_world_marks_visited],
 		["world: open panel updates when its hex is visited", _test_panel_updates_on_visit],
 		["world: fuel costs are fixed per tile and deterministic", _test_fuel_costs_are_fixed],
+		["fuel: a harvester collects 10 fuel per turn on a fuel tile", _test_fuel_harvester],
 		["sight: radius 3 is visible, the rest unseen", _test_sight_initial],
 		["sight: hexes left behind stay seen", _test_sight_remembers],
 		["sight: a move reveals the discs swept along its path", _test_sight_swept_along_path],
@@ -2190,9 +2191,12 @@ func _fuel_history(galaxy_seed: int) -> Array:
 		var before: Vector2i = world.current_hex
 		# The route's terrain is incidental to this test (fuel costs are fixed
 		# per tile): clear each target hex so no seed's asteroid layout can
-		# block a move.
+		# block a move, and strip its resources so no seed's fuel deposit can
+		# feed ship 1's harvester and blur the burn.
 		var target := _move_target(world, action)
-		gm.galaxy_data["systems"][HexCoords.tile_to_axial(target)].type = GalaxyGenerator.SystemType.EMPTY
+		var system: Dictionary = gm.galaxy_data["systems"][HexCoords.tile_to_axial(target)]
+		system.type = GalaxyGenerator.SystemType.EMPTY
+		system.resources = []
 		await _press_move(action, world)
 		_check(world.current_hex != before, "%s from %s did not move (seed %d)" % [action, before, galaxy_seed])
 		history.append(world.fuel)
@@ -2216,6 +2220,78 @@ func _test_fuel_costs_are_fixed() -> void:
 	# but never the fuel history.
 	var other: Array = await _fuel_history(GALAXY_SEED + 1)
 	_check(a == other, "seeds %d and %d gave different fuel: %s vs %s" % [GALAXY_SEED, GALAXY_SEED + 1, a, other])
+
+
+## The fuel harvester: a ship fitted with one and standing on a tile whose
+## system carries a fuel resource collects FUEL_PER_TURN (10) at the end of
+## every turn, clamped to its tank capacity. A ship without a harvester
+## collects nothing on the same tile.
+func _test_fuel_harvester() -> void:
+	Catalog.reset_cache()
+	var world: Node = await _make_world()
+	var gm = world.get_node("GalaxyManager")
+	# The shipped loadouts: ship 1 carries a fuel harvester, ship 2 does not.
+	_check(world.ships[0].fuel_harvest_per_turn() == 10, "ship 1 should harvest 10/turn, got %d" % world.ships[0].fuel_harvest_per_turn())
+	_check(world.ships[1].fuel_harvest_per_turn() == 0, "ship 2 should harvest nothing, got %d" % world.ships[1].fuel_harvest_per_turn())
+
+	# A fuel-bearing star system in each ship's home galaxy (seed 42), looked
+	# up rather than pinned so a regenerated galaxy cannot break the fixture.
+	var fuel_tile_0 := _find_fuel_tile(gm.galaxies[0]["systems"])
+	var fuel_tile_1 := _find_fuel_tile(gm.galaxies[1]["systems"])
+	if not _check(fuel_tile_0 != Vector2i.MIN and fuel_tile_1 != Vector2i.MIN, "fixture: both galaxies should hold a fuel tile"):
+		world.queue_free()
+		await process_frame
+		return
+
+	# Ship 1 (harvester x1) stands on the galaxy-0 fuel tile with a damaged
+	# tank: two ended turns collect 10 each — the harvest is per turn, at the
+	# ship's hex, with no order involved.
+	var ship1: Ship = world.ships[0]
+	ship1.hex = fuel_tile_0
+	ship1.fuel = 100
+	world._on_end_turn_pressed()
+	await process_frame
+	_check(ship1.fuel == 110, "after one turn on a fuel tile: %d, expected 110" % ship1.fuel)
+	world._on_end_turn_pressed()
+	await process_frame
+	_check(ship1.fuel == 120, "after two turns on a fuel tile: %d, expected 120" % ship1.fuel)
+
+	# The tank clamps at its capacity: 195 + 10 fills to 200, never past.
+	ship1.fuel = 195
+	world._on_end_turn_pressed()
+	await process_frame
+	_check(ship1.fuel == 200, "the harvest should clamp to capacity: %d, expected 200" % ship1.fuel)
+
+	# Ship 2 (no harvester) stands on the galaxy-1 fuel tile with a damaged
+	# tank: nothing is collected.
+	var ship2: Ship = world.ships[1]
+	ship2.hex = fuel_tile_1
+	ship2.fuel = 10
+	world._on_end_turn_pressed()
+	await process_frame
+	_check(ship2.fuel == 10, "a ship without a harvester should not harvest: %d, expected 10" % ship2.fuel)
+
+	# Ship 1 stripped of its harvester collects nothing on its fuel tile
+	# either: the component, not the tile, does the harvesting.
+	ship1.fuel = 100
+	ship1.components = {}
+	world._on_end_turn_pressed()
+	await process_frame
+	_check(ship1.fuel == 100, "a ship without a harvester should not harvest: %d, expected 100" % ship1.fuel)
+
+	world.queue_free()
+	await process_frame
+
+
+## The tile of the first star system carrying a fuel resource, in cells_in_radius
+## order so it is stable for a fixed seed; Vector2i.MIN when the galaxy has
+## none (the caller checks).
+func _find_fuel_tile(systems: Dictionary) -> Vector2i:
+	for pos in HexCoords.cells_in_radius(GalaxyGenerator.HEX_RADIUS):
+		for res in systems[pos].get("resources", []):
+			if res is Dictionary and res.get("type", "") == "fuel":
+				return HexCoords.axial_to_tile(pos)
+	return Vector2i.MIN
 
 
 # ---------------------------------------------------------------- fog of war
@@ -3239,6 +3315,15 @@ func _test_ship_components() -> void:
 	var tank_scout := Ship.new(9, "TankScout", Vector2i(10, 5), 0, &"scout", 0, {"scout_fuel_tank": 1})
 	_check(tank_scout.fuel_capacity() == 30, "scout_fuel_tank capacity should be 30, got %d" % tank_scout.fuel_capacity())
 
+	# Fuel harvesters: fuel_harvester harvests FUEL_PER_TURN 10 per turn on a
+	# fuel tile; the rate sums across fitted harvesters, and a ship without
+	# one harvests nothing.
+	var harvester := Ship.new(10, "Harvester", Vector2i(10, 5), 0, &"cruiser", 0, {"fuel_harvester": 1})
+	_check(harvester.fuel_harvest_per_turn() == 10, "fuel_harvester x1 should harvest 10/turn, got %d" % harvester.fuel_harvest_per_turn())
+	var twin := Ship.new(11, "Twin", Vector2i(10, 5), 0, &"cruiser", 0, {"fuel_harvester": 2})
+	_check(twin.fuel_harvest_per_turn() == 20, "fuel_harvester x2 should harvest 20/turn, got %d" % twin.fuel_harvest_per_turn())
+	_check(capital.fuel_harvest_per_turn() == 0, "a ship without a harvester should harvest 0, got %d" % capital.fuel_harvest_per_turn())
+
 	# Types the catalog does not know contribute nothing; neither does a stat
 	# they do not carry, and a count that is not a positive integer.
 	var junk := Ship.new(4, "Junk", Vector2i(10, 5), 200, &"cruiser", 0, {"engine": 1, "sensor": 0, "warp": -3, "life_support": 1.5})
@@ -3248,16 +3333,16 @@ func _test_ship_components() -> void:
 
 ## fleet.json wiring: _load_fleet reads each entry's optional "components"
 ## loadout. The shipped roster gives ship 1 a sensor, a cruiser engine, a
-## warp drive and a capital fuel tank; ship 2 a scout engine and a scout fuel
-## tank; a malformed loadout rejects the whole roster, while an unknown
-## component type is logged by name and skipped, keeping the ship.
+## warp drive, a capital fuel tank and a fuel harvester; ship 2 a scout engine
+## and a scout fuel tank; a malformed loadout rejects the whole roster, while
+## an unknown component type is logged by name and skipped, keeping the ship.
 func _test_load_fleet_components() -> void:
 	Catalog.reset_cache()
 	var world: Node = await _make_world()
 	# The shipped fleet.json: ship 1 carries a sensor, a cruiser engine, a
-	# warp drive and a capital fuel tank; ship 2 a scout engine and a scout
-	# fuel tank. Ships start full at their tank capacity.
-	_check(world.ships[0].components == {&"sensor": 1, &"cruiser_engine": 1, &"warp_drive": 1, &"capital_ship_fuel_tank": 1}, "ship 1 loadout should be {sensor: 1, cruiser_engine: 1, warp_drive: 1, capital_ship_fuel_tank: 1}, got %s" % [world.ships[0].components])
+	# warp drive, a capital fuel tank and a fuel harvester; ship 2 a scout
+	# engine and a scout fuel tank. Ships start full at their tank capacity.
+	_check(world.ships[0].components == {&"sensor": 1, &"cruiser_engine": 1, &"warp_drive": 1, &"capital_ship_fuel_tank": 1, &"fuel_harvester": 1}, "ship 1 loadout should be {sensor: 1, cruiser_engine: 1, warp_drive: 1, capital_ship_fuel_tank: 1, fuel_harvester: 1}, got %s" % [world.ships[0].components])
 	_check(world.ships[1].components == {&"scout_engine": 1, &"scout_fuel_tank": 1}, "ship 2 loadout should be {scout_engine: 1, scout_fuel_tank: 1}, got %s" % [world.ships[1].components])
 	_check(world.ships[0].fuel == 200, "ship 1 should start full at 200, got %d" % world.ships[0].fuel)
 	_check(world.ships[1].fuel == 30, "ship 2 should start full at 30, got %d" % world.ships[1].fuel)
@@ -3386,23 +3471,25 @@ func _test_components_panel() -> void:
 	_check(not panel.visible, "the components panel should start hidden")
 
 	# Ship 1 (the default selection) is fitted: sensor, cruiser_engine,
-	# warp_drive, capital_ship_fuel_tank — one row each, with the display
-	# name, the count and the catalog's stats (sorted by stat name).
+	# warp_drive, capital_ship_fuel_tank, fuel_harvester — one row each, with
+	# the display name, the count and the catalog's stats (sorted by stat
+	# name).
 	components_button.pressed.emit()
 	_check(panel.visible, "the Components button did not open the panel")
 	var rows: VBoxContainer = panel.get_node("Panel/Margin/VBox/Rows")
 	var texts := _row_texts(rows)
-	_check(texts.size() == 4, "expected 4 rows, got %d: %s" % [texts.size(), texts])
+	_check(texts.size() == 5, "expected 5 rows, got %d: %s" % [texts.size(), texts])
 	_check(texts[0] == "Sensor ×1  MASS 10, SENSOR 2", "row 1: '%s'" % texts[0])
 	_check(texts[1] == "Cruiser Engine ×1  FUEL_PER_TILE 10, SPEED 1", "row 2: '%s'" % texts[1])
 	_check(texts[2] == "Warp Drive ×1  WARP 1", "row 3: '%s'" % texts[2])
 	_check(texts[3] == "Capital Ship Fuel Tank ×1  FUEL_CAPACITY 200", "row 4: '%s'" % texts[3])
+	_check(texts[4] == "Fuel Harvester ×1  FUEL_PER_TURN 10", "row 5: '%s'" % texts[4])
 
 	# A component stored at zero counts nothing and gets no row.
 	world.ships[0].components["sensor"] = 0
 	world.show_components_panel()
 	texts = _row_texts(rows)
-	_check(texts.size() == 3, "a zero-count component should not be listed: %s" % texts)
+	_check(texts.size() == 4, "a zero-count component should not be listed: %s" % texts)
 	world.ships[0].components["sensor"] = 1
 
 	# An empty loadout lists "None installed".
@@ -3410,7 +3497,7 @@ func _test_components_panel() -> void:
 	world.show_components_panel()
 	texts = _row_texts(rows)
 	_check(texts.size() == 1 and texts[0] == "None installed", "empty loadout: %s" % texts)
-	world.ships[0].components = {"sensor": 1, "cruiser_engine": 1, "warp_drive": 1, "capital_ship_fuel_tank": 1}
+	world.ships[0].components = {"sensor": 1, "cruiser_engine": 1, "warp_drive": 1, "capital_ship_fuel_tank": 1, "fuel_harvester": 1}
 
 	# Ship 2 lives in galaxy 1: selecting it switches the active galaxy,
 	# which closes the panel (like the system info panel).
@@ -3419,7 +3506,7 @@ func _test_components_panel() -> void:
 	world.select_ship(world.ships[0])
 	world.show_components_panel()
 	texts = _row_texts(rows)
-	_check(texts.size() == 4, "reopening for ship 1: %s" % texts)
+	_check(texts.size() == 5, "reopening for ship 1: %s" % texts)
 
 	# The × button and Esc close it.
 	(panel.get_node("Panel/Margin/VBox/Header/CloseButton") as Button).pressed.emit()

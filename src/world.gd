@@ -607,6 +607,11 @@ func _execute_turn() -> void:
 	# Queued warps resolve after every standing order: the jump picks its
 	# destination now, so hexes freed by earlier moves are fair game.
 	_resolve_warps()
+	# Fuel harvesting: every harvester-fitted ship standing on a tile whose
+	# system carries a fuel resource refills its tank at the end of the turn.
+	# It runs after the moves and warps, so the harvest happens at each
+	# ship's final hex.
+	_harvest_fuel()
 	# Fleet sight is the union of every ship's radius; recompute once after
 	# all moves.
 	gm.update_fleet_sight(_fleet_centers())
@@ -1066,6 +1071,33 @@ func _make_trail_texture() -> ImageTexture:
 ## no fuel. Placing the fleet at its starts is free.
 func _spend_move_fuel(ship: Ship, tiles: int) -> void:
 	ship.fuel = maxi(0, ship.fuel - ship.fuel_per_tile() * tiles)
+
+
+## Fuel harvesting, at the end of every turn (after the moves and warps have
+## resolved, so a ship harvests at its final hex): every ship fitted with a
+## fuel harvester standing on a tile whose system carries a fuel resource
+## collects its FUEL_PER_TURN sum (fuel_harvester 10) into its tank, clamped
+## to the tank capacity. The deposit is not depleted — a fuel resource is a
+## well the harvester taps, not a stock it empties — and the harvest is
+## deterministic, like the rest of the fuel chain.
+func _harvest_fuel() -> void:
+	var gm = $GalaxyManager
+	for ship in ships:
+		var rate: int = ship.fuel_harvest_per_turn()
+		if rate <= 0:
+			continue
+		var system = gm.get_system_at(ship.hex, ship.galaxy_id)
+		if system == null:
+			continue
+		var has_fuel := false
+		for res in system.get("resources", []):
+			if res is Dictionary and res.get("type", "") == "fuel":
+				has_fuel = true
+				break
+		if not has_fuel:
+			continue
+		ship.fuel = mini(ship.fuel + rate, ship.fuel_capacity())
+		print("%s harvested %d fuel at %s" % [ship.name, rate, ship.hex])
 
 
 func _hex_exists(hex_coord: Vector2i, galaxy_id: int) -> bool:

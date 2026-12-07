@@ -98,3 +98,11 @@ func fuel_per_tile() -> int:
 ## A ship with no tank has capacity 0.
 func fuel_capacity() -> int:
 	return stat("FUEL_CAPACITY")
+
+
+## Fuel this ship collects per turn while it stands on a tile whose system
+## carries a fuel resource: the FUEL_PER_TURN sum of its fitted fuel
+## harvesters (fuel_harvester 10). A ship with no harvester harvests nothing.
+## The world applies it at end of turn (world._harvest_fuel).
+func fuel_harvest_per_turn() -> int:
+	return stat("FUEL_PER_TURN")
