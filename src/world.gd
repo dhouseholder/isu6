@@ -12,7 +12,10 @@ signal ship_selection_changed
 @onready var end_turn_button: Button = $hud_CanvasLayer/EndTurnButton
 @onready var fleet_button: Button = $hud_CanvasLayer/FleetButton
 @onready var next_ship_button: Button = $hud_CanvasLayer/NextShipButton
+@onready var menu_button: Button = $hud_CanvasLayer/MenuButton
 @onready var fleet_menu: Control = $hud_CanvasLayer/FleetMenu
+@onready var game_menu: Control = $hud_CanvasLayer/GameMenu
+@onready var settings_menu: Control = $hud_CanvasLayer/SettingsMenu
 @onready var context_menu: Control = $hud_CanvasLayer/ContextMenu
 @onready var components_panel: Control = $hud_CanvasLayer/ComponentsPanel
 
@@ -172,10 +175,10 @@ func _ready() -> void:
 	$GalaxyManager.update_fleet_sight(_fleet_centers())
 
 	# The Fleet and Next Ship buttons are anchored to the bottom-left
-	# corner, the End Turn button to the bottom-right; wire their pressed
-	# signals here. The End Turn button doubles as the idle-ship cycler
-	# (see _on_end_turn_button_pressed), so it goes to the cycle handler,
-	# not the bare end-turn one.
+	# corner, the End Turn button to the bottom-right and the Menu button to
+	# the top-right; wire their pressed signals here. The End Turn button
+	# doubles as the idle-ship cycler (see _on_end_turn_button_pressed), so it
+	# goes to the cycle handler, not the bare end-turn one.
 	end_turn_button.pressed.connect(_on_end_turn_button_pressed)
 	_update_end_turn_button()
 	fleet_button.pressed.connect(_on_fleet_pressed)
@@ -183,6 +186,12 @@ func _ready() -> void:
 	fleet_menu.ship_selected.connect(select_ship)
 	ship_selection_changed.connect(_refresh_components_panel_if_open)
 	context_menu.background_clicked.connect(_on_context_menu_background_clicked)
+	# The main menu and the settings menu swap into each other: the game menu
+	# opens from the Menu button, its Settings button trades it for the
+	# settings menu, and closing the settings menu comes back here.
+	menu_button.pressed.connect(_on_menu_pressed)
+	game_menu.settings_pressed.connect(_on_settings_pressed)
+	settings_menu.closed.connect(_on_settings_menu_closed)
 
 	# The camera starts centered on the fleet instead of panning in from the
 	# origin.
@@ -358,6 +367,23 @@ func _on_next_ship_pressed() -> void:
 		return
 	var idx := ships.find(selected_ship)
 	select_ship(ships[(idx + 1) % ships.size()])
+
+
+## The Menu button (top right): opens the main menu.
+func _on_menu_pressed() -> void:
+	game_menu.open()
+
+
+## The main menu's Settings button: trades the main menu for the settings
+## menu (only one of the two is ever visible).
+func _on_settings_pressed() -> void:
+	game_menu.close()
+	settings_menu.open()
+
+
+## The settings menu closed (× or Esc): back to the main menu.
+func _on_settings_menu_closed() -> void:
+	game_menu.open()
 
 
 func _execute_turn() -> void:
@@ -933,12 +959,16 @@ func _on_context_menu_background_clicked(pos: Vector2) -> void:
 	# buttons, so a tap on them never reaches the button itself. Those taps
 	# must not fall through to the tiles behind the buttons either: a tap on
 	# the Fleet button opens the fleet menu, a tap on Next Ship cycles the
-	# selection, a tap on End Turn is ignored.
+	# selection, a tap on the Menu button opens the main menu, and a tap on
+	# End Turn is ignored.
 	if fleet_button.get_global_rect().has_point(pos):
 		_on_fleet_pressed()
 		return
 	if next_ship_button.get_global_rect().has_point(pos):
 		_on_next_ship_pressed()
+		return
+	if menu_button.get_global_rect().has_point(pos):
+		_on_menu_pressed()
 		return
 	if end_turn_button.get_global_rect().has_point(pos):
 		return

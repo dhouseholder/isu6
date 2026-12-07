@@ -1,4 +1,4 @@
-[gd_scene load_steps=31 format=3 uid="uid://cxv07utupg6q2"]
+[gd_scene load_steps=33 format=3 uid="uid://cxv07utupg6q2"]
 
 [ext_resource type="Script" uid="uid://cnh1eqjr2yp3w" path="res://src/world.gd" id="1_036b0"]
 [ext_resource type="Shader" uid="uid://bo7mv2r1ctbog" path="res://src/background.gdshader" id="2_ioo17"]
@@ -23,6 +23,8 @@
 [ext_resource type="PackedScene" path="res://src/ui/ship_info_panel.tscn" id="14_shipinfo"]
 [ext_resource type="PackedScene" path="res://src/ui/context_menu.tscn" id="15_ctxmenu"]
 [ext_resource type="PackedScene" path="res://src/ui/components_panel.tscn" id="16_comppanel"]
+[ext_resource type="PackedScene" path="res://src/ui/game_menu.tscn" id="17_gamemenu"]
+[ext_resource type="PackedScene" path="res://src/ui/settings_menu.tscn" id="18_settingsmenu"]
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_endturn"]
 content_margin_left = 16.0
@@ -145,9 +147,30 @@ theme_override_styles/hover = SubResource("StyleBoxFlat_fleet_hover")
 theme_override_styles/pressed = SubResource("StyleBoxFlat_fleet_pressed")
 text = "Next Ship"
 
+[node name="MenuButton" type="Button" parent="hud_CanvasLayer"]
+anchors_preset = 1
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -260.0
+offset_top = 20.0
+offset_right = -20.0
+offset_bottom = 140.0
+grow_horizontal = 0
+grow_vertical = 1
+theme_override_styles/normal = SubResource("StyleBoxFlat_fleet_normal")
+theme_override_styles/hover = SubResource("StyleBoxFlat_fleet_hover")
+theme_override_styles/pressed = SubResource("StyleBoxFlat_fleet_pressed")
+text = "Menu"
+
 [node name="FleetMenu" parent="hud_CanvasLayer" instance=ExtResource("13_fleet")]
 
+[node name="GameMenu" parent="hud_CanvasLayer" instance=ExtResource("17_gamemenu")]
+
+[node name="SettingsMenu" parent="hud_CanvasLayer" instance=ExtResource("18_settingsmenu")]
+
 [node name="SystemInfoPanel" parent="hud_CanvasLayer" instance=ExtResource("12_sysinfo")]
+offset_top = 160.0
+offset_bottom = 160.0
 
 [node name="ComponentsPanel" parent="hud_CanvasLayer" instance=ExtResource("16_comppanel")]
 

@@ -18,6 +18,13 @@ func _ready() -> void:
 			# Increase delay for the next button in line
 			delay += 1.0
 
+	# The settings autoload mutes all music: stop the autoplaying title track
+	# when it is off (autoplay already started it in the player's own _ready,
+	# which runs before this one).
+	var player := get_node_or_null("AudioStreamPlayer") as AudioStreamPlayer
+	if player != null and not Settings.music_enabled:
+		player.stop()
+
 
 # Called every frame. 'delta' is the elapsed time since the previous frame.
 func _process(delta: float) -> void:
