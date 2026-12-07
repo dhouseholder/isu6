@@ -118,6 +118,7 @@ func _tests(update_golden: bool) -> Array:
 		["world: map cells are exactly the galaxy", _test_world_cells_match_galaxy],
 		["world: background clip matches the galaxy", _test_background_clip_synced],
 		["world: music cycles the royalty-free tracks shuffled, full volume", _test_world_music],
+		["world: sfx play on on-screen moves and warp animations", _test_sfx],
 		["world: clicking a tile selects its system and opens the info panel", _test_world_click_selects_and_opens_panel],
 		["camera: two-finger pinch zooms anchored on the midpoint, clamped", _test_pinch_zoom],
 		["map: taps fire on finger lift, drags and a second finger cancel them", _test_tap_vs_pinch],
@@ -1439,6 +1440,58 @@ func _test_world_music() -> void:
 		_check(title_music.stream != null and title_music.stream.resource_path.ends_with("audiocopper-dark-571483.mp3"),
 				"title player lost its dark track")
 	title.queue_free()
+	await process_frame
+
+
+func _test_sfx() -> void:
+	# SFX wiring: the jet engine sounds when an on-screen ship starts its hop,
+	# the horn-up sounds at the start of a warp animation, and the horn-down
+	# sounds when the animation completes.
+	Catalog.reset_cache()
+	var world: Node = await _make_world()
+	var engine_sfx: AudioStreamPlayer = world.get_node("EngineSfx")
+	var warp_up: AudioStreamPlayer = world.get_node("WarpStartSfx")
+	var warp_down: AudioStreamPlayer = world.get_node("WarpEndSfx")
+	if not _check(engine_sfx != null and warp_up != null and warp_down != null,
+			"the world has no SFX players"):
+		world.queue_free()
+		await process_frame
+		return
+	_check(engine_sfx.stream != null and warp_up.stream != null and warp_down.stream != null,
+			"an SFX player has no stream")
+
+	# An on-screen ship's move starts the engine sound (ship 1, galaxy 0, the
+	# default selection; the target is 2 hexes away, so it arrives this turn).
+	world.select_ship(world.ships[0])
+	var t: Vector2i = _find_target(world, 0, 2)
+	_check(t != Vector2i.MIN, "fixture: no valid target for ship 1")
+	world._on_move_here_pressed(t)
+	world._on_end_turn_pressed()
+	_check(engine_sfx.playing, "the engine sound should play when an on-screen ship moves")
+
+	# An off-screen ship's move stays silent: ship 2 (galaxy 1) gets an order,
+	# the view switches back to galaxy 0, and the turn ends.
+	engine_sfx.stop()
+	world._clear_standing_order(world.ships[0])
+	world.select_ship(world.ships[1])
+	var t2: Vector2i = _find_target(world, 1, 2)
+	_check(t2 != Vector2i.MIN, "fixture: no valid target for ship 2")
+	world._on_move_here_pressed(t2)
+	world.select_ship(world.ships[0])
+	world._on_end_turn_pressed()
+	_check(not engine_sfx.playing, "the engine sound should stay silent for an off-screen ship")
+
+	# Warp: the horn-up sounds as the animation starts...
+	warp_up.stop()
+	world.warp_focus_ship()
+	_check(world.ships[0].warping, "fixture: the warp was not queued")
+	world._on_end_turn_pressed()
+	_check(warp_up.playing, "the horn-up should play at the start of the warp animation")
+	# ...and the horn-down sounds when the animation completes.
+	var landed: bool = await _wait_until(func(): return world._warp_anims.is_empty())
+	_check(landed, "the warp animation should finish within 10s")
+	_check(warp_down.playing, "the horn-down should play at the end of the warp animation")
+	world.queue_free()
 	await process_frame
 
 
