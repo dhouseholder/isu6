@@ -117,6 +117,7 @@ func _tests(update_golden: bool) -> Array:
 		["world: the selected ship's hex is highlighted green", _test_selected_ship_hex_highlight],
 		["world: map cells are exactly the galaxy", _test_world_cells_match_galaxy],
 		["world: background clip matches the galaxy", _test_background_clip_synced],
+		["world: music cycles the royalty-free tracks shuffled, full volume", _test_world_music],
 		["world: clicking a tile selects its system and opens the info panel", _test_world_click_selects_and_opens_panel],
 		["camera: two-finger pinch zooms anchored on the midpoint, clamped", _test_pinch_zoom],
 		["map: taps fire on finger lift, drags and a second finger cancel them", _test_tap_vs_pinch],
@@ -1401,6 +1402,43 @@ func _test_background_clip_synced() -> void:
 		_check(map.global_position == gm.MAP_ORIGIN, "map at %s, clip assumes %s" % [map.global_position, gm.MAP_ORIGIN])
 		_check(map.TILE_SIZE == gm.TILE_SIZE, "map tile size %s != %s" % [map.TILE_SIZE, gm.TILE_SIZE])
 	world.queue_free()
+	await process_frame
+
+
+func _test_world_music() -> void:
+	# The world scene cycles the royalty-free tracks in audio/music: shuffled
+	# (no repeats within a pass), autoplay, full volume, forever. The title
+	# scene keeps its own track and player, untouched.
+	var world: Node = await _make_world()
+	var music: AudioStreamPlayer = world.get_node("WorldMusic")
+	if _check(music != null, "world has no WorldMusic player"):
+		_check(music.tracks.size() == 8, "expected 8 royalty-free tracks, found %d" % music.tracks.size())
+		_check(music.stream != null, "WorldMusic has no stream on ready")
+		_check(music.playing, "WorldMusic is not playing")
+		_check(music.volume_db == 0.0, "WorldMusic volume is %s dB, expected full (0)" % music.volume_db)
+		# One full pass plays all 8 tracks exactly once.
+		var seen := {}
+		seen[music.stream.resource_path] = true
+		for i in range(7):
+			music._play_next()
+			seen[music.stream.resource_path] = true
+		_check(seen.size() == 8, "one pass played %d distinct tracks, expected 8" % seen.size())
+		# A reshuffled pass never restarts the track that just ended.
+		var last: String = music.stream.resource_path
+		music._play_next()
+		_check(music.stream.resource_path != last, "reshuffled pass restarted %s" % last.get_file())
+	world.queue_free()
+	await process_frame
+	# Title scene: unchanged — its own player still autoplays the dark track.
+	var title: Node = load("res://src/title_screen.tscn").instantiate()
+	root.add_child(title)
+	await process_frame
+	var title_music: AudioStreamPlayer = title.get_node("AudioStreamPlayer")
+	if _check(title_music != null, "title scene lost its AudioStreamPlayer"):
+		_check(title_music.autoplay, "title player no longer autoplays")
+		_check(title_music.stream != null and title_music.stream.resource_path.ends_with("audiocopper-dark-571483.mp3"),
+				"title player lost its dark track")
+	title.queue_free()
 	await process_frame
 
 
