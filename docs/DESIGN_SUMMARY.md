@@ -35,7 +35,7 @@ Proposed: the loop needs a reason to jump and a way to recover fuel (e.g. visiti
 - **Pathfinding:** BFS per ship at the start of every turn (`Pathfinder.find_path`, all hops cost 1), in ship id order, so ships stalled behind movers proceed next turn. "No route" is permanent (static galaxy).
 - **Rejected orders:** off-galaxy, asteroid, occupied, routeless, or the ship is queued to warp — rejected at order time with a message.
 - **Fuel:** each tile moved burns the ship's engines' FUEL_PER_TILE (10 for both engine types) out of that ship's own tank; ships with no engines burn nothing.
-- **Camera:** follows the last selected ship smoothly; mouse wheel zooms.
+- **Camera:** follows the last selected ship smoothly; mouse wheel and two-finger pinch zoom (anchored on the pinch midpoint, clamped to 0.5×–4×). Map taps fire on finger lift (cancelled if the finger moves past the tap slop or a second finger starts a pinch); mouse clicks still fire on press.
 
 ## 6. Fuel
 - Starting fuel 200 per ship; placing the fleet at its starts is free.
