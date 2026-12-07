@@ -56,6 +56,13 @@ var _watchdog_gen := 0  # bumped per armed watchdog; makes stale timers no-ops
 
 # _initialize (not _init) so the scene tree is running and tests can await frames.
 func _initialize() -> void:
+	# The save file is redirected for the whole suite: the world saves at the
+	# end of every turn, and no test may ever touch the real
+	# user://savegame.json. A stale file from a crashed run is removed first.
+	var savegame: Variant = root.get_node("SaveGame")
+	savegame.save_path = "user://test_savegame.json"
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(savegame.save_path))
+
 	var user_args := OS.get_cmdline_user_args()
 	var update_golden := "--update-golden" in user_args
 	var tests := _tests(update_golden)
@@ -123,6 +130,11 @@ func _tests(update_golden: bool) -> Array:
 		["settings: the music checkbox pauses and resumes the world music", _test_music_setting],
 		["settings: the music setting persists between sessions", _test_settings_persist],
 		["title: the title track stays off while music is disabled", _test_title_music_off],
+		["save: the end of each turn saves the game state", _test_save_at_end_of_turn],
+		["save: the fleet, galaxies, fog and selection round-trip", _test_save_round_trip],
+		["save: a queued warp survives the round trip", _test_save_warp_round_trip],
+		["title: Exit, New Game and Continue; Continue is disabled without a save", _test_title_continue_buttons],
+		["save: the in-game menu's Exit Game button saves and quits", _test_exit_game_saves],
 		["world: sfx play on on-screen moves and warp animations", _test_sfx],
 		["world: clicking a tile selects its system and opens the info panel", _test_world_click_selects_and_opens_panel],
 		["camera: two-finger pinch zooms anchored on the midpoint, clamped", _test_pinch_zoom],
@@ -1650,6 +1662,249 @@ func _test_title_music_off() -> void:
 	await process_frame
 	settings.config_path = "user://settings.cfg"
 	DirAccess.remove_absolute(ProjectSettings.globalize_path("user://test_settings_title.cfg"))
+
+
+# ---------------------------------------------------------------- save / load
+
+## The SaveGame autoload node. Autoload identifiers do not resolve in this
+## -s-compiled script (see _settings()); the suite redirects its save path in
+## _initialize() so no test ever touches the real save file.
+func _savegame() -> Variant:
+	return root.get_node("SaveGame")
+
+
+## The explored hexes of one galaxy, as an axial -> true dictionary.
+func _explored_set(gm, galaxy_id: int) -> Dictionary:
+	var out := {}
+	var systems: Dictionary = gm.galaxies[galaxy_id]["systems"]
+	for axial in systems:
+		if systems[axial].explored:
+			out[axial] = true
+	return out
+
+
+## The visited hexes of one galaxy, as an axial -> true dictionary.
+func _visited_set(gm, galaxy_id: int) -> Dictionary:
+	var out := {}
+	var systems: Dictionary = gm.galaxies[galaxy_id]["systems"]
+	for axial in systems:
+		if systems[axial].visited:
+			out[axial] = true
+	return out
+
+
+## The hexes currently in sight in one galaxy, as an axial -> true dictionary.
+func _visible_set(gm, galaxy_id: int) -> Dictionary:
+	var out := {}
+	var systems: Dictionary = gm.galaxies[galaxy_id]["systems"]
+	for axial in systems:
+		if gm.fog_at_axial(axial, galaxy_id) == gm.Fog.VISIBLE:
+			out[axial] = true
+	return out
+
+
+func _test_save_at_end_of_turn() -> void:
+	# The game saves at the end of every turn: the save file appears after
+	# the first ended turn and holds the fleet's new state (positions, fuel,
+	# the order still in flight) plus the galaxy flags, ready for the next
+	# session.
+	var savegame: Variant = _savegame()
+	var world: Node = await _make_world()
+	_check(not savegame.save_exists(), "the save file should not exist before the first turn ends")
+	world.select_ship(world.ships[0])
+	var target := Vector2i(10, -5)
+	world._on_move_here_pressed(target)
+	world._on_end_turn_pressed()
+	await process_frame
+	if not _check(savegame.save_exists(), "no save file after the turn ended"):
+		world.queue_free()
+		await process_frame
+		return
+	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(savegame.save_path))
+	if not _check(parsed is Dictionary, "the save file is not a JSON object"):
+		world.queue_free()
+		await process_frame
+		return
+	_check(int(parsed["version"]) == 1, "save version is %s, expected 1" % [parsed.get("version")])
+	_check(int(parsed["galaxy_seed"]) == 42 and int(parsed["galaxy_count"]) == 2,
+			"saved galaxy seed/count %s/%s, expected 42/2" % [parsed.get("galaxy_seed"), parsed.get("galaxy_count")])
+	_check(parsed["galaxies"].has("0") and parsed["galaxies"].has("1"), "both galaxies should be saved")
+	_check(int(parsed["selected_ship"]) == 0, "saved selection is %s, expected ship 0" % [parsed.get("selected_ship")])
+	_check(int(parsed["active_galaxy_id"]) == 0, "saved active galaxy is %s, expected 0" % [parsed.get("active_galaxy_id")])
+	var ship_rec: Dictionary = parsed["ships"][0]
+	_check(int(ship_rec["id"]) == 0 and str(ship_rec["name"]) == "Ship 1", "saved ship 0 is %s" % [ship_rec])
+	_check(str(ship_rec["hull_type"]) == "cruiser", "saved hull_type is %s, expected cruiser" % [ship_rec.get("hull_type")])
+	_check(int(ship_rec["fuel"]) == world.ships[0].fuel, "saved fuel %s does not match %d" % [ship_rec["fuel"], world.ships[0].fuel])
+	_check(Vector2i(int(ship_rec["hex"][0]), int(ship_rec["hex"][1])) == world.ships[0].hex,
+			"saved hex %s does not match the moved ship %s" % [ship_rec["hex"], world.ships[0].hex])
+	_check(Vector2i(int(ship_rec["standing_order"][0]), int(ship_rec["standing_order"][1])) == target,
+			"saved order %s does not match %s (still in flight)" % [ship_rec["standing_order"], target])
+	var visited: Array = parsed["galaxies"]["0"]["visited"]
+	# The save stores axial coordinates (the systems dict's keys), not tiles.
+	var ship_axial := HexCoords.tile_to_axial(world.ships[0].hex)
+	var found := false
+	for pair in visited:
+		if int(pair[0]) == ship_axial.x and int(pair[1]) == ship_axial.y:
+			found = true
+			break
+	_check(found, "the ship's new hex (axial %s) is not in the saved visited list" % [ship_axial])
+	var explored: Array = parsed["galaxies"]["0"]["explored"]
+	_check(explored.size() > 0, "nothing is marked explored in the save")
+	world.queue_free()
+	await process_frame
+
+
+func _test_save_round_trip() -> void:
+	# A played game survives the round trip through the save file: the fleet
+	# (positions, fuel, orders, loadouts), the selection, the active galaxy
+	# and every galaxy's explored/visited/visible fog come back identical.
+	var savegame: Variant = _savegame()
+	var world: Node = await _make_world()
+	# Play a turn: ship 1 moves toward (10, -5) (its order stays in flight);
+	# ship 2 (selected, galaxy 1) gets an order of its own, so the save holds
+	# a non-default selection and a moved ship.
+	world.select_ship(world.ships[0])
+	world._on_move_here_pressed(Vector2i(10, -5))
+	world.select_ship(world.ships[1])
+	var t2: Vector2i = _find_target(world, 1, 2)
+	_check(t2 != Vector2i.MIN, "fixture: no valid target for ship 2")
+	world._on_move_here_pressed(t2)
+	world._on_end_turn_pressed()
+	await process_frame
+	# Snapshot world A's state before it goes away.
+	var gm_a = world.get_node("GalaxyManager")
+	var a := {
+		"hexes": [world.ships[0].hex, world.ships[1].hex],
+		"fuel": [world.ships[0].fuel, world.ships[1].fuel],
+		"orders": [world.ships[0].standing_order, world.ships[1].standing_order],
+		"sel_idx": world.ships.find(world.selected_ship),
+		"focus_idx": world.ships.find(world.focus_ship),
+		"active": gm_a.active_galaxy_id,
+		"explored": [_explored_set(gm_a, 0), _explored_set(gm_a, 1)],
+		"visited": [_visited_set(gm_a, 0), _visited_set(gm_a, 1)],
+		"visible": [_visible_set(gm_a, 0), _visible_set(gm_a, 1)],
+	}
+	world.queue_free()
+	await process_frame
+
+	# Continue: the title screen's flow — read the save, start the world.
+	_check(savegame.continue_game(), "the save could not be read back")
+	var world2: Node = await _make_world()
+	var gm_b = world2.get_node("GalaxyManager")
+	if not _check(world2.ships.size() == 2, "the loaded fleet has %d ships, expected 2" % world2.ships.size()):
+		world2.queue_free()
+		await process_frame
+		return
+	_check(savegame.loaded_state.is_empty(), "the world did not consume the loaded state")
+	for i in world2.ships.size():
+		_check(world2.ships[i].hex == a["hexes"][i], "ship %d at %s, expected %s" % [i, world2.ships[i].hex, a["hexes"][i]])
+		_check(world2.ships[i].fuel == a["fuel"][i], "ship %d fuel %d, expected %d" % [i, world2.ships[i].fuel, a["fuel"][i]])
+		_check(world2.ships[i].standing_order == a["orders"][i], "ship %d order %s, expected %s" % [i, world2.ships[i].standing_order, a["orders"][i]])
+	_check(world2.ships.find(world2.selected_ship) == a["sel_idx"], "selected ship is %d, expected %d" % [world2.ships.find(world2.selected_ship), a["sel_idx"]])
+	_check(world2.ships.find(world2.focus_ship) == a["focus_idx"], "focus ship is %d, expected %d" % [world2.ships.find(world2.focus_ship), a["focus_idx"]])
+	_check(gm_b.active_galaxy_id == a["active"], "active galaxy is %d, expected %d" % [gm_b.active_galaxy_id, a["active"]])
+	for gid in [0, 1]:
+		_check(_explored_set(gm_b, gid) == a["explored"][gid], "galaxy %d explored set differs" % gid)
+		_check(_visited_set(gm_b, gid) == a["visited"][gid], "galaxy %d visited set differs" % gid)
+		_check(_visible_set(gm_b, gid) == a["visible"][gid], "galaxy %d visible set differs" % gid)
+	# The loadouts survive too: ship 1 keeps its sensor + warp drive, ship 2
+	# stays a scout.
+	_check(int(world2.ships[0].components.get(&"sensor", 0)) == 1, "ship 1 lost its sensor")
+	_check(world2.ships[0].has_warp_drive(), "ship 1 lost its warp drive")
+	_check(world2.ships[1].hull_type == &"scout", "ship 2 hull_type is %s, expected scout" % [world2.ships[1].hull_type])
+	world2.queue_free()
+	await process_frame
+
+
+func _test_save_warp_round_trip() -> void:
+	# A queued warp is part of the save: exiting mid-turn (the menu's Exit
+	# Game button saves before quitting) keeps the warp queued, and the
+	# loaded world resolves it at the next end of turn.
+	var savegame: Variant = _savegame()
+	var world: Node = await _make_world()
+	world.warp_focus_ship()
+	_check(world.ships[0].warping, "fixture: the warp was not queued")
+	world.save_game()
+	_check(savegame.save_exists(), "the mid-turn save was not written")
+	world.queue_free()
+	await process_frame
+	_check(savegame.continue_game(), "the save could not be read back")
+	var world2: Node = await _make_world()
+	_check(world2.ships[0].warping, "the queued warp did not survive the round trip")
+	_check(world2.ships[0].standing_order == null, "the warp should have cleared the standing order")
+	world2.queue_free()
+	await process_frame
+
+
+func _test_title_continue_buttons() -> void:
+	# The title screen offers EXIT, NEW GAME and CONTINUE; Continue is only
+	# enabled once a save exists (disabled on a fresh install), and the other
+	# two are always available.
+	var savegame: Variant = _savegame()
+	# No save: Continue disabled.
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(savegame.save_path))
+	var title: Node = load("res://src/title_screen.tscn").instantiate()
+	root.add_child(title)
+	await process_frame
+	var vbox: VBoxContainer = title.get_node("VBoxContainer")
+	var exit_button: MenuButton = vbox.get_node("ExitButton")
+	var start_button: MenuButton = vbox.get_node("StartButton")
+	var continue_button: MenuButton = vbox.get_node("ContinueButton")
+	if not _check(exit_button != null and start_button != null and continue_button != null,
+			"the title screen lost its buttons"):
+		title.queue_free()
+		await process_frame
+		return
+	_check(exit_button.text == "EXIT", "the exit button reads '%s'" % exit_button.text)
+	_check(start_button.text == "NEW GAME", "the new game button reads '%s'" % start_button.text)
+	_check(continue_button.text == "CONTINUE", "the continue button reads '%s'" % continue_button.text)
+	_check(continue_button.disabled, "Continue should be disabled without a save")
+	title.queue_free()
+	await process_frame
+	# A save exists: Continue enabled.
+	savegame.save_game({"version": 1})
+	title = load("res://src/title_screen.tscn").instantiate()
+	root.add_child(title)
+	await process_frame
+	continue_button = title.get_node("VBoxContainer/ContinueButton")
+	_check(continue_button != null and not continue_button.disabled, "Continue should be enabled with a save")
+	title.queue_free()
+	await process_frame
+
+
+func _test_exit_game_saves() -> void:
+	# The in-game menu's Exit Game button saves the game and closes it. The
+	# quit itself is not exercised here (it would end the test process): the
+	# button, its signal, the world's handler wiring and the save it triggers
+	# are checked instead.
+	var savegame: Variant = _savegame()
+	var world: Node = await _make_world()
+	var game_menu: Control = world.get_node("hud_CanvasLayer/GameMenu")
+	var exit_button: Button = game_menu.find_child("ExitButton", true, false)
+	if not _check(exit_button != null and exit_button.text == "Exit Game", "the main menu has no Exit Game button"):
+		world.queue_free()
+		await process_frame
+		return
+	_check(game_menu.exit_pressed.is_connected(world._on_exit_game_pressed),
+			"the world does not handle the menu's exit_pressed signal")
+	# The button emits the signal. Pressed on a standalone menu: the world's
+	# handler would quit the process, so the button is not pressed there.
+	var standalone: Control = load("res://src/ui/game_menu.tscn").instantiate()
+	root.add_child(standalone)
+	await process_frame
+	var emitted := []
+	standalone.exit_pressed.connect(func(): emitted.append(true))
+	var btn: Button = standalone.find_child("ExitButton", true, false)
+	btn.pressed.emit()
+	_check(emitted.size() == 1, "the Exit Game button did not emit exit_pressed")
+	standalone.queue_free()
+	await process_frame
+	# The world's save path writes the file (the same call the exit handler
+	# makes before quitting).
+	world.save_game()
+	_check(savegame.save_exists(), "save_game() did not write the save file")
+	world.queue_free()
+	await process_frame
 
 
 func _test_sfx() -> void:
