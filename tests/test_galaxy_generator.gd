@@ -118,6 +118,11 @@ func _tests(update_golden: bool) -> Array:
 		["world: map cells are exactly the galaxy", _test_world_cells_match_galaxy],
 		["world: background clip matches the galaxy", _test_background_clip_synced],
 		["world: music cycles the royalty-free tracks shuffled, full volume", _test_world_music],
+		["menu: the Menu button opens the menu and Settings swaps to the settings menu", _test_game_menu],
+		["menu: the Menu button sits top-right and the system panel opens below it", _test_menu_button_layout],
+		["settings: the music checkbox pauses and resumes the world music", _test_music_setting],
+		["settings: the music setting persists between sessions", _test_settings_persist],
+		["title: the title track stays off while music is disabled", _test_title_music_off],
 		["world: sfx play on on-screen moves and warp animations", _test_sfx],
 		["world: clicking a tile selects its system and opens the info panel", _test_world_click_selects_and_opens_panel],
 		["camera: two-finger pinch zooms anchored on the midpoint, clamped", _test_pinch_zoom],
@@ -1441,6 +1446,210 @@ func _test_world_music() -> void:
 				"title player lost its dark track")
 	title.queue_free()
 	await process_frame
+
+
+# ---------------------------------------------------------------- menu & settings
+
+## The Settings autoload node. Autoload identifiers (Settings.music_enabled)
+## do not resolve in this script: it is compiled with -s at startup, before
+## the engine registers the autoload singletons, so the singleton is fetched
+## from the tree instead. Scene scripts (world_music.gd, settings_menu.gd)
+## compile later and use the identifier normally.
+func _settings() -> Variant:
+	return root.get_node("Settings")
+
+
+func _test_game_menu() -> void:
+	# The Menu button (top right) opens the main menu; its Settings button
+	# trades the menu for the settings menu; Esc (or ×) closes the settings
+	# menu back to the main menu, and Esc (or ×) closes the main menu to the
+	# world. Only one of the two menus is ever visible.
+	var world: Node = await _make_world()
+	var menu_button: Button = world.get_node("hud_CanvasLayer/MenuButton")
+	var game_menu: Control = world.get_node("hud_CanvasLayer/GameMenu")
+	var settings_menu: Control = world.get_node("hud_CanvasLayer/SettingsMenu")
+	if not _check(menu_button != null and game_menu != null and settings_menu != null,
+			"the world lost its menu nodes"):
+		world.queue_free()
+		await process_frame
+		return
+	_check(not game_menu.visible and not settings_menu.visible, "both menus should start hidden")
+
+	menu_button.pressed.emit()
+	_check(game_menu.visible and not settings_menu.visible, "the Menu button did not open the main menu")
+
+	var settings_button: Button = game_menu.find_child("SettingsButton", true, false)
+	if not _check(settings_button != null and settings_button.text == "Settings",
+			"the main menu has no Settings button"):
+		world.queue_free()
+		await process_frame
+		return
+	settings_button.pressed.emit()
+	_check(settings_menu.visible and not game_menu.visible, "Settings did not swap to the settings menu")
+
+	# Esc closes the settings menu, which reopens the main menu behind it.
+	var esc := InputEventKey.new()
+	esc.keycode = KEY_ESCAPE
+	esc.physical_keycode = KEY_ESCAPE
+	esc.pressed = true
+	root.push_input(esc)
+	await process_frame
+	_check(not settings_menu.visible and game_menu.visible,
+			"Esc did not return from the settings menu to the main menu")
+
+	# A second Esc closes the main menu to the world.
+	root.push_input(esc)
+	await process_frame
+	_check(not game_menu.visible, "Esc did not close the main menu")
+
+	# The × button closes the main menu too.
+	menu_button.pressed.emit()
+	var close_button: Button = game_menu.find_child("CloseButton", true, false)
+	if _check(close_button != null, "the main menu has no close button"):
+		close_button.pressed.emit()
+		_check(not game_menu.visible, "the × button did not close the main menu")
+	world.queue_free()
+	await process_frame
+
+
+func _test_menu_button_layout() -> void:
+	# The Menu button matches the Fleet/Next Ship buttons (240x120) and sits
+	# 20px from the top-right corner; the system info panel opens below it,
+	# clear of the button (the panel used to own that whole corner).
+	var world: Node = await _make_world()
+	var menu_button: Button = world.get_node("hud_CanvasLayer/MenuButton")
+	var fleet_button: Button = world.get_node("hud_CanvasLayer/FleetButton")
+	var next_ship_button: Button = world.get_node("hud_CanvasLayer/NextShipButton")
+	var panel: Control = world.get_node("hud_CanvasLayer/SystemInfoPanel")
+	_check(menu_button.size == Vector2(240.0, 120.0), "the Menu button is %s, expected 240x120" % menu_button.size)
+	_check(menu_button.size == fleet_button.size and menu_button.size == next_ship_button.size,
+			"the Menu button %s differs from Fleet %s / Next Ship %s" % [menu_button.size, fleet_button.size, next_ship_button.size])
+	var menu_rect := menu_button.get_global_rect()
+	var vp_size: Vector2 = menu_button.get_viewport().get_visible_rect().size
+	_check(menu_rect.position.y == 20.0 and menu_rect.position.x == vp_size.x - 260.0,
+			"the Menu button is at %s, expected the top-right corner (x %s, y 20) on a %s wide viewport" % [menu_rect.position, vp_size.x - 260.0, vp_size.x])
+
+	# Open the system panel on a hex in sight: it must clear the button.
+	var edge := HexCoords.axial_to_tile(HexCoords.tile_to_axial(world.current_hex) + Vector2i(0, 3))
+	world._on_tile_clicked(edge)
+	await process_frame
+	_check(panel.visible, "the system panel did not open")
+	var panel_rect := panel.get_global_rect()
+	_check(not panel_rect.intersects(menu_rect),
+			"the system panel %s overlaps the Menu button %s" % [panel_rect, menu_rect])
+	_check(panel_rect.position.y >= menu_rect.end.y,
+			"the system panel top %s is not below the Menu button bottom %s" % [panel_rect.position.y, menu_rect.end.y])
+	world.queue_free()
+	await process_frame
+
+
+func _test_music_setting() -> void:
+	# The settings menu's Music checkbox drives the Settings autoload, which
+	# pauses and resumes the world music: unchecking stops playback (keeping
+	# the track), re-checking resumes it, and a world loaded while music is
+	# off stays silent until the checkbox turns it back on. The config is
+	# redirected to a temp file so the real settings file is never touched.
+	# (The autoload is fetched from the tree: autoload identifiers do not
+	# resolve in this -s-compiled script — see _settings().)
+	var settings: Variant = _settings()
+	var tmp_path := "user://test_settings_music.cfg"
+	settings.config_path = tmp_path
+	settings.set_music_enabled(true)
+	var world: Node = await _make_world()
+	var music: AudioStreamPlayer = world.get_node("WorldMusic")
+	var settings_menu: Control = world.get_node("hud_CanvasLayer/SettingsMenu")
+	var box: CheckBox = settings_menu.find_child("MusicCheck", true, false)
+	if not _check(music != null and box != null, "the world lost its music player or the settings menu its checkbox"):
+		world.queue_free()
+		await process_frame
+		return
+	if _check(music.playing, "WorldMusic should play while music is on"):
+		settings_menu.open()
+		_check(box.button_pressed, "the checkbox should start checked while music is on")
+		box.button_pressed = false
+		_check(not music.playing, "unchecking Music should stop the world music")
+		_check(not settings.music_enabled, "unchecking Music should clear the setting")
+		box.button_pressed = true
+		_check(music.playing, "re-checking Music should resume the world music")
+		_check(settings.music_enabled, "re-checking Music should set the setting")
+		settings_menu.close()
+	world.queue_free()
+	await process_frame
+
+	# A world loaded while music is off stays silent, the checkbox starts
+	# unchecked, and enabling music from there starts the playlist.
+	settings.set_music_enabled(false)
+	var world2: Node = await _make_world()
+	var music2: AudioStreamPlayer = world2.get_node("WorldMusic")
+	if _check(not music2.playing, "WorldMusic should stay off when music is off at load"):
+		var settings_menu2: Control = world2.get_node("hud_CanvasLayer/SettingsMenu")
+		settings_menu2.open()
+		var box2: CheckBox = settings_menu2.find_child("MusicCheck", true, false)
+		_check(not box2.button_pressed, "the checkbox should start unchecked while music is off")
+		box2.button_pressed = true
+		_check(music2.playing, "enabling music should start the playlist")
+		settings_menu2.close()
+	world2.queue_free()
+	await process_frame
+	settings.set_music_enabled(true)
+	settings.config_path = "user://settings.cfg"
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(tmp_path))
+
+
+func _test_settings_persist() -> void:
+	# The Settings autoload persists music_enabled to its config file: a fresh
+	# instance (the next launch) reads the saved value back, and a missing
+	# file keeps the default (on). (The autoload is fetched from the tree:
+	# autoload identifiers do not resolve in this -s-compiled script.)
+	var settings: Variant = _settings()
+	var tmp_path := "user://test_settings_persist.cfg"
+	settings.config_path = tmp_path
+	settings.set_music_enabled(false)
+	var fresh: Node = load("res://scripts/settings.gd").new()
+	fresh.config_path = tmp_path
+	fresh._load()
+	_check(fresh.music_enabled == false, "a fresh session read music back as %s, expected off" % fresh.music_enabled)
+	fresh.set_music_enabled(true)
+	_check(fresh.music_enabled, "set_music_enabled(true) did not update the value")
+	# A missing config file keeps the default.
+	var fresh2: Node = load("res://scripts/settings.gd").new()
+	fresh2.config_path = "user://test_settings_missing.cfg"
+	fresh2._load()
+	_check(fresh2.music_enabled, "a missing config should default music to on")
+	fresh.free()
+	fresh2.free()
+	# Restore.
+	settings.set_music_enabled(true)
+	settings.config_path = "user://settings.cfg"
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(tmp_path))
+
+
+func _test_title_music_off() -> void:
+	# The settings autoload mutes all music: the title track stays off while
+	# the setting is off, and autoplays normally when it is on. (Config
+	# redirected so the real settings file is never touched; the autoload is
+	# fetched from the tree — autoload identifiers do not resolve in this
+	# -s-compiled script.)
+	var settings: Variant = _settings()
+	settings.config_path = "user://test_settings_title.cfg"
+	settings.set_music_enabled(false)
+	var title: Node = load("res://src/title_screen.tscn").instantiate()
+	root.add_child(title)
+	await process_frame
+	var player: AudioStreamPlayer = title.get_node("AudioStreamPlayer")
+	_check(not player.playing, "the title track should stay off while music is disabled")
+	title.queue_free()
+	await process_frame
+	settings.set_music_enabled(true)
+	title = load("res://src/title_screen.tscn").instantiate()
+	root.add_child(title)
+	await process_frame
+	player = title.get_node("AudioStreamPlayer")
+	_check(player.playing, "the title track should autoplay while music is enabled")
+	title.queue_free()
+	await process_frame
+	settings.config_path = "user://settings.cfg"
+	DirAccess.remove_absolute(ProjectSettings.globalize_path("user://test_settings_title.cfg"))
 
 
 func _test_sfx() -> void:

@@ -1,7 +1,8 @@
 # world_music.gd
 # World-scene background music: cycles through the royalty-free tracks,
 # shuffled without repeats within a pass, at full volume, forever; a
-# reshuffled pass never restarts the track that just ended.
+# reshuffled pass never restarts the track that just ended. Muted while the
+# Settings autoload's music_enabled is off (the settings menu's checkbox).
 #
 # The tracks are assigned in the scene (the `tracks` array, one entry per
 # royalty-free MP3), NOT discovered at runtime: exported games ship only
@@ -26,8 +27,28 @@ func _ready() -> void:
 		push_warning("WorldMusic: no tracks assigned in the scene")
 		return
 	_shuffle()
-	_play_current()
+	# The settings autoload mutes all music: stay silent when it is off (the
+	# playlist is still shuffled, so enabling music mid-game starts a track).
+	if Settings.music_enabled:
+		_play_current()
 	finished.connect(_play_next)
+	Settings.music_enabled_changed.connect(_on_music_enabled_changed)
+
+
+## The settings checkbox flipped: pause the player while off, and resume the
+## track when back on (or start the playlist if music was off at load, when
+## no track ever got going). AudioStreamPlayer has no pause(): stream_paused
+## holds the playback position, and resuming means unpausing and playing in
+## the same frame (unpausing on its own does not restart playback).
+func _on_music_enabled_changed(enabled: bool) -> void:
+	if enabled:
+		if stream == null:
+			_play_current()
+		else:
+			stream_paused = false
+			play()
+	else:
+		stream_paused = true
 
 
 func _shuffle() -> void:
