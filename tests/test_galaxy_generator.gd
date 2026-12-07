@@ -1356,9 +1356,9 @@ func _test_selected_ship_hex_highlight() -> void:
 	var map: HexMap = world.get_node("hex_map")
 	_check(map._ship_tile == world.ships[0].hex, "ship 1's hex not highlighted at start: %s vs %s" % [map._ship_tile, world.ships[0].hex])
 
-	# Following the selection: ship 2 lives in galaxy 2, so selecting it
-	# switches the map and highlights its hex; selecting ship 1 back restores
-	# the highlight.
+	# Following the selection: ship 2 starts two hexes east in the same galaxy,
+	# so selecting it highlights its hex (the map stays put); selecting ship 1
+	# back restores the highlight.
 	world.select_ship(world.ships[1])
 	_check(map._ship_tile == world.ships[1].hex, "highlight did not follow the selection to ship 2")
 	world.select_ship(world.ships[0])
@@ -1764,7 +1764,7 @@ func _test_save_round_trip() -> void:
 	var savegame: Variant = _savegame()
 	var world: Node = await _make_world()
 	# Play a turn: ship 1 moves toward (10, -5) (its order stays in flight);
-	# ship 2 (selected, galaxy 1) gets an order of its own, so the save holds
+	# ship 2 (selected) gets an order of its own, so the save holds
 	# a non-default selection and a moved ship.
 	world.select_ship(world.ships[0])
 	world._on_move_here_pressed(Vector2i(10, -5))
@@ -1975,10 +1975,13 @@ func _test_sfx() -> void:
 	world._on_end_turn_pressed()
 	_check(engine_sfx.playing, "the engine sound should play when an on-screen ship moves")
 
-	# An off-screen ship's move stays silent: ship 2 (galaxy 1) gets an order,
-	# the view switches back to galaxy 0, and the turn ends.
+	# An off-screen ship's move stays silent: the shipped roster keeps both
+	# ships in galaxy 0, so ship 2 is moved to galaxy 1 (its old split start)
+	# and ordered there; the view switches back to galaxy 0 and the turn ends.
 	engine_sfx.stop()
 	world._clear_standing_order(world.ships[0])
+	world.ships[1].galaxy_id = 1
+	world.ships[1].hex = Vector2i(12, 1)
 	world.select_ship(world.ships[1])
 	var t2: Vector2i = _find_target(world, 1, 2)
 	_check(t2 != Vector2i.MIN, "fixture: no valid target for ship 2")
@@ -2143,16 +2146,16 @@ func _test_world_marks_visited() -> void:
 	var gm = world.get_node("GalaxyManager")
 	var start: Vector2i = world.current_hex
 	_check(gm.get_system_at(start, 0).visited, "starting hex %s not visited" % [start])
-	_check(gm.get_system_at(world.ships[1].hex, 1).visited, "second ship's starting hex not visited in its own galaxy")
-	_check(_count_visited(gm.galaxies[0]) == 1, "%d visited in galaxy 0 at start, expected 1 (ship 1's start)" % _count_visited(gm.galaxies[0]))
-	_check(_count_visited(gm.galaxies[1]) == 1, "%d visited in galaxy 1 at start, expected 1 (ship 2's start)" % _count_visited(gm.galaxies[1]))
+	_check(gm.get_system_at(world.ships[1].hex, 0).visited, "second ship's starting hex not visited in galaxy 0")
+	_check(_count_visited(gm.galaxies[0]) == 2, "%d visited in galaxy 0 at start, expected 2 (ship 1's and ship 2's starts)" % _count_visited(gm.galaxies[0]))
+	_check(_count_visited(gm.galaxies[1]) == 0, "%d visited in galaxy 1 at start, expected 0 (no ship starts there)" % _count_visited(gm.galaxies[1]))
 
 	await _press_move("move_north", world)
 	var moved_to: Vector2i = world.current_hex
 	if _check(moved_to == start + Vector2i(0, -1), "move_north went from %s to %s" % [start, moved_to]):
 		_check(gm.get_system_at(moved_to, 0).visited and gm.get_system_at(moved_to, 0).explored, "hex %s not marked after moving there" % [moved_to])
-		_check(_count_visited(gm.galaxies[0]) == 2, "%d visited in galaxy 0 after one move, expected 2" % _count_visited(gm.galaxies[0]))
-		_check(_count_visited(gm.galaxies[1]) == 1, "%d visited in galaxy 1 after a galaxy-0 move, expected 1" % _count_visited(gm.galaxies[1]))
+		_check(_count_visited(gm.galaxies[0]) == 3, "%d visited in galaxy 0 after one move, expected 3" % _count_visited(gm.galaxies[0]))
+		_check(_count_visited(gm.galaxies[1]) == 0, "%d visited in galaxy 1 after a galaxy-0 move, expected 0" % _count_visited(gm.galaxies[1]))
 	world.queue_free()
 	await process_frame
 
@@ -2234,11 +2237,10 @@ func _test_fuel_harvester() -> void:
 	_check(world.ships[0].fuel_harvest_per_turn() == 10, "ship 1 should harvest 10/turn, got %d" % world.ships[0].fuel_harvest_per_turn())
 	_check(world.ships[1].fuel_harvest_per_turn() == 0, "ship 2 should harvest nothing, got %d" % world.ships[1].fuel_harvest_per_turn())
 
-	# A fuel-bearing star system in each ship's home galaxy (seed 42), looked
-	# up rather than pinned so a regenerated galaxy cannot break the fixture.
+	# A fuel-bearing star system in the home galaxy (seed 42), looked up rather
+	# than pinned so a regenerated galaxy cannot break the fixture.
 	var fuel_tile_0 := _find_fuel_tile(gm.galaxies[0]["systems"])
-	var fuel_tile_1 := _find_fuel_tile(gm.galaxies[1]["systems"])
-	if not _check(fuel_tile_0 != Vector2i.MIN and fuel_tile_1 != Vector2i.MIN, "fixture: both galaxies should hold a fuel tile"):
+	if not _check(fuel_tile_0 != Vector2i.MIN, "fixture: the galaxy should hold a fuel tile"):
 		world.queue_free()
 		await process_frame
 		return
@@ -2262,10 +2264,10 @@ func _test_fuel_harvester() -> void:
 	await process_frame
 	_check(ship1.fuel == 200, "the harvest should clamp to capacity: %d, expected 200" % ship1.fuel)
 
-	# Ship 2 (no harvester) stands on the galaxy-1 fuel tile with a damaged
-	# tank: nothing is collected.
+	# Ship 2 (no harvester) stands on the same fuel tile with a damaged tank:
+	# nothing is collected.
 	var ship2: Ship = world.ships[1]
-	ship2.hex = fuel_tile_1
+	ship2.hex = fuel_tile_0
 	ship2.fuel = 10
 	world._on_end_turn_pressed()
 	await process_frame
@@ -2308,22 +2310,26 @@ func _test_sight_initial() -> void:
 	var gm = world.get_node("GalaxyManager")
 	# Fleet sight is per ship: each ship's own sight_radius() disc (1 + its
 	# SENSOR sum) is visible only in its own galaxy, and each galaxy's explored
-	# flags come only from the ships in it. Seed 42 fixtures: ship 1 (one
-	# sensor, radius 3) in galaxy 0, ship 2 (no components, radius 1) in galaxy
-	# 1, and both discs sit fully inside the map.
-	for i in world.ships.size():
-		var s: Ship = world.ships[i]
-		var center := HexCoords.tile_to_axial(s.hex)
-		var radius: int = s.sight_radius()
-		var galaxy: Dictionary = gm.galaxies[s.galaxy_id]
+	# flags come only from the ships in it. Seed 42 fixtures: both ships start
+	# in galaxy 0 — ship 1 (one sensor, radius 3) at (10, 5) and ship 2 (no
+	# components, radius 1) two hexes east — so galaxy 0's visible hexes are
+	# the union of the two discs, and both discs sit fully inside the map;
+	# galaxy 1 holds no ships, so it holds no sight at all.
+	for gid in [0, 1]:
+		var galaxy: Dictionary = gm.galaxies[gid]
 		var bad := []
 		var visible := 0
 		var expected := 0
 		for axial in galaxy["systems"]:
-			var in_sight: bool = HexCoords.distance(center, axial) <= radius
+			var in_sight: bool = false
+			for i in world.ships.size():
+				var s: Ship = world.ships[i]
+				if s.galaxy_id == gid and HexCoords.distance(HexCoords.tile_to_axial(s.hex), axial) <= s.sight_radius():
+					in_sight = true
+					break
 			if in_sight:
 				expected += 1
-			var fog: int = gm.fog_at_axial(axial, s.galaxy_id)
+			var fog: int = gm.fog_at_axial(axial, gid)
 			var want: int = gm.Fog.VISIBLE if in_sight else gm.Fog.UNSEEN
 			if fog != want:
 				bad.append([axial, in_sight, fog])
@@ -2332,9 +2338,9 @@ func _test_sight_initial() -> void:
 				if not galaxy["systems"][axial].explored:
 					bad.append([axial, "visible but not explored"])
 			elif galaxy["systems"][axial].explored:
-				bad.append([axial, "explored outside the own-galaxy disc"])
-		_check(bad.is_empty(), "galaxy %d: wrong fog for %d hexes, first %s" % [s.galaxy_id, bad.size(), bad.slice(0, 3)])
-		_check(visible == expected, "galaxy %d: %d hexes visible, expected %d (ship %d's radius-%d disc)" % [s.galaxy_id, visible, expected, i + 1, radius])
+				bad.append([axial, "explored outside the own-galaxy discs"])
+		_check(bad.is_empty(), "galaxy %d: wrong fog for %d hexes, first %s" % [gid, bad.size(), bad.slice(0, 3)])
+		_check(visible == expected, "galaxy %d: %d hexes visible, expected %d (the union of its ships' discs)" % [gid, visible, expected])
 	# The shipped loadouts: ship 1's sensor gives radius 3, ship 2's empty
 	# loadout gives radius 1.
 	_check(world.ships[0].sight_radius() == 3 and world.ships[1].sight_radius() == 1,
@@ -2346,9 +2352,9 @@ func _test_sight_initial() -> void:
 func _test_sight_remembers() -> void:
 	var world: Node = await _make_world()
 	var gm = world.get_node("GalaxyManager")
-	# Ship 1 moves two hexes north in galaxy 0 (ship 2 is in galaxy 1 and
-	# never touches this galaxy's fog). The disc is ship 1's own radius (3:
-	# one sensor).
+	# Ship 1 moves two hexes north in galaxy 0. Ship 2 stays put two hexes
+	# east in the same galaxy, so its radius-1 disc stays visible too. The disc
+	# is ship 1's own radius (3: one sensor).
 	var start := HexCoords.tile_to_axial(world.current_hex)
 	await _press_move("move_north", world)
 	await _press_move("move_north", world)
@@ -2361,7 +2367,8 @@ func _test_sight_remembers() -> void:
 		var near_now: bool = HexCoords.distance(now, axial) <= radius
 		var seen_before: bool = HexCoords.distance(start, axial) <= radius
 		var mid: bool = HexCoords.distance(start + (now - start) / 2, axial) <= radius
-		var want: int = gm.Fog.VISIBLE if near_now else (gm.Fog.SEEN if (seen_before or mid) else gm.Fog.UNSEEN)
+		var other_disc: bool = HexCoords.distance(HexCoords.tile_to_axial(world.ships[1].hex), axial) <= world.ships[1].sight_radius()
+		var want: int = gm.Fog.VISIBLE if (near_now or other_disc) else (gm.Fog.SEEN if (seen_before or mid) else gm.Fog.UNSEEN)
 		var fog: int = gm.fog_at_axial(axial)
 		counts[fog] += 1
 		if fog != want:
@@ -2470,8 +2477,10 @@ func _test_sight_move_updates_own_disc() -> void:
 
 
 ## A ship with no sensors sees a radius-1 disc: its own hex and its six
-## neighbours, nothing further. Ship 2 of the shipped roster fits no
-## sensors, so galaxy 1's visible hexes are exactly that disc.
+## neighbours. Ship 2 of the shipped roster fits no sensors, so inside
+## galaxy 0's fleet sight its disc is that radius-1 ring — all seven hexes
+## visible — while a hex two steps out of it (outside ship 1's radius-3 disc
+## too) stays unseen.
 func _test_sight_sensorless_radius_one() -> void:
 	var world: Node = await _make_world()
 	var gm = world.get_node("GalaxyManager")
@@ -2480,12 +2489,12 @@ func _test_sight_sensorless_radius_one() -> void:
 	_check(s.sight_radius() == 1, "ship 2's sight radius should be 1, got %d" % s.sight_radius())
 	var own := HexCoords.tile_to_axial(s.hex)
 	var visible := []
-	for axial in gm.galaxies[1]["systems"]:
-		if gm.fog_at_axial(axial, 1) == gm.Fog.VISIBLE:
+	for axial in gm.galaxies[0]["systems"]:
+		if HexCoords.distance(own, axial) <= 1 and gm.fog_at_axial(axial, 0) == gm.Fog.VISIBLE:
 			visible.append(axial)
 	_check(visible.size() == 7 and visible.has(own),
 			"ship 2 should see exactly its radius-1 disc (7 hexes incl. %s), got %s" % [own, visible])
-	_check(gm.fog_at_axial(own + Vector2i(2, 0), 1) == gm.Fog.UNSEEN, "a hex 2 steps from ship 2 should be unseen")
+	_check(gm.fog_at_axial(own + Vector2i(2, 0), 0) == gm.Fog.UNSEEN, "a hex 2 steps from ship 2 should be unseen")
 	world.queue_free()
 	await process_frame
 
@@ -2574,10 +2583,10 @@ func _test_move_one_galaxy_leaves_the_other() -> void:
 
 
 # ---------------------------------------------------------------- fleet
-# Two ships start in different galaxies: orders, fuel and sight are per ship,
-# and the player selects which ship to order in the fleet menu. Seed 42
-# fixtures: ship 1 at tile (10, 5) (axial (10, 0)) in galaxy 0, ship 2 at
-# tile (12, 1) (axial (12, -5)) in galaxy 1.
+# Both ships start in galaxy 0, two hexes apart: orders, fuel and sight are
+# per ship, and the player selects which ship to order in the fleet menu.
+# Seed 42 fixtures: ship 1 at tile (10, 5) (axial (10, 0)), ship 2 at tile
+# (12, 6) (axial (12, 0)).
 
 ## A passable, unoccupied hex exactly `dist` steps from the ship in the
 ## ship's own galaxy, with a shortest route of exactly that length. The first
@@ -2619,9 +2628,11 @@ func _test_fleet_roster_starts() -> void:
 	var map: HexMap = world.get_node("hex_map")
 	_check(world.ships.size() == 2, "fleet has %d ships, expected 2" % world.ships.size())
 	_check(world.ships[0].hex == Vector2i(10, 5), "ship 1 at %s, expected (10, 5)" % [world.ships[0].hex])
-	_check(world.ships[1].hex == Vector2i(12, 1), "ship 2 at %s, expected (12, 1)" % [world.ships[1].hex])
+	_check(world.ships[1].hex == Vector2i(12, 6), "ship 2 at %s, expected (12, 6)" % [world.ships[1].hex])
 	_check(world.ships[0].galaxy_id == 0, "ship 1 in galaxy %d, expected 0" % world.ships[0].galaxy_id)
-	_check(world.ships[1].galaxy_id == 1, "ship 2 in galaxy %d, expected 1" % world.ships[1].galaxy_id)
+	_check(world.ships[1].galaxy_id == 0, "ship 2 in galaxy %d, expected 0" % world.ships[1].galaxy_id)
+	var gap: int = HexCoords.distance(HexCoords.tile_to_axial(world.ships[0].hex), HexCoords.tile_to_axial(world.ships[1].hex))
+	_check(gap == 2, "ship 2 starts %d hexes from ship 1, expected 2" % gap)
 	_check(world.ships[0].hex != world.ships[1].hex, "both ships start on the same hex")
 	_check(world.ship_nodes.size() == 2, "fleet has %d scene nodes, expected 2" % world.ship_nodes.size())
 	for i in world.ships.size():
@@ -2650,7 +2661,7 @@ func _test_fleet_menu() -> void:
 	_check((row0.get_child(0) as Label).text == "Ship 1  Galaxy 1 (10, 5)  IDLE",
 		"first row: '%s'" % (row0.get_child(0) as Label).text)
 	var row1: HBoxContainer = rows.get_child(1)
-	_check((row1.get_child(0) as Label).text == "Ship 2  Galaxy 2 (12, 1)  IDLE",
+	_check((row1.get_child(0) as Label).text == "Ship 2  Galaxy 1 (12, 6)  IDLE",
 		"second row: '%s'" % (row1.get_child(0) as Label).text)
 	(rows.get_child(1).get_child(1) as Button).pressed.emit()
 	_check(not menu.visible, "menu did not close on selection")
@@ -2700,7 +2711,7 @@ func _test_fleet_orders_and_display_follow_selection() -> void:
 
 	# Ship 2 gets its own order.
 	var t2 := _find_target(world, 1, 2)
-	_check(t2 != Vector2i.MIN, "fixture: no valid target for ship 2 in galaxy 1 (seed 42)")
+	_check(t2 != Vector2i.MIN, "fixture: no valid target for ship 2 in galaxy 0 (seed 42)")
 	world._on_move_here_pressed(t2)
 	_check(world.standing_order == t2, "ship 2's order not set to %s" % [t2])
 	_check(map._order_target == t2, "ship 2's order not highlighted")
@@ -2739,7 +2750,7 @@ func _test_fleet_fuel_gauge() -> void:
 	_check(int(bar.value) == world.ships[1].fuel, "gauge %s != ship 2 fuel %d" % [bar.value, world.ships[1].fuel])
 	_check(fuel_text.text == "30 / 30", "gauge text '%s', expected '30 / 30'" % fuel_text.text)
 	_check(bar.max_value == 30.0, "gauge max %s != ship 2 capacity 30" % bar.max_value)
-	_check(coords_label.text == "Galaxy 2  (12, 1)", "coords line '%s'" % coords_label.text)
+	_check(coords_label.text == "Galaxy 1  (12, 6)", "coords line '%s'" % coords_label.text)
 	# Deselecting keeps the focus (and the gauge) on the last selected ship.
 	world.select_ship(null)
 	await process_frame
@@ -2751,21 +2762,18 @@ func _test_fleet_fuel_gauge() -> void:
 
 
 func _test_fleet_order_to_occupied_hex_rejected() -> void:
-	# A ship blocks a hex only for ships in the same galaxy. The ships start
-	# in different galaxies; with ship 2 temporarily moved into galaxy 0 (its
-	# hex is the star system Alpha IV there), ship 1's order to that hex is
-	# rejected exactly as with the single galaxy.
+	# A ship blocks a hex only for ships in the same galaxy — and both ships
+	# start in galaxy 0, so ship 1's order to ship 2's hex is rejected from the
+	# start, exactly as with the single galaxy.
 	var world: Node = load("res://src/world.tscn").instantiate()
 	root.add_child(world)
 	await process_frame
 	world.select_ship(world.ships[0])
 	var start: Vector2i = world.ships[0].hex
 	var fuel_before: int = world.ships[0].fuel
-	_check(world.ships[1].galaxy_id == 1, "fixture: ship 2 should start in galaxy 1")
-	world.ships[1].galaxy_id = 0
+	_check(world.ships[0].galaxy_id == world.ships[1].galaxy_id, "fixture: both ships should start in the same galaxy")
 	world._on_move_here_pressed(world.ships[1].hex)
 	_check(world.standing_order == null, "order to ship 2's hex was accepted while both ships share a galaxy")
-	world.ships[1].galaxy_id = 1
 	world._on_end_turn_pressed()
 	await process_frame
 	_check(world.ships[0].hex == start, "ship 1 moved to %s without a valid order" % [world.ships[0].hex])
@@ -2782,37 +2790,36 @@ func _test_fleet_passability() -> void:
 	var a2 := HexCoords.tile_to_axial(world.ships[1].hex)
 	_check(world._passable_for_ship(world.ships[0], a1), "ship 1's own hex must stay passable to ship 1")
 	_check(world._passable_for_ship(world.ships[1], a2), "ship 2's own hex must stay passable to ship 2")
-	# The ships start in different galaxies, so neither blocks the other.
-	_check(world.ships[0].galaxy_id != world.ships[1].galaxy_id, "fixture: the ships should start in different galaxies")
-	_check(world._passable_for_ship(world.ships[0], a2), "ship 2's hex must not block ship 1 in another galaxy")
-	_check(world._passable_for_ship(world.ships[1], a1), "ship 1's hex must not block ship 2 in another galaxy")
-	# In the same galaxy a ship still blocks the other's hex.
-	world.ships[1].galaxy_id = 0
+	# The ships start in the same galaxy: each blocks the other's hex.
+	_check(world.ships[0].galaxy_id == world.ships[1].galaxy_id, "fixture: the ships should start in the same galaxy")
 	_check(not world._passable_for_ship(world.ships[0], a2), "ship 2's hex must block ship 1 in the same galaxy")
 	_check(not world._passable_for_ship(world.ships[1], a1), "ship 1's hex must block ship 2 in the same galaxy")
+	# In another galaxy a ship does not block: ship 2 moves to galaxy 1 (its
+	# old split start) and both hexes open up again.
+	world.ships[1].galaxy_id = 1
+	_check(world._passable_for_ship(world.ships[0], a2), "ship 2's hex must not block ship 1 in another galaxy")
+	_check(world._passable_for_ship(world.ships[1], a1), "ship 1's hex must not block ship 2 in another galaxy")
 	# Asteroid fields stay impassable for everyone (an asteroid field of galaxy
-	# 0, looked up rather than pinned; the same hex in galaxy 1 is empty, so
-	# ship 2's check uses the temporary galaxy swap).
+	# 0, looked up rather than pinned; both ships are back in galaxy 0 for it).
+	world.ships[1].galaxy_id = 0
 	var asteroid := _find_asteroid_axial(world.get_node("GalaxyManager").galaxy_data["systems"])
 	_check(asteroid != Vector2i.MIN, "fixture: galaxy 0 has no asteroid field")
 	_check(not world._passable_for_ship(world.ships[0], asteroid), "asteroid field passable to ship 1")
-	world.ships[1].galaxy_id = 0
 	_check(not world._passable_for_ship(world.ships[1], asteroid), "asteroid field passable to ship 2")
-	world.ships[1].galaxy_id = 1
 	world.queue_free()
 	await process_frame
 
 
 func _test_fleet_ship2_trip() -> void:
-	# Per-ship order execution: ship 2 (galaxy 1, scout engines, speed 3)
-	# covers a two-hex order in a single turn while ship 1, with no order,
-	# stays put in galaxy 0 and spends no fuel.
+	# Per-ship order execution: ship 2 (scout engines, speed 3) covers a
+	# two-hex order in a single turn while ship 1, with no order, stays put
+	# and spends no fuel.
 	var world: Node = load("res://src/world.tscn").instantiate()
 	root.add_child(world)
 	await process_frame
 	world.select_ship(world.ships[1])
 	var target := _find_target(world, 1, 2)
-	_check(target != Vector2i.MIN, "fixture: no valid target for ship 2 in galaxy 1 (seed 42)")
+	_check(target != Vector2i.MIN, "fixture: no valid target for ship 2 in galaxy 0 (seed 42)")
 	var fuel_before: int = world.ships[1].fuel
 	world._on_move_here_pressed(target)
 	_check(world.ships[1].standing_order == target, "order not set to %s" % [target])
@@ -2903,9 +2910,9 @@ func _test_end_turn_button_idle_cycle() -> void:
 	_check(button.get_theme_stylebox("normal").bg_color == END_TURN_AMBER,
 			"fresh idle fleet background is %s, expected the scene amber" % [button.get_theme_stylebox("normal").bg_color])
 	# First press: the cycle skips the selected ship 1 and selects ship 2 (in
-	# the other galaxy — the selection switches the map). Ship 1 is idle but
-	# the cycle does not wrap, so nothing is left to offer and the button
-	# reads "End Turn" straight away.
+	# the same galaxy — the map stays put). Ship 1 is idle but the cycle does
+	# not wrap, so nothing is left to offer and the button reads "End Turn"
+	# straight away.
 	button.pressed.emit()
 	_check(world.selected_ship == world.ships[1], "first press selected '%s', expected ship 2 (the cycle skips the selected ship)" % [world.selected_ship])
 	_check(gm.active_galaxy_id == world.ships[1].galaxy_id, "selecting ship 2 did not switch the active galaxy")
@@ -2937,7 +2944,7 @@ func _test_end_turn_button_idle_cycle() -> void:
 	# With no ships idle at all the button reads "End Turn" straight away: give
 	# ship 2 an order too (it is selected, so its galaxy is the active one).
 	var target2 := _find_target(world, 1, 2)
-	_check(target2 != Vector2i.MIN, "fixture: no valid target for ship 2 in galaxy 1 (seed 42)")
+	_check(target2 != Vector2i.MIN, "fixture: no valid target for ship 2 in galaxy 0 (seed 42)")
 	world._on_move_here_pressed(target2)
 	_check(world.ships[1].standing_order == target2, "fixture: ship 2's order not set to %s" % [target2])
 	_check(button.text == "End Turn", "label with no idle ships is '%s', expected 'End Turn'" % button.text)
@@ -2956,6 +2963,10 @@ func _test_end_turn_button_idle_cycle() -> void:
 	await process_frame
 	_check(world.selected_ship == world.ships[0], "press selected the warping ship '%s', expected ship 1" % [world.selected_ship])
 	_check(not world.ships[1].warping, "the warping ship's warp was not resolved by the End Turn")
+	# Ship 2 warped from the active galaxy, so its swap is staged behind the
+	# animation: let it run out before the world goes away.
+	var warped_landed: bool = await _wait_until(func(): return world._warp_anims.is_empty())
+	_check(warped_landed, "ship 2's warp animation should finish within 10s")
 	world.queue_free()
 	await process_frame
 
@@ -3016,7 +3027,7 @@ func _test_wait_button() -> void:
 	# button reads "End Turn".
 	world.select_ship(world.ships[1])
 	var t2 := _find_target(world, 1, 2)
-	_check(t2 != Vector2i.MIN, "fixture: no valid target for ship 2 in galaxy 1 (seed 42)")
+	_check(t2 != Vector2i.MIN, "fixture: no valid target for ship 2 in galaxy 0 (seed 42)")
 	world._on_move_here_pressed(t2)
 	_check(world.ships[1].standing_order == t2, "fixture: ship 2's order not set")
 	_check(world._next_idle_ship() == null, "the cycle offered %s, expected none (ship 1 waits)" % [world._next_idle_ship()])
@@ -3077,6 +3088,14 @@ func _test_select_ship_switches_active_galaxy() -> void:
 	var changes: Array = []
 	gm.active_galaxy_changed.connect(func(id: int): changes.append(id))
 	_check(gm.active_galaxy_id == 0, "active galaxy at start is %d, expected 0 (ship 1)" % gm.active_galaxy_id)
+	# Both ships start in galaxy 0: selecting ship 2 keeps the map put.
+	world.select_ship(world.ships[1])
+	_check(gm.active_galaxy_id == 0, "selecting ship 2 (same galaxy) moved the active galaxy to %d" % gm.active_galaxy_id)
+	_check(changes.is_empty(), "active_galaxy_changed emitted %s for a same-galaxy selection" % [changes])
+	# A ship in another galaxy switches the map: ship 2 moves to galaxy 1
+	# (its old split start) and selecting it again follows it there.
+	world.ships[1].galaxy_id = 1
+	world.ships[1].hex = Vector2i(12, 1)
 	world.select_ship(world.ships[1])
 	_check(gm.active_galaxy_id == 1, "selecting ship 2 left the active galaxy at %d" % gm.active_galaxy_id)
 	_check(changes == [1], "active_galaxy_changed emitted %s, expected [1]" % [changes])
@@ -3094,13 +3113,18 @@ func _test_select_ship_switches_active_galaxy() -> void:
 
 func _test_ship_nodes_follow_active_galaxy() -> void:
 	# One galaxy on screen at a time: each ship node is drawn only while its
-	# ship's galaxy is the active one. Ship 1 (galaxy 0) shows at startup;
-	# selecting Ship 2 (galaxy 1) hides it and shows Ship 2's node, and
-	# selecting Ship 1 switches back.
+	# ship's galaxy is the active one. Both ships start in galaxy 0, so both
+	# nodes show at startup; with ship 2 moved to galaxy 1 (its old split
+	# start) only ship 1's node shows, and selecting ship 2 switches the view
+	# to it and back.
 	var world: Node = await _make_world()
 	_check(world.ships.size() >= 2, "the fixture fleet should hold at least two ships, got %d" % world.ships.size())
 	_check_ship_node_visibility(world)
-	_check(world.ship_nodes[0].visible and not world.ship_nodes[1].visible, "at start only ship 1's node should be visible")
+	_check(world.ship_nodes[0].visible and world.ship_nodes[1].visible, "at start both ships share galaxy 0, so both nodes should be visible")
+	world.ships[1].galaxy_id = 1
+	world._update_ship_nodes_visibility()
+	_check_ship_node_visibility(world)
+	_check(world.ship_nodes[0].visible and not world.ship_nodes[1].visible, "ship 2 in galaxy 1 should be hidden while galaxy 0 is active")
 	world.select_ship(world.ships[1])
 	_check_ship_node_visibility(world)
 	_check(not world.ship_nodes[0].visible and world.ship_nodes[1].visible, "selecting ship 2 should show only its node")
@@ -3499,10 +3523,13 @@ func _test_components_panel() -> void:
 	_check(texts.size() == 1 and texts[0] == "None installed", "empty loadout: %s" % texts)
 	world.ships[0].components = {"sensor": 1, "cruiser_engine": 1, "warp_drive": 1, "capital_ship_fuel_tank": 1, "fuel_harvester": 1}
 
-	# Ship 2 lives in galaxy 1: selecting it switches the active galaxy,
-	# which closes the panel (like the system info panel).
+	# A galaxy switch closes the panel (like the system info panel): both ships
+	# start in galaxy 0, so move ship 2 to galaxy 1 (its old split start) and
+	# select it to switch the map.
+	world.ships[1].galaxy_id = 1
+	world.ships[1].hex = Vector2i(12, 1)
 	world.select_ship(world.ships[1])
-	_check(not panel.visible, "selecting a ship in another galaxy should close the panel")
+	_check(not panel.visible, "switching galaxies should close the panel")
 	world.select_ship(world.ships[0])
 	world.show_components_panel()
 	texts = _row_texts(rows)
@@ -3582,7 +3609,7 @@ func _test_warp_resolves_at_end_of_turn() -> void:
 	_check(world.ship_nodes[0].global_position.distance_to(map.center_of(ship.hex)) < 0.01,
 			"ship 1's node at %s, expected %s" % [world.ship_nodes[0].global_position, map.center_of(ship.hex)])
 	# Ship 2 stays home.
-	_check(world.ships[1].hex == Vector2i(12, 1) and world.ships[1].galaxy_id == 1 and not world.ships[1].warping,
+	_check(world.ships[1].hex == Vector2i(12, 6) and world.ships[1].galaxy_id == 0 and not world.ships[1].warping,
 			"ship 2 should not have moved: %s in galaxy %d" % [world.ships[1].hex, world.ships[1].galaxy_id])
 
 	# Determinism: a fresh world with the same seed warps to the same galaxy
@@ -3666,7 +3693,7 @@ func _test_warp_animation_timing() -> void:
 	_check(world.ship_nodes[0].modulate.a == 1.0, "the ship should be fully visible again, alpha %f" % world.ship_nodes[0].modulate.a)
 
 	# A ship warping from a galaxy that is not the active one snaps instead of
-	# animating: ship 2 sits in galaxy 1 while the active galaxy is now the
+	# animating: ship 2 sits in galaxy 0 while the active galaxy is now the
 	# warp destination, so re-arming the same seed sends ship 2 to the same
 	# galaxy (its first draw) and its node jumps straight to the new hex —
 	# no animation, nothing pending.
