@@ -35,7 +35,7 @@ Debug export APKs (`docs/ANDROID_BUILD.md` §12): the `version/code`/`version/na
 - Never sleep or wait around for compaction to finish — just keep working. The compaction is handled asynchronously; the next tool result will carry the compacted context.
 
 ## Tests
-- The suite is in `tests/` (see `docs/DESIGN.md` §10.2).
+- The suite is in `tests/`
 - Run all tests: `powershell -ExecutionPolicy Bypass -File tools/run_tests.ps1`
 - Every test has a 30-second watchdog. Only raise a timeout via `TEST_TIMEOUTS` in `tests/test_galaxy_generator.gd`, with a comment explaining why.
 - Regenerate the golden snapshot (`-- --update-golden`) only when a change to generation is intentional.

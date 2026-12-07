@@ -11,7 +11,7 @@ uniform float blend_intensity : hint_range(0.0, 1.0) = 0.3;
 uniform bool clip_to_galaxy = true;
 uniform vec2 layer_origin = vec2(0.0, -1.0);  // world position of the tile layer
 uniform vec2 tile_size = vec2(48.0, 48.0);
-uniform float galaxy_radius = 15.0;             // in hexes, around tile (0, 0)
+uniform float galaxy_radius = 25.0;             // in hexes, around tile (0, 0)
 
 varying vec2 world_pos;
 

@@ -56,7 +56,7 @@ shader_parameter/blend_intensity = 0.3
 shader_parameter/clip_to_galaxy = true
 shader_parameter/layer_origin = Vector2(0, -1)
 shader_parameter/tile_size = Vector2(48, 48)
-shader_parameter/galaxy_radius = 15.0
+shader_parameter/galaxy_radius = 25.0
 
 [node name="World" type="Node2D"]
 script = ExtResource("1_036b0")

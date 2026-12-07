@@ -28,7 +28,7 @@ const Applier := preload("res://src/logic/map_applier.gd")
 
 const GOLDEN_PATH := "res://tests/golden/galaxy_seed42.txt"
 const GALAXY_SEED := 42
-const EXPECTED_HEX_COUNT := 721  # 3*R*(R+1)+1 for R = 15
+const EXPECTED_HEX_COUNT := 1951  # 3*R*(R+1)+1 for R = 25
 ## The End Turn button's scene background while it reads "Next Ship" (the
 ## amber StyleBoxFlat in src/world.tscn); green while it reads "End Turn".
 const END_TURN_AMBER := Color(0.721569, 0.52549, 0.0431373, 1)
@@ -748,8 +748,10 @@ func _test_get_system_at() -> void:
 			break
 		if not _check(got == systems[pos], "tile %s lookup differs from generated system" % [tile]):
 			break
-	# Outside the galaxy: tile (20, 0) is axial (20, -10), distance 20.
-	_check(applier.get_system_at(Vector2i(20, 0)) == null, "tile (20, 0) is outside the radius and should be null")
+	# Outside the galaxy: tile (HEX_RADIUS + 5, 0) is five hexes beyond the
+	# rim (its axial distance from the centre is HEX_RADIUS + 5).
+	var outside_tile := Vector2i(Gen.HEX_RADIUS + 5, 0)
+	_check(applier.get_system_at(outside_tile) == null, "tile %s is outside the radius and should be null" % outside_tile)
 	_check(applier.get_system_at(Vector2i(100, 0)) == null, "tile (100, 0) should be null")
 	applier.free()
 
@@ -1170,10 +1172,11 @@ func _test_order_rejected_on_asteroid_field() -> void:
 	var gm = world.get_node("GalaxyManager")
 	var start: Vector2i = world.current_hex
 	var fuel_before: int = world.fuel
-	# Axial (7, -5) is an asteroid field in seed 42, at tile (7, -2).
-	var asteroid_tile := Vector2i(7, -2)
-	var system = gm.get_system_at(asteroid_tile)
-	_check(system != null and system.type == GalaxyGenerator.SystemType.ASTEROID_FIELD, "fixture: %s is not an asteroid field" % [asteroid_tile])
+	# An asteroid field of the galaxy, looked up rather than pinned (the first
+	# in fixed order): the order is rejected at order time, wherever it lies.
+	var asteroid_axial := _find_asteroid_axial(gm.galaxy_data["systems"])
+	_check(asteroid_axial != Vector2i.MIN, "fixture: the galaxy has no asteroid field")
+	var asteroid_tile := HexCoords.axial_to_tile(asteroid_axial)
 
 	world._on_move_here_pressed(asteroid_tile)
 	_check(world.standing_order == null, "order to an asteroid field was accepted")
@@ -1489,14 +1492,11 @@ func _count_visited(galaxy_data: Dictionary) -> int:
 	return n
 
 
-## Queues a move to an adjacent tile via the tile context menu's "Move Here"
-## row, then ends the turn so the queued order executes. The direction string
-## maps to a neighbor direction to find the target hex.
-func _press_move(action: String, world: Node) -> void:
-	# Orders are per selected ship; select the first ship so its order runs.
-	world.select_ship(world.ships[0])
-	# Axial neighbor directions in the flat-top odd-q layout: north/south are
-	# straight up/down, the east and west hexes slant half a row.
+## The tile `_press_move(action)` moves to: the neighbour of the world's
+## current hex in the action's direction. Axial neighbor directions in the
+## flat-top odd-q layout: north/south are straight up/down, the east and west
+## hexes slant half a row.
+func _move_target(world: Node, action: String) -> Vector2i:
 	var sides := {
 		"move_north": Vector2i(0, -1),
 		"move_northeast": Vector2i(1, -1),
@@ -1505,8 +1505,15 @@ func _press_move(action: String, world: Node) -> void:
 		"move_southwest": Vector2i(-1, 1),
 		"move_northwest": Vector2i(-1, 0),
 	}
-	var target := HexCoords.axial_to_tile(HexCoords.tile_to_axial(world.current_hex) + sides[action])
-	world._on_move_here_pressed(target)
+	return HexCoords.axial_to_tile(HexCoords.tile_to_axial(world.current_hex) + sides[action])
+
+
+## Queues a move to an adjacent tile via the tile context menu's "Move Here"
+## row, then ends the turn so the queued order executes.
+func _press_move(action: String, world: Node) -> void:
+	# Orders are per selected ship; select the first ship so its order runs.
+	world.select_ship(world.ships[0])
+	world._on_move_here_pressed(_move_target(world, action))
 	world._on_end_turn_pressed()
 	await process_frame
 
@@ -1578,8 +1585,14 @@ func _fuel_history(galaxy_seed: int) -> Array:
 	root.add_child(world)
 	await process_frame
 	var history := [world.fuel]
+	var gm = world.get_node("GalaxyManager")
 	for action in FUEL_MOVES:
 		var before: Vector2i = world.current_hex
+		# The route's terrain is incidental to this test (fuel costs are fixed
+		# per tile): clear each target hex so no seed's asteroid layout can
+		# block a move.
+		var target := _move_target(world, action)
+		gm.galaxy_data["systems"][HexCoords.tile_to_axial(target)].type = GalaxyGenerator.SystemType.EMPTY
 		await _press_move(action, world)
 		_check(world.current_hex != before, "%s from %s did not move (seed %d)" % [action, before, galaxy_seed])
 		history.append(world.fuel)
@@ -1911,6 +1924,17 @@ func _find_target(world: Node, ship_idx: int, dist: int) -> Vector2i:
 	return Vector2i.MIN  # no such hex; the caller checks
 
 
+## The axial position of an asteroid field in the given systems dictionary:
+## the first in cells_in_radius order, so it is stable for a fixed seed.
+## Tests that need "an asteroid field" look one up this way instead of
+## pinning a tile, so a regenerated galaxy cannot silently break the fixture.
+func _find_asteroid_axial(systems: Dictionary) -> Vector2i:
+	for pos in HexCoords.cells_in_radius(GalaxyGenerator.HEX_RADIUS):
+		if systems[pos].type == GalaxyGenerator.SystemType.ASTEROID_FIELD:
+			return pos
+	return Vector2i.MIN  # no asteroid field; the caller checks
+
+
 func _test_fleet_roster_starts() -> void:
 	var world: Node = load("res://src/world.tscn").instantiate()
 	root.add_child(world)
@@ -2081,10 +2105,11 @@ func _test_fleet_passability() -> void:
 	world.ships[1].galaxy_id = 0
 	_check(not world._passable_for_ship(world.ships[0], a2), "ship 2's hex must block ship 1 in the same galaxy")
 	_check(not world._passable_for_ship(world.ships[1], a1), "ship 1's hex must block ship 2 in the same galaxy")
-	# Asteroid fields stay impassable for everyone (axial (7, -5) in seed 42
-	# galaxy 0; the same hex in galaxy 1 is empty, so ship 2's check uses the
-	# temporary galaxy swap).
-	var asteroid := HexCoords.tile_to_axial(Vector2i(7, -2))
+	# Asteroid fields stay impassable for everyone (an asteroid field of galaxy
+	# 0, looked up rather than pinned; the same hex in galaxy 1 is empty, so
+	# ship 2's check uses the temporary galaxy swap).
+	var asteroid := _find_asteroid_axial(world.get_node("GalaxyManager").galaxy_data["systems"])
+	_check(asteroid != Vector2i.MIN, "fixture: galaxy 0 has no asteroid field")
 	_check(not world._passable_for_ship(world.ships[0], asteroid), "asteroid field passable to ship 1")
 	world.ships[1].galaxy_id = 0
 	_check(not world._passable_for_ship(world.ships[1], asteroid), "asteroid field passable to ship 2")
@@ -2939,8 +2964,9 @@ func _test_path_real_galaxy() -> void:
 	# Real seed-42 pairs through the galaxy's own passability.
 	var applier := _make_applier()
 	_check(not applier.is_passable_axial(HexCoords.tile_to_axial(Vector2i(100, 0))), "off-galaxy hex is passable")
-	var asteroid_tile := Vector2i(7, -2)  # axial (7, -5), an asteroid field in seed 42
-	_check(not applier.is_passable_axial(HexCoords.tile_to_axial(asteroid_tile)), "asteroid field is passable")
+	var asteroid_axial := _find_asteroid_axial(applier.galaxy_data["systems"])
+	_check(asteroid_axial != Vector2i.MIN, "fixture: the galaxy has no asteroid field")
+	_check(not applier.is_passable_axial(asteroid_axial), "asteroid field is passable")
 	_check(applier.is_passable_axial(Vector2i.ZERO), "galaxy centre is not passable")
 
 	var passable := func(a: Vector2i) -> bool: return applier.is_passable_axial(a)
@@ -2952,10 +2978,16 @@ func _test_path_real_galaxy() -> void:
 		var expected := HexCoords.distance(start_axial, corridor_goal) + 1
 		_check(p1.size() == expected, "corridor path size %d, expected %d" % [p1.size(), expected])
 		_check_path_valid(p1, start_axial, corridor_goal, {})
-	# Beside the asteroid field at axial (7, -5): tile (7, -1) is axial
-	# (7, -4), adjacent to the field; the path must be valid and avoid it.
-	var near_goal := HexCoords.tile_to_axial(Vector2i(7, -1))
-	var p2 = Pathfinder.find_path(start_axial, near_goal, passable)
-	if _check(p2 != null, "no path to the hex beside the asteroid field"):
-		_check_path_valid(p2, start_axial, near_goal, {Vector2i(7, -5): true})
+	# Beside the asteroid field: the first in-galaxy passable neighbour in the
+	# fixed direction order; the path must be valid and avoid the field.
+	var near_goal := Vector2i.MIN
+	for d in HexCoords.HEX_DIRS:
+		var neighbour := asteroid_axial + d
+		if applier.is_passable_axial(neighbour):
+			near_goal = neighbour
+			break
+	if _check(near_goal != Vector2i.MIN, "fixture: the asteroid field has no passable neighbour"):
+		var p2 = Pathfinder.find_path(start_axial, near_goal, passable)
+		if _check(p2 != null, "no path to the hex beside the asteroid field"):
+			_check_path_valid(p2, start_axial, near_goal, {asteroid_axial: true})
 	applier.free()
