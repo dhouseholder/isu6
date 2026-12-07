@@ -11,6 +11,7 @@ extends PanelContainer
 @onready var name_label: Label = $Margin/VBox/Name
 @onready var coords_label: Label = $Margin/VBox/Coords
 @onready var fuel_bar: ProgressBar = $Margin/VBox/FuelBar
+@onready var fuel_text: Label = $Margin/VBox/FuelBar/FuelText
 @onready var order_label: Label = $Margin/VBox/Order
 @onready var components_button: Button = $Margin/VBox/ComponentsButton
 @onready var cancel_orders_button: Button = $Margin/VBox/CancelOrders
@@ -37,8 +38,11 @@ func _process(_delta) -> void:
 		gm.galaxy_name(world.focus_ship.galaxy_id),
 		world.focus_ship.hex.x, world.focus_ship.hex.y,
 	]
-	fuel_bar.max_value = 200.0
+	# Exact units ("173 / 200") as a label over the bar; maxf keeps a
+	# 0-capacity tank from dividing by zero.
+	fuel_bar.max_value = maxf(1.0, float(world.focus_ship.fuel_capacity()))
 	fuel_bar.value = world.focus_ship.fuel
+	fuel_text.text = "%d / %d" % [world.focus_ship.fuel, world.focus_ship.fuel_capacity()]
 	var order = world.focus_ship.standing_order
 	if world.focus_ship.warping:
 		order_label.text = "Warping..."

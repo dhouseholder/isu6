@@ -2047,20 +2047,26 @@ func _test_fleet_fuel_gauge() -> void:
 	await process_frame
 	await process_frame
 	var bar: ProgressBar = world.get_node("hud_CanvasLayer/ShipInfoPanel/Margin/VBox/FuelBar")
+	var fuel_text: Label = world.get_node("hud_CanvasLayer/ShipInfoPanel/Margin/VBox/FuelBar/FuelText")
 	var coords_label: Label = world.get_node("hud_CanvasLayer/ShipInfoPanel/Margin/VBox/Coords")
 	# Ship 1 is selected by default, so the gauge shows from the start.
 	_check(bar.visible, "fuel gauge not showing for the default selection")
 	_check(int(bar.value) == world.ships[0].fuel, "gauge %s != ship 1 fuel %d" % [bar.value, world.ships[0].fuel])
+	_check(fuel_text.text == "200 / 200", "gauge text '%s', expected '200 / 200'" % fuel_text.text)
+	_check(bar.max_value == 200.0, "gauge max %s != ship 1 capacity 200" % bar.max_value)
 	_check(coords_label.text == "Galaxy 1  (10, 5)", "coords line '%s'" % coords_label.text)
 	world.select_ship(world.ships[1])
 	await process_frame
 	_check(int(bar.value) == world.ships[1].fuel, "gauge %s != ship 2 fuel %d" % [bar.value, world.ships[1].fuel])
+	_check(fuel_text.text == "30 / 30", "gauge text '%s', expected '30 / 30'" % fuel_text.text)
+	_check(bar.max_value == 30.0, "gauge max %s != ship 2 capacity 30" % bar.max_value)
 	_check(coords_label.text == "Galaxy 2  (12, 1)", "coords line '%s'" % coords_label.text)
 	# Deselecting keeps the focus (and the gauge) on the last selected ship.
 	world.select_ship(null)
 	await process_frame
 	_check(bar.visible, "fuel gauge should stay visible for the last selected ship")
 	_check(int(bar.value) == world.ships[1].fuel, "gauge %s != ship 2 fuel %d after deselect" % [bar.value, world.ships[1].fuel])
+	_check(fuel_text.text == "30 / 30", "gauge text '%s' after deselect, expected '30 / 30'" % fuel_text.text)
 	world.queue_free()
 	await process_frame
 
@@ -2138,7 +2144,7 @@ func _test_fleet_ship2_trip() -> void:
 		turns += 1
 	_check(turns == 1, "ship 2's trip took %d turns, expected 1" % turns)
 	_check(world.ships[1].hex == target, "ship 2 at %s, expected %s" % [world.ships[1].hex, target])
-	_check(world.ships[1].fuel == fuel_before - 20, "ship 2 fuel is %d, expected the 2-tile cost of 20" % world.ships[1].fuel)
+	_check(world.ships[1].fuel == fuel_before - 2, "ship 2 fuel is %d, expected the 2-tile cost of 2" % world.ships[1].fuel)
 	_check(world.ships[0].hex == Vector2i(10, 5), "ship 1 moved to %s without an order" % [world.ships[0].hex])
 	_check(world.ships[0].fuel == 200, "ship 1 fuel is %d, expected the full 200" % world.ships[0].fuel)
 	world.queue_free()
@@ -2504,6 +2510,8 @@ func _test_ship_components() -> void:
 	# Every ship has a base speed of 1 and burns no fuel without engines.
 	_check(bare.speed() == 1, "bare ship speed should be 1, got %d" % bare.speed())
 	_check(bare.fuel_per_tile() == 0, "bare ship fuel_per_tile should be 0, got %d" % bare.fuel_per_tile())
+	_check(bare.fuel == 0, "a bare ship should start with 0 fuel, got %d" % bare.fuel)
+	_check(bare.fuel_capacity() == 0, "bare ship fuel_capacity should be 0, got %d" % bare.fuel_capacity())
 
 	# Aggregation: one sensor is SENSOR 2 (radius 3); two is SENSOR 4 (radius 5).
 	var one := Ship.new(2, "One", Vector2i(10, 5), 200, &"cruiser", 0, {"sensor": 1})
@@ -2514,9 +2522,9 @@ func _test_ship_components() -> void:
 	_check(two.stat("SENSOR") == 4, "sensor x2 should give SENSOR 4, got %d" % two.stat("SENSOR"))
 	_check(two.sight_radius() == 5, "sensor x2 sight radius should be 5, got %d" % two.sight_radius())
 
-	# Engines: cruiser_engine adds SPEED 1 (speed 2), scout_engine adds
-	# SPEED 2 (speed 3); both burn FUEL_PER_TILE 10 per tile moved. An empty
-	# tank leaves only the base speed.
+	# Engines: cruiser_engine adds SPEED 1 (speed 2) and burns FUEL_PER_TILE
+	# 10 per tile moved; scout_engine adds SPEED 2 (speed 3) and burns 1.
+	# An empty tank leaves only the base speed.
 	var cruiser := Ship.new(5, "Cruiser", Vector2i(10, 5), 200, &"cruiser", 0, {"cruiser_engine": 1})
 	_check(cruiser.stat("SPEED") == 1, "cruiser_engine should give SPEED 1, got %d" % cruiser.stat("SPEED"))
 	_check(cruiser.speed() == 2, "cruiser_engine ship speed should be 2, got %d" % cruiser.speed())
@@ -2524,10 +2532,17 @@ func _test_ship_components() -> void:
 	var scout := Ship.new(6, "Scout", Vector2i(10, 5), 200, &"scout", 0, {"scout_engine": 1})
 	_check(scout.stat("SPEED") == 2, "scout_engine should give SPEED 2, got %d" % scout.stat("SPEED"))
 	_check(scout.speed() == 3, "scout_engine ship speed should be 3, got %d" % scout.speed())
-	_check(scout.fuel_per_tile() == 10, "scout_engine fuel_per_tile should be 10, got %d" % scout.fuel_per_tile())
+	_check(scout.fuel_per_tile() == 1, "scout_engine fuel_per_tile should be 1, got %d" % scout.fuel_per_tile())
 	var empty := Ship.new(7, "Empty", Vector2i(10, 5), 0, &"scout", 0, {"scout_engine": 1})
 	_check(empty.speed() == 1, "an empty tank should leave speed 1, got %d" % empty.speed())
-	_check(empty.fuel_per_tile() == 10, "fuel_per_tile should not depend on the tank, got %d" % empty.fuel_per_tile())
+	_check(empty.fuel_per_tile() == 1, "fuel_per_tile should not depend on the tank, got %d" % empty.fuel_per_tile())
+
+	# Fuel tanks: capital_ship_fuel_tank gives FUEL_CAPACITY 200,
+	# scout_fuel_tank 30; capacity sums across fitted tanks.
+	var capital := Ship.new(8, "Capital", Vector2i(10, 5), 0, &"cruiser", 0, {"capital_ship_fuel_tank": 1})
+	_check(capital.fuel_capacity() == 200, "capital_ship_fuel_tank capacity should be 200, got %d" % capital.fuel_capacity())
+	var tank_scout := Ship.new(9, "TankScout", Vector2i(10, 5), 0, &"scout", 0, {"scout_fuel_tank": 1})
+	_check(tank_scout.fuel_capacity() == 30, "scout_fuel_tank capacity should be 30, got %d" % tank_scout.fuel_capacity())
 
 	# Types the catalog does not know contribute nothing; neither does a stat
 	# they do not carry, and a count that is not a positive integer.
@@ -2537,17 +2552,20 @@ func _test_ship_components() -> void:
 
 
 ## fleet.json wiring: _load_fleet reads each entry's optional "components"
-## loadout. The shipped roster gives ship 1 a sensor, a cruiser engine and a
-## warp drive; ship 2 a scout engine; a malformed loadout rejects the whole
-## roster, while an unknown component type is logged by name and skipped,
-## keeping the ship.
+## loadout. The shipped roster gives ship 1 a sensor, a cruiser engine, a
+## warp drive and a capital fuel tank; ship 2 a scout engine and a scout fuel
+## tank; a malformed loadout rejects the whole roster, while an unknown
+## component type is logged by name and skipped, keeping the ship.
 func _test_load_fleet_components() -> void:
 	Catalog.reset_cache()
 	var world: Node = await _make_world()
-	# The shipped fleet.json: ship 1 carries a sensor, a cruiser engine and a
-	# warp drive, ship 2 a scout engine.
-	_check(world.ships[0].components == {&"sensor": 1, &"cruiser_engine": 1, &"warp_drive": 1}, "ship 1 loadout should be {sensor: 1, cruiser_engine: 1, warp_drive: 1}, got %s" % [world.ships[0].components])
-	_check(world.ships[1].components == {&"scout_engine": 1}, "ship 2 loadout should be {scout_engine: 1}, got %s" % [world.ships[1].components])
+	# The shipped fleet.json: ship 1 carries a sensor, a cruiser engine, a
+	# warp drive and a capital fuel tank; ship 2 a scout engine and a scout
+	# fuel tank. Ships start full at their tank capacity.
+	_check(world.ships[0].components == {&"sensor": 1, &"cruiser_engine": 1, &"warp_drive": 1, &"capital_ship_fuel_tank": 1}, "ship 1 loadout should be {sensor: 1, cruiser_engine: 1, warp_drive: 1, capital_ship_fuel_tank: 1}, got %s" % [world.ships[0].components])
+	_check(world.ships[1].components == {&"scout_engine": 1, &"scout_fuel_tank": 1}, "ship 2 loadout should be {scout_engine: 1, scout_fuel_tank: 1}, got %s" % [world.ships[1].components])
+	_check(world.ships[0].fuel == 200, "ship 1 should start full at 200, got %d" % world.ships[0].fuel)
+	_check(world.ships[1].fuel == 30, "ship 2 should start full at 30, got %d" % world.ships[1].fuel)
 	_check(world.ships[0].sight_radius() == 3 and world.ships[1].sight_radius() == 1,
 			"sight radii should be 3 and 1, got %d and %d" % [world.ships[0].sight_radius(), world.ships[1].sight_radius()])
 
@@ -2673,22 +2691,23 @@ func _test_components_panel() -> void:
 	_check(not panel.visible, "the components panel should start hidden")
 
 	# Ship 1 (the default selection) is fitted: sensor, cruiser_engine,
-	# warp_drive — one row each, with the display name, the count and the
-	# catalog's stats (sorted by stat name).
+	# warp_drive, capital_ship_fuel_tank — one row each, with the display
+	# name, the count and the catalog's stats (sorted by stat name).
 	components_button.pressed.emit()
 	_check(panel.visible, "the Components button did not open the panel")
 	var rows: VBoxContainer = panel.get_node("Panel/Margin/VBox/Rows")
 	var texts := _row_texts(rows)
-	_check(texts.size() == 3, "expected 3 rows, got %d: %s" % [texts.size(), texts])
+	_check(texts.size() == 4, "expected 4 rows, got %d: %s" % [texts.size(), texts])
 	_check(texts[0] == "Sensor ×1  MASS 10, SENSOR 2", "row 1: '%s'" % texts[0])
 	_check(texts[1] == "Cruiser Engine ×1  FUEL_PER_TILE 10, SPEED 1", "row 2: '%s'" % texts[1])
 	_check(texts[2] == "Warp Drive ×1  WARP 1", "row 3: '%s'" % texts[2])
+	_check(texts[3] == "Capital Ship Fuel Tank ×1  FUEL_CAPACITY 200", "row 4: '%s'" % texts[3])
 
 	# A component stored at zero counts nothing and gets no row.
 	world.ships[0].components["sensor"] = 0
 	world.show_components_panel()
 	texts = _row_texts(rows)
-	_check(texts.size() == 2, "a zero-count component should not be listed: %s" % texts)
+	_check(texts.size() == 3, "a zero-count component should not be listed: %s" % texts)
 	world.ships[0].components["sensor"] = 1
 
 	# An empty loadout lists "None installed".
@@ -2696,7 +2715,7 @@ func _test_components_panel() -> void:
 	world.show_components_panel()
 	texts = _row_texts(rows)
 	_check(texts.size() == 1 and texts[0] == "None installed", "empty loadout: %s" % texts)
-	world.ships[0].components = {"sensor": 1, "cruiser_engine": 1, "warp_drive": 1}
+	world.ships[0].components = {"sensor": 1, "cruiser_engine": 1, "warp_drive": 1, "capital_ship_fuel_tank": 1}
 
 	# Ship 2 lives in galaxy 1: selecting it switches the active galaxy,
 	# which closes the panel (like the system info panel).
@@ -2705,7 +2724,7 @@ func _test_components_panel() -> void:
 	world.select_ship(world.ships[0])
 	world.show_components_panel()
 	texts = _row_texts(rows)
-	_check(texts.size() == 3, "reopening for ship 1: %s" % texts)
+	_check(texts.size() == 4, "reopening for ship 1: %s" % texts)
 
 	# The × button and Esc close it.
 	(panel.get_node("Panel/Margin/VBox/Header/CloseButton") as Button).pressed.emit()
