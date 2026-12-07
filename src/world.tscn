@@ -6,7 +6,7 @@
 [ext_resource type="Script" path="res://src/starfield_background.gd" id="14_starbg"]
 [ext_resource type="Script" uid="uid://cwdebc7i8155" path="res://src/camera_2d.gd" id="8_gbfbk"]
 [ext_resource type="Script" path="res://src/hex_map.gd" id="9_eemcn"]
-[ext_resource type="AudioStream" uid="uid://cae2rag4l0scc" path="res://audio/mmaudio-the-chase-begins-512528.mp3" id="11_ic0uy"]
+[ext_resource type="Script" path="res://src/world_music.gd" id="17_worldmusic"]
 [ext_resource type="PackedScene" path="res://src/ui/system_info_panel.tscn" id="12_sysinfo"]
 [ext_resource type="PackedScene" path="res://src/ui/fleet_menu.tscn" id="13_fleet"]
 [ext_resource type="PackedScene" path="res://src/ui/ship_info_panel.tscn" id="14_shipinfo"]
@@ -146,5 +146,5 @@ text = "Next Ship"
 zoom = Vector2(2, 2)
 script = ExtResource("8_gbfbk")
 
-[node name="AudioStreamPlayer" type="AudioStreamPlayer" parent="."]
-stream = ExtResource("11_ic0uy")
+[node name="WorldMusic" type="AudioStreamPlayer" parent="."]
+script = ExtResource("17_worldmusic")
