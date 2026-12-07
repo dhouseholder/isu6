@@ -26,6 +26,9 @@ const PATH_COLOR := Color(0.25, 0.55, 1.0, 0.45)
 ## The selected ship's own hex: a green tint under the ship, so the tile the
 ## player is ordering around is easy to find.
 const SHIP_COLOR := Color(0.2, 0.9, 0.4, 0.5)
+## How far (window px) a finger may travel between press and release and still
+## count as a tap; beyond it the gesture belongs to the camera (pan/pinch).
+const TAP_SLOP := 30.0
 
 var _gm: Node
 var _tiles: Array[Vector2i] = []
@@ -40,6 +43,14 @@ var _order_path: Array[Vector2i] = []
 ## The selected ship's current hex, highlighted green; (-1, -1) when nothing
 ## is selected.
 var _ship_tile: Vector2i = Vector2i(-1, -1)
+
+## Touch tap bookkeeping (see _unhandled_input): the fingers currently down,
+## the finger whose tap is pending (or -1), its press position, and whether
+## it is still within TAP_SLOP of it.
+var _down_fingers: Dictionary = {}
+var _tap_index := -1
+var _tap_pos := Vector2.ZERO
+var _tap_valid := true
 
 var _grid: Node2D
 var _overlay: Node2D
@@ -147,22 +158,65 @@ func _process(_delta: float) -> void:
 ## device DEVICE_ID_EMULATION are the synthetic counterparts the engine
 ## generates for the other input type (both emulations are on by default),
 ## so each tap or click is handled exactly once.
+##
+## Mouse clicks fire on press, as before. Touches fire on lift, and only if
+## the finger stayed within TAP_SLOP of its press position and no second
+## finger pressed in the meantime: a multi-finger gesture belongs to the
+## camera (pinch zoom), not to a tile.
 func _unhandled_input(event: InputEvent) -> void:
-	var pos: Vector2 = Vector2.ZERO
 	if event is InputEventMouseButton:
 		var m: InputEventMouseButton = event
 		if not m.pressed or m.button_index != MOUSE_BUTTON_LEFT or m.device == InputEvent.DEVICE_ID_EMULATION:
 			return
-		pos = m.position
+		_emit_tile_click(m.position)
 	elif event is InputEventScreenTouch:
-		var t: InputEventScreenTouch = event
-		if not t.pressed or t.device == InputEvent.DEVICE_ID_EMULATION:
-			return
-		pos = t.position
-	else:
+		_track_tap_touch(event)
+	elif event is InputEventScreenDrag:
+		_track_tap_drag(event)
+
+
+## Touch bookkeeping for tap-vs-gesture disambiguation: the first finger down
+## starts a pending tap, a later press cancels it (the gesture is the
+## camera's), and the tap fires on the pending finger's lift if it stayed
+## within TAP_SLOP of the press position.
+func _track_tap_touch(t: InputEventScreenTouch) -> void:
+	if t.device == InputEvent.DEVICE_ID_EMULATION:
 		return
-	# The event's own position, not the viewport's mouse cache: in real play
-	# the two are identical, but pushed events (tests) never update the cache.
+	if t.pressed:
+		# Any new press cancels a pending tap; only the first finger down
+		# starts one, so a pinch can never end in a tap.
+		_tap_index = -1
+		if _down_fingers.is_empty():
+			_tap_index = t.index
+			_tap_pos = t.position
+			_tap_valid = true
+		_down_fingers[t.index] = true
+	else:
+		_down_fingers.erase(t.index)
+		if t.index != _tap_index:
+			return
+		_tap_index = -1
+		if not _tap_valid or (t.position - _tap_pos).length() > TAP_SLOP:
+			return
+		_emit_tile_click(_tap_pos)
+
+
+## A drag of the pending finger carries it beyond TAP_SLOP: the tap is no
+## longer a tap (the drag belongs to the camera's pan/pinch).
+func _track_tap_drag(d: InputEventScreenDrag) -> void:
+	if d.device == InputEvent.DEVICE_ID_EMULATION:
+		return
+	if d.index != _tap_index or not _tap_valid:
+		return
+	if (d.position - _tap_pos).length() > TAP_SLOP:
+		_tap_valid = false
+
+
+## Fires tile_clicked for the tile under `pos` (window coordinates), if any;
+## otherwise the event is left alone. The event's own position, not the
+## viewport's mouse cache: in real play the two are identical, but pushed
+## events (tests) never update the cache.
+func _emit_tile_click(pos: Vector2) -> void:
 	var tile := tile_at_point(get_canvas_transform().affine_inverse() * pos)
 	if _gm.get_system_at(tile) == null:
 		return

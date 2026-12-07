@@ -118,6 +118,8 @@ func _tests(update_golden: bool) -> Array:
 		["world: map cells are exactly the galaxy", _test_world_cells_match_galaxy],
 		["world: background clip matches the galaxy", _test_background_clip_synced],
 		["world: clicking a tile selects its system and opens the info panel", _test_world_click_selects_and_opens_panel],
+		["camera: two-finger pinch zooms anchored on the midpoint, clamped", _test_pinch_zoom],
+		["map: taps fire on finger lift, drags and a second finger cancel them", _test_tap_vs_pinch],
 		["info panel: star and non-star system details", _test_panel_star_and_non_star],
 		["info panel: closes with button and Esc", _test_panel_closes],
 		["mark_visited sets flags and signals once", _test_mark_visited],
@@ -783,6 +785,31 @@ func _click_at(viewport_pos: Vector2) -> void:
 		root.push_input(ev)
 
 
+## Pushes a synthetic touch press/release at a window position (same
+## pre-multiplied-by-the-final-transform convention as _click_at). emulated
+## marks the engine's synthetic touch counterparts, which the touch paths
+## ignore.
+func _push_touch(index: int, pressed: bool, viewport_pos: Vector2, emulated := false) -> void:
+	var ev := InputEventScreenTouch.new()
+	ev.index = index
+	ev.pressed = pressed
+	ev.position = root.get_final_transform() * viewport_pos
+	if emulated:
+		ev.device = InputEvent.DEVICE_ID_EMULATION
+	root.push_input(ev)
+
+
+## Pushes a synthetic finger drag to a window position (same convention as
+## _push_touch).
+func _push_drag(index: int, viewport_pos: Vector2, emulated := false) -> void:
+	var ev := InputEventScreenDrag.new()
+	ev.index = index
+	ev.position = root.get_final_transform() * viewport_pos
+	if emulated:
+		ev.device = InputEvent.DEVICE_ID_EMULATION
+	root.push_input(ev)
+
+
 func _test_world_click_selects_and_opens_panel() -> void:
 	# End to end: real world.tscn, a real mouse event pushed into the viewport,
 	# through the GUI (background TextureRect, HUD) to hex_map -> world. A click
@@ -833,6 +860,228 @@ func _test_world_click_selects_and_opens_panel() -> void:
 	world._on_tile_clicked(star_tile)
 	var star = world.get_node("GalaxyManager").get_system_at(star_tile)
 	_check(panel.title_label.text == star.name, "star title '%s', expected '%s'" % [panel.title_label.text, star.name])
+	world.queue_free()
+	await process_frame
+
+
+func _test_pinch_zoom() -> void:
+	# Two real touches pushed into the viewport drive the camera's pinch: the
+	# zoom scales by the ratio of the finger distance, anchored on the pinch
+	# midpoint (the world point under the midpoint stays fixed), and clamps to
+	# [ZOOM_MIN, ZOOM_MAX]. The follow lerp is frozen (camera_speed = 0) so the
+	# anchored positions are exact; the expected position after each step comes
+	# from the same anchor formula the camera applies, using the canvas
+	# transform as the camera itself reads it.
+	var world: Node = await _make_world()
+	var cam: Camera2D = world.get_node("Camera2D")
+	cam.camera_speed = 0.0
+	cam.zoom = Vector2(2.0, 2.0)
+	await process_frame
+	await process_frame
+
+	var mid := root.get_visible_rect().get_center()
+	# The helpers push window positions pre-multiplied by the final transform;
+	# the engine converts them back before dispatch (the contract _click_at
+	# relies on), so the camera's stored touches — and its pinch midpoint —
+	# are exactly the viewport coordinates the helpers were given. The
+	# expected anchor converts that midpoint with the canvas transform, as
+	# the camera itself does.
+
+	# Fingers spread 100 px -> 200 px: zoom 2 -> 4 (ZOOM_MAX), anchored on mid.
+	var pos := cam.global_position
+	var world_mid: Vector2 = cam.get_canvas_transform().affine_inverse() * mid
+	var s: float = cam.ZOOM_MAX / cam.zoom.x
+	var expected: Vector2 = pos + (world_mid - pos) * (1.0 - 1.0 / s)
+	_push_touch(0, true, mid + Vector2(-50.0, 0.0))
+	_push_touch(1, true, mid + Vector2(50.0, 0.0))
+	_push_drag(0, mid + Vector2(-100.0, 0.0))
+	_push_drag(1, mid + Vector2(100.0, 0.0))
+	await process_frame
+	await process_frame
+	if _check(is_equal_approx(cam.zoom.x, cam.ZOOM_MAX), "pinch out: zoom %s, expected %s" % [cam.zoom.x, cam.ZOOM_MAX]):
+		_check(cam.global_position.distance_to(expected) < 0.5, "pinch out: camera at %s, expected anchored %s" % [cam.global_position, expected])
+
+	# Beyond ZOOM_MAX the fingers keep spreading but the zoom stays clamped and
+	# the anchor step is a no-op.
+	pos = cam.global_position
+	_push_drag(0, mid + Vector2(-200.0, 0.0))
+	_push_drag(1, mid + Vector2(200.0, 0.0))
+	await process_frame
+	await process_frame
+	_check(is_equal_approx(cam.zoom.x, cam.ZOOM_MAX), "beyond ZOOM_MAX: zoom %s" % cam.zoom.x)
+	_check(cam.global_position.distance_to(pos) < 0.5, "beyond ZOOM_MAX: camera moved to %s" % cam.global_position)
+
+	# Fingers together 400 px -> 100 px: zoom 4 -> 1, anchored on mid again.
+	pos = cam.global_position
+	world_mid = cam.get_canvas_transform().affine_inverse() * mid
+	s = 1.0 / cam.zoom.x
+	expected = pos + (world_mid - pos) * (1.0 - 1.0 / s)
+	_push_drag(0, mid + Vector2(-50.0, 0.0))
+	_push_drag(1, mid + Vector2(50.0, 0.0))
+	await process_frame
+	await process_frame
+	if _check(is_equal_approx(cam.zoom.x, 1.0), "pinch in: zoom %s, expected 1.0" % cam.zoom.x):
+		_check(cam.global_position.distance_to(expected) < 0.5, "pinch in: camera at %s, expected anchored %s" % [cam.global_position, expected])
+
+	# Pinching past ZOOM_MIN clamps at 0.5; the step beyond that is a no-op.
+	_push_drag(0, mid + Vector2(-10.0, 0.0))
+	_push_drag(1, mid + Vector2(10.0, 0.0))
+	await process_frame
+	await process_frame
+	_check(is_equal_approx(cam.zoom.x, cam.ZOOM_MIN), "past ZOOM_MIN: zoom %s, expected %s" % [cam.zoom.x, cam.ZOOM_MIN])
+	pos = cam.global_position
+	_push_drag(0, mid + Vector2(-5.0, 0.0))
+	_push_drag(1, mid + Vector2(5.0, 0.0))
+	await process_frame
+	await process_frame
+	_check(is_equal_approx(cam.zoom.x, cam.ZOOM_MIN), "beyond ZOOM_MIN: zoom %s, expected %s" % [cam.zoom.x, cam.ZOOM_MIN])
+	_check(cam.global_position.distance_to(pos) < 0.5, "beyond ZOOM_MIN: camera moved to %s" % cam.global_position)
+
+	# Emulated touches are ignored: a synthetic pinch must not zoom.
+	_push_touch(0, true, mid + Vector2(-80.0, 0.0), true)
+	_push_touch(1, true, mid + Vector2(80.0, 0.0), true)
+	_push_drag(0, mid + Vector2(-160.0, 0.0), true)
+	_push_drag(1, mid + Vector2(160.0, 0.0), true)
+	await process_frame
+	await process_frame
+	_check(is_equal_approx(cam.zoom.x, cam.ZOOM_MIN), "emulated pinch: zoom %s, expected %s" % [cam.zoom.x, cam.ZOOM_MIN])
+
+	# Lifting a finger ends the pinch; the next pair re-seats the baseline
+	# instead of resuming a stale ratio (a stale 10 px baseline against the new
+	# 100 px spread would zoom 10x instead of staying put).
+	_push_touch(0, false, mid + Vector2(-50.0, 0.0))
+	_push_touch(1, false, mid + Vector2(50.0, 0.0))
+	_push_touch(0, true, mid + Vector2(-50.0, 0.0))
+	_push_touch(1, true, mid + Vector2(50.0, 0.0))
+	_push_drag(0, mid + Vector2(-50.0, 0.0))
+	_push_drag(1, mid + Vector2(50.0, 0.0))
+	await process_frame
+	await process_frame
+	_check(is_equal_approx(cam.zoom.x, cam.ZOOM_MIN), "re-seated pinch: zoom %s, expected %s" % [cam.zoom.x, cam.ZOOM_MIN])
+
+	# The wheel clamps to the same limits (handled directly in _input, no
+	# frame needed: 0.5 * 1.1^23 > 4 and 4 * 0.9^20 < 0.5).
+	for i in 23:
+		var out_ev := InputEventAction.new()
+		out_ev.action = &"zoom_out"
+		out_ev.pressed = true
+		root.push_input(out_ev)
+	_check(is_equal_approx(cam.zoom.x, cam.ZOOM_MAX), "wheel zoom out: zoom %s, expected %s" % [cam.zoom.x, cam.ZOOM_MAX])
+	for i in 20:
+		var in_ev := InputEventAction.new()
+		in_ev.action = &"zoom_in"
+		in_ev.pressed = true
+		root.push_input(in_ev)
+	_check(is_equal_approx(cam.zoom.x, cam.ZOOM_MIN), "wheel zoom in: zoom %s, expected %s" % [cam.zoom.x, cam.ZOOM_MIN])
+
+	world.queue_free()
+	await process_frame
+
+
+func _test_tap_vs_pinch() -> void:
+	# Touch taps fire on finger lift, not press, and only when the finger stays
+	# within TAP_SLOP of its press position and no second finger presses in the
+	# meantime (a multi-finger gesture belongs to the camera's pinch). Mouse
+	# clicks keep firing on press, as before.
+	var world: Node = await _make_world()
+	var map: HexMap = world.get_node("hex_map")
+	var cam: Camera2D = world.get_node("Camera2D")
+	var menu: Control = world.get_node("hud_CanvasLayer/ContextMenu")
+	var tapped := []
+	# The position lambda writes through an array: a lambda captures scalars by
+	# value, so an outer variable would never see the update.
+	var last_pos := [Vector2.ZERO]
+	map.tile_clicked.connect(func(t, _p): tapped.append(t))
+	map.tile_clicked.connect(func(_t, p): last_pos[0] = p)
+
+	var tile: Vector2i = world.current_hex
+	if not _check(world.get_node("GalaxyManager").get_system_at(tile) != null, "current hex %s should hold a system" % tile):
+		world.queue_free()
+		return
+	# The camera is stopped and centered on the tile so the tap lands on it at
+	# any window size (same convention as _click_tile).
+	cam.set_process(false)
+	cam.global_position = map.center_of(tile)
+	await process_frame
+	await process_frame
+	var tap_pos: Vector2 = map.get_global_transform_with_canvas() * HexCoords.tile_center(tile, map.TILE_SIZE)
+
+	# A tap fires on lift, not on press.
+	_push_touch(0, true, tap_pos)
+	await process_frame
+	_check(tapped.is_empty(), "tap fired on press, not lift")
+	_push_touch(0, false, tap_pos)
+	await process_frame
+	if _check(tapped == [tile], "tap on lift got %s, expected [%s]" % [tapped, tile]):
+		# A successful tap opens the context menu (a ship is selected); its
+		# backdrop would eat the next press, so close it before the next case.
+		menu.close()
+
+	# A drag beyond TAP_SLOP cancels the tap.
+	tapped.clear()
+	_push_touch(0, true, tap_pos)
+	_push_drag(0, tap_pos + Vector2(map.TAP_SLOP + 20.0, 0.0))
+	_push_touch(0, false, tap_pos + Vector2(map.TAP_SLOP + 20.0, 0.0))
+	await process_frame
+	_check(tapped.is_empty(), "dragged tap fired, expected nothing")
+
+	# A drag within TAP_SLOP is still a tap; it fires on the press position.
+	tapped.clear()
+	_push_touch(0, true, tap_pos)
+	_push_drag(0, tap_pos + Vector2(map.TAP_SLOP * 0.5, 0.0))
+	_push_touch(0, false, tap_pos + Vector2(map.TAP_SLOP * 0.5, 0.0))
+	await process_frame
+	if _check(tapped == [tile], "within-slop drag tap got %s, expected [%s]" % [tapped, tile]):
+		_check(last_pos[0] == tap_pos, "tap position %s, expected the press position %s" % [last_pos[0], tap_pos])
+		menu.close()
+
+	# A second finger pressing cancels the pending tap.
+	tapped.clear()
+	_push_touch(0, true, tap_pos)
+	_push_touch(1, true, tap_pos + Vector2(200.0, 0.0))
+	_push_touch(0, false, tap_pos)
+	_push_touch(1, false, tap_pos + Vector2(200.0, 0.0))
+	await process_frame
+	_check(tapped.is_empty(), "second finger did not cancel the tap")
+
+	# Emulated touches are ignored (the engine's synthetic counterparts of the
+	# other input type; a physical tap fires exactly once).
+	_push_touch(0, true, tap_pos, true)
+	_push_touch(0, false, tap_pos, true)
+	await process_frame
+	_check(tapped.is_empty(), "emulated touch fired a tap")
+
+	# A tap on a hex with no system emits nothing and leaves the state clean.
+	tapped.clear()
+	var empty_tile := Vector2i(40, 40)
+	_check(world.get_node("GalaxyManager").get_system_at(empty_tile) == null, "%s unexpectedly has a system" % empty_tile)
+	var empty_canvas: Vector2 = map.get_global_transform_with_canvas() * HexCoords.tile_center(empty_tile, map.TILE_SIZE)
+	_push_touch(0, true, empty_canvas)
+	_push_touch(0, false, empty_canvas)
+	await process_frame
+	# The array is wrapped so an empty `tapped` formats as [] — `% tapped`
+	# would treat the array as the argument list and find no arguments.
+	_check(tapped.is_empty(), "empty-hex tap emitted %s" % [tapped])
+
+	# A mouse click still fires on press (no release needed), as before.
+	tapped.clear()
+	var ev := InputEventMouseButton.new()
+	ev.button_index = MOUSE_BUTTON_LEFT
+	ev.pressed = true
+	ev.position = root.get_final_transform() * tap_pos
+	ev.global_position = ev.position
+	root.push_input(ev)
+	await process_frame
+	if _check(tapped == [tile], "mouse press got %s, expected [%s]" % [tapped, tile]):
+		menu.close()
+
+	# After all the cancels a plain tap still works: the state is clean.
+	tapped.clear()
+	_push_touch(0, true, tap_pos)
+	_push_touch(0, false, tap_pos)
+	await process_frame
+	_check(tapped == [tile], "follow-up tap got %s, expected [%s]" % [tapped, tile])
+
 	world.queue_free()
 	await process_frame
 
