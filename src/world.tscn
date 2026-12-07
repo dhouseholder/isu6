@@ -163,9 +163,12 @@ tracks = Array[AudioStream]([ExtResource("21_t0"), ExtResource("22_t1"), ExtReso
 
 [node name="EngineSfx" type="AudioStreamPlayer" parent="."]
 stream = ExtResource("18_enginesfx")
+volume_db = -15.0
 
 [node name="WarpStartSfx" type="AudioStreamPlayer" parent="."]
 stream = ExtResource("19_warpsfxup")
+volume_db = -10.0
 
 [node name="WarpEndSfx" type="AudioStreamPlayer" parent="."]
 stream = ExtResource("20_warpsfxdn")
+volume_db = -10.0
