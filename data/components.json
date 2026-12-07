@@ -5,6 +5,7 @@
     "scout_engine": { "SPEED": 2, "FUEL_PER_TILE": 1 },
     "warp_drive": { "WARP": 1 },
     "capital_ship_fuel_tank": { "FUEL_CAPACITY": 200 },
-    "scout_fuel_tank": { "FUEL_CAPACITY": 30 }
+    "scout_fuel_tank": { "FUEL_CAPACITY": 30 },
+    "fuel_harvester": { "FUEL_PER_TURN": 10 }
   }
 }
