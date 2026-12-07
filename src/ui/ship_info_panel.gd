@@ -2,8 +2,9 @@
 # Pinned HUD panel (top left) showing the focus ship (the last ship
 # selected): name, galaxy, tile coordinates, fuel gauge and current order,
 # plus a Components button that opens the components screen, a Cancel Orders
-# button that clears the focus ship's standing order and a Warp button
-# (warp-drive ships only) that queues the ship to warp at end of turn.
+# button that clears the focus ship's standing order, a Wait button that
+# orders the ship to hold position (WAIT) and a Warp button (warp-drive ships
+# only) that queues the ship to warp at end of turn.
 # Persists after deselection, like the old fuel bar; it only hides before any
 # ship has ever been selected. No close button, no Esc handling.
 extends PanelContainer
@@ -15,11 +16,13 @@ extends PanelContainer
 @onready var order_label: Label = $Margin/VBox/Order
 @onready var components_button: Button = $Margin/VBox/ComponentsButton
 @onready var cancel_orders_button: Button = $Margin/VBox/CancelOrders
+@onready var wait_button: Button = $Margin/VBox/WaitButton
 @onready var warp_button: Button = $Margin/VBox/WarpButton
 
 
 func _ready() -> void:
 	cancel_orders_button.pressed.connect(_on_cancel_orders_pressed)
+	wait_button.pressed.connect(_on_wait_pressed)
 	warp_button.pressed.connect(_on_warp_pressed)
 	components_button.pressed.connect(_on_components_pressed)
 
@@ -46,12 +49,25 @@ func _process(_delta) -> void:
 	var order = world.focus_ship.standing_order
 	if world.focus_ship.warping:
 		order_label.text = "Warping..."
+	elif world.focus_ship.waiting:
+		order_label.text = "WAIT"
 	else:
 		order_label.text = "Travel to (%d, %d)" % [order.x, order.y] if order != null else "IDLE"
+	# The wait button is disabled while the ship holds position (WAIT marks
+	# the state) or is committed to warping.
+	wait_button.disabled = world.focus_ship.warping or world.focus_ship.waiting
 	# The warp button only exists for warp-drive ships and is disabled while
 	# the ship is already queued.
 	warp_button.visible = world.focus_ship.has_warp_drive()
 	warp_button.disabled = world.focus_ship.warping
+
+
+## Orders the focus ship to hold position: a WAIT order the ship keeps until
+## a travel order replaces it or Cancel Orders clears it (the World resolves
+## the idle-cycle skip).
+func _on_wait_pressed() -> void:
+	var world = get_node("/root/World")
+	world.wait_focus_ship()
 
 
 ## Clears the focus ship's standing order (the World clears the highlight

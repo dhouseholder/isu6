@@ -326,10 +326,11 @@ func _valid_components(entry: Dictionary) -> Variant:
 # ---------------------------------------------------------------- save / load
 
 ## Serializes the game state for the save file: the fleet (per ship: id,
-## name, hex, galaxy, fuel, standing order, hull type, components loadout and
-## queued warp), the galaxy state (seed, count, the galaxies that exist, and
-## their explored/visited hexes — the galaxies themselves regenerate from the
-## seed, so only the flags need saving), the active galaxy, the selection and
+## name, hex, galaxy, fuel, standing order, hull type, components loadout,
+## queued warp and WAIT), the galaxy state (seed, count, the galaxies that
+## exist, and their explored/visited hexes — the galaxies themselves
+## regenerate from the seed, so only the flags need saving), the active
+## galaxy, the selection and
 ## the End Turn idle cycle. Versioned so future layouts can migrate.
 func _save_dict() -> Dictionary:
 	var gm = $GalaxyManager
@@ -356,6 +357,7 @@ func _save_dict() -> Dictionary:
 			"hull_type": str(s.hull_type),
 			"components": _string_keyed(s.components),
 			"warping": s.warping,
+			"waiting": s.waiting,
 		})
 	return {
 		"version": SAVE_VERSION,
@@ -442,6 +444,7 @@ func _load_save(state: Dictionary) -> void:
 				int(record["fuel"]), StringName(str(record["hull_type"])),
 				int(record["galaxy"]), _load_components(record.get("components", {})))
 		ship.warping = bool(record.get("warping", false))
+		ship.waiting = bool(record.get("waiting", false))
 		var order: Variant = record.get("standing_order")
 		ship.standing_order = Vector2i(int(order[0]), int(order[1])) if order is Array else null
 		ships.append(ship)
@@ -640,8 +643,25 @@ func warp_focus_ship() -> void:
 	if focus_ship == null or not focus_ship.has_warp_drive() or focus_ship.warping:
 		return
 	focus_ship.warping = true
+	# A ship committed to leaving is not holding position.
+	focus_ship.waiting = false
 	_clear_standing_order(focus_ship)
 	print("Warp queued: %s warps at end of turn" % focus_ship.name)
+
+
+## The ship info panel's "Wait" button: order the focus ship to hold position.
+## A waiting ship is not idle: it counts as an order, keeps its hex through
+## the turn (it has no standing order to resolve) and the End Turn idle cycle
+## skips it (_next_idle_ship). The request clears any standing order — the
+## ship's order is now WAIT. A new travel order replaces the wait, and Cancel
+## Orders cancels it (cancel_focus_ship_order); a queued warp replaces it too
+## (warp_focus_ship). No-op while the ship is warping or already waiting.
+func wait_focus_ship() -> void:
+	if focus_ship == null or focus_ship.warping or focus_ship.waiting:
+		return
+	focus_ship.waiting = true
+	_clear_standing_order(focus_ship)
+	print("Waiting: %s holds position" % focus_ship.name)
 
 
 ## Resolve every queued warp, in ship-id order: the ship jumps to a random
@@ -720,15 +740,16 @@ func _on_end_turn_button_pressed() -> void:
 
 ## The next idle ship the End Turn button should select: the first idle ship
 ## in roster order after _idle_cycle_last, or the first idle ship at all on a
-## fresh cycle. A queued warp counts as an order — a warping ship is committed
-## to leaving and is skipped. Null when the cycle has covered every idle ship
-## (or none are idle) — the button then ends the turn.
+## fresh cycle. A queued warp or a WAIT counts as an order — a warping ship is
+## committed to leaving and a waiting ship is holding position, so both are
+## skipped. Null when the cycle has covered every idle ship (or none are idle)
+## — the button then ends the turn.
 func _next_idle_ship() -> Ship:
 	var last_idx := -1
 	if _idle_cycle_last != null:
 		last_idx = ships.find(_idle_cycle_last)
 	for i in range(last_idx + 1, ships.size()):
-		if ships[i].standing_order == null and not ships[i].warping:
+		if ships[i].standing_order == null and not ships[i].warping and not ships[i].waiting:
 			return ships[i]
 	return null
 
@@ -759,16 +780,20 @@ func _update_end_turn_button() -> void:
 
 ## The ship info panel's "Cancel Orders" button: clears the standing order
 ## of the ship the panel shows (the focus ship) and its destination
-## highlight. A queued warp is an order too, so it also cancels the warp —
-## the ship is idle again and the End Turn button flips back as needed.
-## (The panel refreshes itself every frame, so the "Warping..." line clears
-## automatically.)
+## highlight. A queued warp and a WAIT are orders too, so it also cancels the
+## warp and the wait — the ship is idle again and the End Turn button flips
+## back as needed. (The panel refreshes itself every frame, so the "Warping..."
+## and "WAIT" lines clear automatically.)
 func cancel_focus_ship_order() -> void:
 	if focus_ship == null:
 		return
 	if focus_ship.warping:
 		focus_ship.warping = false
 		print("Warp cancelled: %s no longer warps at end of turn" % focus_ship.name)
+		_update_end_turn_button()
+	if focus_ship.waiting:
+		focus_ship.waiting = false
+		print("Wait cancelled: %s no longer holds position" % focus_ship.name)
 		_update_end_turn_button()
 	if focus_ship.standing_order != null:
 		_clear_standing_order(focus_ship)
@@ -1219,8 +1244,10 @@ func _try_issue_order(ship: Ship, pos: Vector2i) -> bool:
 		print("No route to", pos)
 		return false
 
-	# Valid destination — set the standing order
+	# Valid destination — set the standing order. A new order replaces a WAIT:
+	# the ship is travelling again, not holding position.
 	ship.standing_order = pos
+	ship.waiting = false
 	if ship == selected_ship:
 		_highlight_order(ship)
 	print("Order: move to tile(%d, %d), %d hexes away" % [pos.x, pos.y, path.size() - 1])

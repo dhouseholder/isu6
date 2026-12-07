@@ -37,6 +37,8 @@ func refresh(ships: Array, selected: Ship, gm: Node) -> void:
 		var order_text := "IDLE"
 		if ship.warping:
 			order_text = "Warping..."
+		elif ship.waiting:
+			order_text = "WAIT"
 		elif ship.standing_order != null:
 			order_text = "Travel to (%d, %d)" % [ship.standing_order.x, ship.standing_order.y]
 		info.text = "%s  %s (%d, %d)  %s" % [
