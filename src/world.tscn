@@ -1,4 +1,4 @@
-[gd_scene load_steps=20 format=3 uid="uid://cxv07utupg6q2"]
+[gd_scene load_steps=23 format=3 uid="uid://cxv07utupg6q2"]
 
 [ext_resource type="Script" uid="uid://cnh1eqjr2yp3w" path="res://src/world.gd" id="1_036b0"]
 [ext_resource type="Shader" uid="uid://bo7mv2r1ctbog" path="res://src/background.gdshader" id="2_ioo17"]
@@ -7,6 +7,9 @@
 [ext_resource type="Script" uid="uid://cwdebc7i8155" path="res://src/camera_2d.gd" id="8_gbfbk"]
 [ext_resource type="Script" path="res://src/hex_map.gd" id="9_eemcn"]
 [ext_resource type="Script" path="res://src/world_music.gd" id="17_worldmusic"]
+[ext_resource type="AudioStream" uid="uid://5d6mkpkcgpb8" path="res://audio/sfx/jet_engine.wav" id="18_enginesfx"]
+[ext_resource type="AudioStream" uid="uid://dwnjes8xmlmrn" path="res://audio/sfx/warp_horn_up.wav" id="19_warpsfxup"]
+[ext_resource type="AudioStream" uid="uid://csvqckgl5024y" path="res://audio/sfx/warp_horn_down.wav" id="20_warpsfxdn"]
 [ext_resource type="PackedScene" path="res://src/ui/system_info_panel.tscn" id="12_sysinfo"]
 [ext_resource type="PackedScene" path="res://src/ui/fleet_menu.tscn" id="13_fleet"]
 [ext_resource type="PackedScene" path="res://src/ui/ship_info_panel.tscn" id="14_shipinfo"]
@@ -148,3 +151,12 @@ script = ExtResource("8_gbfbk")
 
 [node name="WorldMusic" type="AudioStreamPlayer" parent="."]
 script = ExtResource("17_worldmusic")
+
+[node name="EngineSfx" type="AudioStreamPlayer" parent="."]
+stream = ExtResource("18_enginesfx")
+
+[node name="WarpStartSfx" type="AudioStreamPlayer" parent="."]
+stream = ExtResource("19_warpsfxup")
+
+[node name="WarpEndSfx" type="AudioStreamPlayer" parent="."]
+stream = ExtResource("20_warpsfxdn")
