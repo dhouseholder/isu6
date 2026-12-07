@@ -46,7 +46,10 @@ text = "(10, 5)"
 [node name="FuelBar" type="ProgressBar" parent="Margin/VBox"]
 layout_mode = 2
 size_flags_horizontal = 2
-custom_minimum_size = Vector2(192, 0)
+; A little taller than the fuel text's digits (~23 px of cap height at the
+; 32 px font), so the numbers sit inside the green bar instead of over a
+; skinny sliver.
+custom_minimum_size = Vector2(192, 28)
 theme_override_styles/fill = SubResource("StyleBoxFlat_fill")
 show_percentage = false
 max_value = 200.0

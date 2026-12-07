@@ -105,7 +105,7 @@ var _idle_cycle_last: Ship = null
 
 ## The End Turn button's background: green while it reads "End Turn" (every
 ## idle ship has been cycled or ordered), the scene's amber while it reads
-## "Next Ship". The scene assigns one style to the normal, hover and pressed
+## "Next Idle Ship". The scene assigns one style to the normal, hover and pressed
 ## states, so the recolor assigns one duplicate to all three. The duplicate is
 ## per world instance: scene sub-resources are shared between instantiations
 ## of the same scene, so mutating the scene's style in place would leak the
@@ -718,11 +718,13 @@ func _warp_tiles_in(galaxy_id: int) -> Array[Vector2i]:
 
 
 ## The bottom-right button's handler. While an idle ship (standing_order ==
-## null) remains unselected in the current cycle, the button reads "Next
-## Ship" and the press selects the next idle ship in roster order (the first
-## idle ship on a fresh cycle) — one pass, no wrap-around. Once every idle
-## ship has been selected (or none are idle), the button reads "End Turn"
-## and the press ends the turn and resets the cycle.
+## null) other than the selected one remains unselected in the current cycle,
+## the button reads "Next Idle Ship" and the press selects the next idle ship
+## in roster order (the first idle ship on a fresh cycle) — one pass, no
+## wrap-around, skipping the currently selected ship so a press never just
+## re-selects it. Once every idle ship has been selected (or none are idle),
+## the button reads "End Turn" and the press ends the turn and resets the
+## cycle.
 ##
 ## The pass counts ships, not order state: issuing an order to a cycled ship
 ## just drops it from the idle set, and cancelling an order on an already
@@ -740,29 +742,32 @@ func _on_end_turn_button_pressed() -> void:
 
 ## The next idle ship the End Turn button should select: the first idle ship
 ## in roster order after _idle_cycle_last, or the first idle ship at all on a
-## fresh cycle. A queued warp or a WAIT counts as an order — a warping ship is
-## committed to leaving and a waiting ship is holding position, so both are
-## skipped. Null when the cycle has covered every idle ship (or none are idle)
-## — the button then ends the turn.
+## fresh cycle. The currently selected ship is skipped — a press never just
+## re-selects the ship that is already selected. A queued warp or a WAIT
+## counts as an order — a warping ship is committed to leaving and a waiting
+## ship is holding position, so both are skipped. Null when the cycle has
+## covered every idle ship (or none are idle) — the button then ends the turn.
 func _next_idle_ship() -> Ship:
 	var last_idx := -1
 	if _idle_cycle_last != null:
 		last_idx = ships.find(_idle_cycle_last)
 	for i in range(last_idx + 1, ships.size()):
+		if ships[i] == selected_ship:
+			continue
 		if ships[i].standing_order == null and not ships[i].warping and not ships[i].waiting:
 			return ships[i]
 	return null
 
 
-## The End Turn button's label and background: "Next Ship" while an unselected
-## idle ship remains in the cycle (scene amber background), "End Turn" otherwise
-## (green background). Refreshed whenever the idle set, the selection or the
-## cycle changes.
+## The End Turn button's label and background: "Next Idle Ship" while an
+## unselected idle ship remains in the cycle (scene amber background), "End
+## Turn" otherwise (green background). Refreshed whenever the idle set, the
+## selection or the cycle changes.
 func _update_end_turn_button() -> void:
 	if end_turn_button == null:
 		return
 	var is_end_turn := _next_idle_ship() == null
-	end_turn_button.text = "End Turn" if is_end_turn else "Next Ship"
+	end_turn_button.text = "End Turn" if is_end_turn else "Next Idle Ship"
 	if not _end_turn_style_ready:
 		var scene_style: StyleBox = end_turn_button.get_theme_stylebox("normal")
 		if scene_style is StyleBoxFlat:
