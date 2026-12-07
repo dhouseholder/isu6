@@ -47,6 +47,10 @@ var _hop_tweens: Dictionary = {}
 ## RNG, no gameplay state.
 const WARP_FADE_DURATION := 0.75
 const WARP_PAUSE_DURATION := 0.6
+## The arrival horn sounds this long into the dark beat (after the fade-out
+## completes), not at its very start; the pause is split around the horn so
+## the beat's total length is unchanged.
+const WARP_HORN_DELAY := 0.25
 ## A ring's collapse or expansion time in seconds; slightly longer than the
 ## fade so the flash lingers a beat past the ship.
 const WARP_RING_DURATION := 1.05
@@ -669,17 +673,21 @@ func _animate_warp(ship: Ship, galaxy_id: int, tile: Vector2i) -> void:
 	node.modulate.a = 1.0
 	_spawn_warp_ring(node.global_position)
 	tween.tween_property(node, "modulate:a", 0.0, WARP_FADE_DURATION)
-	# The arrival horn sounds at the dark beat, before the ship fades back
-	# in, so it swells through the beat instead of trailing the animation.
+	# The arrival horn sounds WARP_HORN_DELAY into the dark beat, before the
+	# ship fades back in, so it swells through the beat instead of trailing
+	# the animation. The pause is split around the horn so the beat keeps its
+	# total length and the swap/fade-in stay on schedule.
+	tween.tween_interval(WARP_HORN_DELAY)
 	tween.tween_callback(_play_warp_end_sfx)
-	tween.tween_interval(WARP_PAUSE_DURATION)
+	tween.tween_interval(WARP_PAUSE_DURATION - WARP_HORN_DELAY)
 	tween.tween_callback(_land_warp_swap.bind(ship))
 	tween.tween_property(node, "modulate:a", 1.0, WARP_FADE_DURATION)
 	tween.finished.connect(_on_warp_anim_finished.bind(ship, tween))
 
 
-## Sounds the arrival horn. Fired at the dark beat of the warp animation,
-## before the ship fades back in at its destination (see _animate_warp).
+## Sounds the arrival horn. Fired WARP_HORN_DELAY into the dark beat of the
+## warp animation, before the ship fades back in at its destination (see
+## _animate_warp).
 func _play_warp_end_sfx() -> void:
 	$WarpEndSfx.play()
 
