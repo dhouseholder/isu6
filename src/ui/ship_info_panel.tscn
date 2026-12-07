@@ -79,6 +79,10 @@ text = "Components"
 layout_mode = 2
 text = "Cancel Orders"
 
+[node name="WaitButton" type="Button" parent="Margin/VBox"]
+layout_mode = 2
+text = "WAIT"
+
 [node name="WarpButton" type="Button" parent="Margin/VBox"]
 layout_mode = 2
 text = "Warp"

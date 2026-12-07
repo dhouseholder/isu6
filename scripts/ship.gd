@@ -29,6 +29,12 @@ var components: Dictionary = {}
 ## Set when the ship is queued to warp to a random galaxy at end of turn.
 ## Only meaningful for ships fitted with a warp drive.
 var warping: bool = false
+## Set when the ship is ordered to hold position (the ship info panel's Wait
+## button): the ship keeps its hex through the turn. A waiting ship is not
+## idle — it counts as an order and the End Turn idle cycle skips it. Issuing
+## a new travel order or Cancel Orders clears it; a queued warp replaces it
+## (the ship is committed to leaving).
+var waiting: bool = false
 
 
 func _init(p_id: int, p_name: String, p_hex: Vector2i, p_fuel: int = 0, p_hull_type: StringName = &"cruiser", p_galaxy_id: int = 0, p_components: Dictionary = {}) -> void:

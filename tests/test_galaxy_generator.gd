@@ -120,6 +120,7 @@ func _tests(update_golden: bool) -> Array:
 		["world: order to an unreachable hex is rejected", _test_order_rejected_when_no_route],
 		["world: cancel orders clears the active order", _test_cancel_orders_clears_order],
 		["world: cancel orders also cancels a queued warp", _test_cancel_orders_cancels_warp],
+		["world: the Wait button orders the focus ship to hold position", _test_wait_button],
 		["world: the order route highlights the path in blue", _test_order_path_highlight],
 		["world: the selected ship's hex is highlighted green", _test_selected_ship_hex_highlight],
 		["world: map cells are exactly the galaxy", _test_world_cells_match_galaxy],
@@ -133,6 +134,7 @@ func _tests(update_golden: bool) -> Array:
 		["save: the end of each turn saves the game state", _test_save_at_end_of_turn],
 		["save: the fleet, galaxies, fog and selection round-trip", _test_save_round_trip],
 		["save: a queued warp survives the round trip", _test_save_warp_round_trip],
+		["save: a WAIT order survives the round trip", _test_save_wait_round_trip],
 		["title: Exit, New Game and Continue; Continue is disabled without a save", _test_title_continue_buttons],
 		["save: the in-game menu's Exit Game button saves and quits", _test_exit_game_saves],
 		["world: sfx play on on-screen moves and warp animations", _test_sfx],
@@ -1836,6 +1838,36 @@ func _test_save_warp_round_trip() -> void:
 	await process_frame
 
 
+func _test_save_wait_round_trip() -> void:
+	# WAIT is part of the save: exiting mid-turn (the menu's Exit Game button
+	# saves before quitting) keeps the order, and the loaded ship is still not
+	# idle — the End Turn cycle skips it and the turn leaves it in place.
+	var savegame: Variant = _savegame()
+	var world: Node = await _make_world()
+	world.wait_focus_ship()
+	_check(world.ships[0].waiting, "fixture: the WAIT order was not set")
+	var hex_before: Vector2i = world.ships[0].hex
+	world.save_game()
+	_check(savegame.save_exists(), "the mid-turn save was not written")
+	world.queue_free()
+	await process_frame
+	_check(savegame.continue_game(), "the save could not be read back")
+	var world2: Node = await _make_world()
+	_check(world2.ships[0].waiting, "the WAIT order did not survive the round trip")
+	_check(world2.ships[0].standing_order == null, "WAIT should have cleared the standing order")
+	# The loaded ship is still not idle: the cycle offers ship 2 (the idle
+	# one), never the waiting ship 1, and the turn leaves ship 1 in place.
+	_check(world2._next_idle_ship() == world2.ships[1],
+			"the loaded cycle offered %s, expected idle ship 2" % [world2._next_idle_ship()])
+	world2._on_end_turn_pressed()
+	await process_frame
+	_check(world2.ships[0].hex == hex_before,
+			"the waiting ship moved: %s, expected %s" % [world2.ships[0].hex, hex_before])
+	_check(world2.ships[0].waiting, "the WAIT order did not survive the turn")
+	world2.queue_free()
+	await process_frame
+
+
 func _test_title_continue_buttons() -> void:
 	# The title screen offers EXIT, NEW GAME and CONTINUE; Continue is only
 	# enabled once a save exists (disabled on a fresh install), and the other
@@ -2864,6 +2896,92 @@ func _test_cancel_orders_cancels_warp() -> void:
 	await process_frame
 	_check(ship.galaxy_id == galaxy_before and ship.hex == hex_before,
 			"the cancelled ship moved anyway: galaxy %d hex %s" % [ship.galaxy_id, ship.hex])
+	world.queue_free()
+	await process_frame
+
+
+func _test_wait_button() -> void:
+	# The ship info panel's WAIT button orders the focus ship to hold position.
+	# WAIT is an order, not idle: it clears any standing order, the End Turn
+	# idle cycle skips the ship, a new travel order replaces it, a queued warp
+	# replaces it too, and Cancel Orders clears it back to idle.
+	Catalog.reset_cache()
+	var world: Node = await _make_world()
+	var panel: Control = world.get_node("hud_CanvasLayer/ShipInfoPanel")
+	var wait_button: Button = panel.get_node("Margin/VBox/WaitButton")
+	var cancel_button: Button = panel.get_node("Margin/VBox/CancelOrders")
+	var order_label: Label = panel.get_node("Margin/VBox/Order")
+	var end_turn_button: Button = world.get_node("hud_CanvasLayer/EndTurnButton")
+	# Ship 1 (the default selection): the button shows, enabled, ship idle.
+	await process_frame
+	_check(wait_button.text == "WAIT", "the button reads '%s', expected 'WAIT'" % wait_button.text)
+	_check(not wait_button.disabled, "the Wait button should start enabled")
+	_check(order_label.text == "IDLE", "the ship should start idle, order label is '%s'" % order_label.text)
+
+	# Pressing it with a standing order replaces that order with WAIT.
+	var t := _find_target(world, 0, 2)
+	_check(t != Vector2i.MIN, "fixture: no valid target for ship 1 in galaxy 0 (seed 42)")
+	world._on_move_here_pressed(t)
+	_check(world.standing_order == t, "fixture: ship 1's order not set")
+	wait_button.pressed.emit()
+	_check(world.ships[0].waiting, "the WAIT order was not set")
+	_check(world.standing_order == null, "WAIT should clear the standing order, got %s" % [world.standing_order])
+
+	# The panel tracks the state: disabled button, WAIT order line.
+	await process_frame
+	_check(wait_button.disabled, "the Wait button should be disabled while the ship waits")
+	_check(order_label.text == "WAIT", "order label '%s' should read WAIT" % order_label.text)
+
+	# A waiting ship is not idle: with ship 1 waiting and ship 2 ordered, no
+	# idle ship remains, so the cycle has nothing to offer and the End Turn
+	# button reads "End Turn".
+	world.select_ship(world.ships[1])
+	var t2 := _find_target(world, 1, 2)
+	_check(t2 != Vector2i.MIN, "fixture: no valid target for ship 2 in galaxy 1 (seed 42)")
+	world._on_move_here_pressed(t2)
+	_check(world.ships[1].standing_order == t2, "fixture: ship 2's order not set")
+	_check(world._next_idle_ship() == null, "the cycle offered %s, expected none (ship 1 waits)" % [world._next_idle_ship()])
+	_check(end_turn_button.text == "End Turn", "label with a waiting ship is '%s', expected 'End Turn'" % end_turn_button.text)
+	# The turn resolves: the waiting ship holds its hex and keeps the order.
+	var hex1: Vector2i = world.ships[0].hex
+	world._on_end_turn_pressed()
+	await process_frame
+	_check(world.ships[0].hex == hex1, "the waiting ship moved: %s, expected %s" % [world.ships[0].hex, hex1])
+	_check(world.ships[0].waiting, "the WAIT order did not survive the turn")
+
+	# A new travel order replaces the WAIT.
+	world.select_ship(world.ships[0])
+	world._on_move_here_pressed(t)
+	_check(not world.ships[0].waiting, "a new travel order should replace the WAIT")
+	_check(world.standing_order == t, "the replacing order was not set")
+	await process_frame
+	_check(not wait_button.disabled, "the Wait button should re-enable once the ship is no longer waiting")
+	_check(order_label.text == "Travel to (%d, %d)" % [t.x, t.y],
+			"order label '%s' should read the travel order" % order_label.text)
+
+	# Cancel Orders clears a WAIT back to idle.
+	wait_button.pressed.emit()
+	_check(world.ships[0].waiting, "fixture: the WAIT order was not set again")
+	cancel_button.pressed.emit()
+	_check(not world.ships[0].waiting, "Cancel Orders did not cancel the WAIT")
+	_check(world.standing_order == null, "Cancel Orders left an order standing")
+	await process_frame
+	_check(order_label.text == "IDLE", "order label '%s' should read IDLE after the cancel" % order_label.text)
+	_check(world._next_idle_ship() == world.ships[0], "the cancelled ship should be idle again")
+
+	# The fleet menu shows the WAIT order too.
+	wait_button.pressed.emit()
+	world._on_fleet_pressed()
+	var menu: Control = world.get_node("hud_CanvasLayer/FleetMenu")
+	var rows: VBoxContainer = menu.get_node("Panel/Margin/VBox/Rows")
+	_check((rows.get_child(0).get_child(0) as Label).text == "Ship 1  Galaxy 1 (10, 5)  WAIT",
+			"fleet row: '%s'" % (rows.get_child(0).get_child(0) as Label).text)
+
+	# A queued warp replaces the WAIT: the ship is committed to leaving.
+	world.warp_focus_ship()
+	_check(world.ships[0].warping and not world.ships[0].waiting,
+			"a queued warp should replace the WAIT (warping %s, waiting %s)" % [world.ships[0].warping, world.ships[0].waiting])
+
 	world.queue_free()
 	await process_frame
 
