@@ -1446,7 +1446,9 @@ func _test_world_music() -> void:
 func _test_sfx() -> void:
 	# SFX wiring: the jet engine sounds when an on-screen ship starts its hop,
 	# the horn-up sounds at the start of a warp animation, and the horn-down
-	# sounds when the animation completes.
+	# sounds at the dark beat of the warp animation, before the ship fades
+	# back in. The mix: the engine 15 dB down, both horns 10 dB down, and the
+	# engine sound is half its original length.
 	Catalog.reset_cache()
 	var world: Node = await _make_world()
 	var engine_sfx: AudioStreamPlayer = world.get_node("EngineSfx")
@@ -1459,6 +1461,13 @@ func _test_sfx() -> void:
 		return
 	_check(engine_sfx.stream != null and warp_up.stream != null and warp_down.stream != null,
 			"an SFX player has no stream")
+	_check(engine_sfx.volume_db == -15.0,
+			"the engine sound should be 15 dB quieter, got %s" % engine_sfx.volume_db)
+	_check(warp_up.volume_db == -10.0 and warp_down.volume_db == -10.0,
+			"both warp horns should be 10 dB quieter, got %s / %s" % [warp_up.volume_db, warp_down.volume_db])
+	# The jet engine sound was halved: 1.660s -> 0.830s.
+	_check(abs(engine_sfx.stream.get_length() - 0.83) < 0.05,
+			"the engine sound should be ~0.83s long, got %s" % engine_sfx.stream.get_length())
 
 	# An on-screen ship's move starts the engine sound (ship 1, galaxy 0, the
 	# default selection; the target is 2 hexes away, so it arrives this turn).
@@ -1487,10 +1496,14 @@ func _test_sfx() -> void:
 	_check(world.ships[0].warping, "fixture: the warp was not queued")
 	world._on_end_turn_pressed()
 	_check(warp_up.playing, "the horn-up should play at the start of the warp animation")
-	# ...and the horn-down sounds when the animation completes.
+	# ...and the horn-down sounds at the dark beat, before the ship fades
+	# back in — not after the animation has finished.
+	var horn_started: bool = await _wait_until(func(): return warp_down.playing)
+	_check(horn_started, "the horn-down should start during the warp animation")
+	_check(not world._warp_anims.is_empty(),
+			"the horn-down should start before the warp animation finishes")
 	var landed: bool = await _wait_until(func(): return world._warp_anims.is_empty())
 	_check(landed, "the warp animation should finish within 10s")
-	_check(warp_down.playing, "the horn-down should play at the end of the warp animation")
 	world.queue_free()
 	await process_frame
 

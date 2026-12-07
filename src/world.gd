@@ -669,10 +669,19 @@ func _animate_warp(ship: Ship, galaxy_id: int, tile: Vector2i) -> void:
 	node.modulate.a = 1.0
 	_spawn_warp_ring(node.global_position)
 	tween.tween_property(node, "modulate:a", 0.0, WARP_FADE_DURATION)
+	# The arrival horn sounds at the dark beat, before the ship fades back
+	# in, so it swells through the beat instead of trailing the animation.
+	tween.tween_callback(_play_warp_end_sfx)
 	tween.tween_interval(WARP_PAUSE_DURATION)
 	tween.tween_callback(_land_warp_swap.bind(ship))
 	tween.tween_property(node, "modulate:a", 1.0, WARP_FADE_DURATION)
 	tween.finished.connect(_on_warp_anim_finished.bind(ship, tween))
+
+
+## Sounds the arrival horn. Fired at the dark beat of the warp animation,
+## before the ship fades back in at its destination (see _animate_warp).
+func _play_warp_end_sfx() -> void:
+	$WarpEndSfx.play()
 
 
 ## The dark beat of a warp animation: reposition the (invisible) node at the
@@ -720,13 +729,12 @@ func _finish_pending_warp_anims() -> void:
 
 
 ## A warp animation ran to its end: drop it from _warp_anims (only if it is
-## still the pending one — a newer animation may have replaced it), sound the
-## arrival horn, and make sure the node is fully visible again.
+## still the pending one — a newer animation may have replaced it) and make
+## sure the node is fully visible again. The arrival horn already sounded at
+## the dark beat (see _animate_warp / _play_warp_end_sfx).
 func _on_warp_anim_finished(ship: Ship, tween: Tween) -> void:
 	if _warp_anims.get(ship, {}).get("tween") == tween:
 		_warp_anims.erase(ship)
-		# The horn sounds once the ship has fully faded in at its destination.
-		$WarpEndSfx.play()
 	var node := _ship_node(ship)
 	if node != null:
 		node.modulate.a = 1.0
