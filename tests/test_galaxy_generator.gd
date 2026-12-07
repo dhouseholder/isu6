@@ -29,7 +29,7 @@ const Applier := preload("res://src/logic/map_applier.gd")
 const GOLDEN_PATH := "res://tests/golden/galaxy_seed42.txt"
 const GALAXY_SEED := 42
 const EXPECTED_HEX_COUNT := 1951  # 3*R*(R+1)+1 for R = 25
-## The End Turn button's scene background while it reads "Next Ship" (the
+## The End Turn button's scene background while it reads "Next Idle Ship" (the
 ## amber StyleBoxFlat in src/world.tscn); green while it reads "End Turn".
 const END_TURN_AMBER := Color(0.721569, 0.52549, 0.0431373, 1)
 
@@ -125,7 +125,7 @@ func _tests(update_golden: bool) -> Array:
 		["world: the selected ship's hex is highlighted green", _test_selected_ship_hex_highlight],
 		["world: map cells are exactly the galaxy", _test_world_cells_match_galaxy],
 		["world: background clip matches the galaxy", _test_background_clip_synced],
-		["world: music cycles the royalty-free tracks shuffled, full volume", _test_world_music],
+		["world: music cycles the royalty-free tracks shuffled, 15 dB below full volume", _test_world_music],
 		["menu: the Menu button opens the menu and Settings swaps to the settings menu", _test_game_menu],
 		["menu: the Menu button sits top-right and the system panel opens below it", _test_menu_button_layout],
 		["settings: the music checkbox pauses and resumes the world music", _test_music_setting],
@@ -1427,15 +1427,15 @@ func _test_background_clip_synced() -> void:
 
 func _test_world_music() -> void:
 	# The world scene cycles the royalty-free tracks in audio/music: shuffled
-	# (no repeats within a pass), autoplay, full volume, forever. The title
-	# scene keeps its own track and player, untouched.
+	# (no repeats within a pass), autoplay, 15 dB below full volume, forever.
+	# The title scene keeps its own track and player, untouched.
 	var world: Node = await _make_world()
 	var music: AudioStreamPlayer = world.get_node("WorldMusic")
 	if _check(music != null, "world has no WorldMusic player"):
 		_check(music.tracks.size() == 8, "expected 8 royalty-free tracks, found %d" % music.tracks.size())
 		_check(music.stream != null, "WorldMusic has no stream on ready")
 		_check(music.playing, "WorldMusic is not playing")
-		_check(music.volume_db == 0.0, "WorldMusic volume is %s dB, expected full (0)" % music.volume_db)
+		_check(music.volume_db == -15.0, "WorldMusic volume is %s dB, expected -15" % music.volume_db)
 		# One full pass plays all 8 tracks exactly once.
 		var seen := {}
 		seen[music.stream.resource_path] = true
@@ -2651,6 +2651,9 @@ func _test_fleet_fuel_gauge() -> void:
 	var coords_label: Label = world.get_node("hud_CanvasLayer/ShipInfoPanel/Margin/VBox/Coords")
 	# Ship 1 is selected by default, so the gauge shows from the start.
 	_check(bar.visible, "fuel gauge not showing for the default selection")
+	# The bar is a little taller than the numbers drawn over it: ~23 px of
+	# digit height at the 32 px font, and a 28 px minimum height.
+	_check(bar.get_combined_minimum_size().y == 28.0, "fuel bar minimum height is %s, expected 28 (taller than the digits)" % bar.get_combined_minimum_size().y)
 	_check(int(bar.value) == world.ships[0].fuel, "gauge %s != ship 1 fuel %d" % [bar.value, world.ships[0].fuel])
 	_check(fuel_text.text == "200 / 200", "gauge text '%s', expected '200 / 200'" % fuel_text.text)
 	_check(bar.max_value == 200.0, "gauge max %s != ship 1 capacity 200" % bar.max_value)
@@ -2808,50 +2811,50 @@ func _test_next_ship_button() -> void:
 
 func _test_end_turn_button_idle_cycle() -> void:
 	# The End Turn button (bottom right) doubles as the idle-ship cycler: while
-	# an idle ship (no standing order) remains unselected it reads "Next Ship"
-	# and each press selects the next idle ship in roster order (first press:
-	# the first idle ship); once every idle ship has been selected one time it
-	# reads "End Turn", and the press then ends the turn and resets the cycle.
+	# an idle ship (no standing order) other than the selected one remains
+	# unselected it reads "Next Idle Ship" and each press selects the next idle
+	# ship in roster order (the first press: the first idle ship that is not
+	# already selected — the cycle skips the selected ship); once every idle
+	# ship has been selected one time it reads "End Turn", and the press then
+	# ends the turn and resets the cycle.
 	var world: Node = await _make_world()
 	var button: Button = world.get_node("hud_CanvasLayer/EndTurnButton")
 	var gm = world.get_node("GalaxyManager")
-	# Fresh fleet, both ships idle: the button already reads "Next Ship".
-	_check(button.text == "Next Ship", "fresh idle fleet label is '%s', expected 'Next Ship'" % button.text)
-	# "Next Ship" keeps the scene's amber background.
+	# Fresh fleet, both ships idle (ship 1 selected by default): ship 2 is
+	# idle and unselected, so the button already reads "Next Idle Ship".
+	_check(button.text == "Next Idle Ship", "fresh idle fleet label is '%s', expected 'Next Idle Ship'" % button.text)
+	# "Next Idle Ship" keeps the scene's amber background.
 	_check(button.get_theme_stylebox("normal").bg_color == END_TURN_AMBER,
 			"fresh idle fleet background is %s, expected the scene amber" % [button.get_theme_stylebox("normal").bg_color])
-	# First press: selects the first idle ship (ship 1); ship 2 is still idle,
-	# so the button stays "Next Ship".
+	# First press: the cycle skips the selected ship 1 and selects ship 2 (in
+	# the other galaxy — the selection switches the map). Ship 1 is idle but
+	# the cycle does not wrap, so nothing is left to offer and the button
+	# reads "End Turn" straight away.
 	button.pressed.emit()
-	_check(world.selected_ship == world.ships[0], "first press selected '%s', expected ship 1" % [world.selected_ship])
-	_check(button.text == "Next Ship", "label with an idle ship left is '%s', expected 'Next Ship'" % button.text)
-	# Second press: selects the next idle ship (ship 2, in the other galaxy —
-	# the selection switches the map); every idle ship has now been cycled, so
-	# the button reads "End Turn".
-	button.pressed.emit()
-	_check(world.selected_ship == world.ships[1], "second press selected '%s', expected ship 2" % [world.selected_ship])
+	_check(world.selected_ship == world.ships[1], "first press selected '%s', expected ship 2 (the cycle skips the selected ship)" % [world.selected_ship])
 	_check(gm.active_galaxy_id == world.ships[1].galaxy_id, "selecting ship 2 did not switch the active galaxy")
-	_check(button.text == "End Turn", "label after cycling every idle ship is '%s', expected 'End Turn'" % button.text)
+	_check(button.text == "End Turn", "label after the first press is '%s', expected 'End Turn' (ship 1 is skipped, ship 2 cycled)" % button.text)
 	# "End Turn" turns the background green.
 	_check(button.get_theme_stylebox("normal").bg_color == World.END_TURN_GREEN,
 			"End Turn background is %s, expected green" % [button.get_theme_stylebox("normal").bg_color])
 	# The "End Turn" press ends the turn and resets the cycle; no orders were
-	# issued, so both ships are idle again and the button reads "Next Ship".
+	# issued, so both ships are idle again. Ship 2 is still selected and ship
+	# 1 is the unselected idle ship, so the button reads "Next Idle Ship".
 	button.pressed.emit()
 	await process_frame
 	_check(world.turn_manager.phase == TurnManager.TurnPhase.INPUT, "turn did not resolve back to the input phase")
 	_check(world._idle_cycle_last == null, "cycle was not reset after ending the turn")
-	_check(button.text == "Next Ship", "label after the reset with idle ships is '%s', expected 'Next Ship'" % button.text)
+	_check(button.text == "Next Idle Ship", "label after the reset with idle ships is '%s', expected 'Next Idle Ship'" % button.text)
 	_check(button.get_theme_stylebox("normal").bg_color == END_TURN_AMBER,
 			"background after the reset is %s, expected the scene amber" % [button.get_theme_stylebox("normal").bg_color])
-	# Ordering a ship drops it from the cycle: ship 1 (selected by default)
-	# gets an order to a distant hex; the remaining idle ship (ship 2) is still
-	# offered, and after it the button reads "End Turn".
+	# Ordering a ship drops it from the cycle: ship 1 (selected) gets an order
+	# to a distant hex; the remaining idle ship (ship 2) is still offered, and
+	# after it the button reads "End Turn".
 	world.select_ship(world.ships[0])
 	var target := Vector2i(10, -5)
 	world._on_move_here_pressed(target)
 	_check(world.ships[0].standing_order == target, "fixture: ship 1's order not set to %s" % [target])
-	_check(button.text == "Next Ship", "label with ship 2 idle is '%s', expected 'Next Ship'" % button.text)
+	_check(button.text == "Next Idle Ship", "label with ship 2 idle is '%s', expected 'Next Idle Ship'" % button.text)
 	button.pressed.emit()
 	_check(world.selected_ship == world.ships[1], "press selected '%s', expected idle ship 2" % [world.selected_ship])
 	_check(button.text == "End Turn", "label with no idle ship left to offer is '%s', expected 'End Turn'" % button.text)
@@ -2959,7 +2962,10 @@ func _test_wait_button() -> void:
 	_check(order_label.text == "Travel to (%d, %d)" % [t.x, t.y],
 			"order label '%s' should read the travel order" % order_label.text)
 
-	# Cancel Orders clears a WAIT back to idle.
+	# Cancel Orders clears a WAIT back to idle. The cycle skips the currently
+	# selected ship: ship 1 is idle but selected, so the cycle offers the other
+	# idle ship instead (ship 2 arrived at its order during the turn and went
+	# idle); deselecting ship 1 offers it again.
 	wait_button.pressed.emit()
 	_check(world.ships[0].waiting, "fixture: the WAIT order was not set again")
 	cancel_button.pressed.emit()
@@ -2967,7 +2973,10 @@ func _test_wait_button() -> void:
 	_check(world.standing_order == null, "Cancel Orders left an order standing")
 	await process_frame
 	_check(order_label.text == "IDLE", "order label '%s' should read IDLE after the cancel" % order_label.text)
-	_check(world._next_idle_ship() == world.ships[0], "the cancelled ship should be idle again")
+	_check(world._next_idle_ship() == world.ships[1], "the cycle should skip the selected idle ship and offer ship 2, got '%s'" % [world._next_idle_ship()])
+	world.select_ship(null)
+	_check(world._next_idle_ship() == world.ships[0], "the cancelled ship should be idle again once unselected")
+	world.select_ship(world.ships[0])
 
 	# The fleet menu shows the WAIT order too.
 	wait_button.pressed.emit()

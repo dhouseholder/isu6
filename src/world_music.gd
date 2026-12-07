@@ -1,6 +1,6 @@
 # world_music.gd
 # World-scene background music: cycles through the royalty-free tracks,
-# shuffled without repeats within a pass, at full volume, forever; a
+# shuffled without repeats within a pass, 15 dB below full volume, forever; a
 # reshuffled pass never restarts the track that just ended. Muted while the
 # Settings autoload's music_enabled is off (the settings menu's checkbox).
 #
@@ -21,7 +21,7 @@ var _rng := RandomNumberGenerator.new()
 
 
 func _ready() -> void:
-	volume_db = 0.0  # full volume
+	volume_db = -15.0  # 15 dB below full volume
 	if tracks.is_empty():
 		# Warn, never error: headless test logs must stay SCRIPT ERROR-free.
 		push_warning("WorldMusic: no tracks assigned in the scene")
