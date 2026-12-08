@@ -1347,9 +1347,9 @@ func _test_order_path_highlight() -> void:
 
 
 func _test_selected_ship_hex_highlight() -> void:
-	# The selected ship's own hex is highlighted green: set from the start
-	# (ship 1 is selected by default), following the selection and tracking
-	# the ship as it moves.
+	# The selected ship's own hex is highlighted (green, dark purple on a
+	# star system): set from the start (ship 1 is selected by default),
+	# following the selection and tracking the ship as it moves.
 	var world: Node = load("res://src/world.tscn").instantiate()
 	root.add_child(world)
 	await process_frame
@@ -1371,6 +1371,23 @@ func _test_selected_ship_hex_highlight() -> void:
 	await process_frame
 	_check(map._ship_tile == world.ships[0].hex, "highlight did not track the move: %s vs %s" % [map._ship_tile, world.ships[0].hex])
 	_check(map._ship_tile != Vector2i(-1, -1), "highlight cleared while a ship is selected")
+
+	# The highlight colour depends on the tile: dark purple when it carries a
+	# star system, green everywhere else.
+	var gm: Node = world.get_node("GalaxyManager")
+	var star_tile := Vector2i(-1, -1)
+	var plain_tile := Vector2i(-1, -1)
+	for axial in gm.galaxy_data["systems"]:
+		var tile: Vector2i = HexCoords.axial_to_tile(axial)
+		if gm.galaxy_data["systems"][axial].type == GalaxyGenerator.SystemType.STAR_SYSTEM:
+			if star_tile == Vector2i(-1, -1):
+				star_tile = tile
+		elif plain_tile == Vector2i(-1, -1):
+			plain_tile = tile
+	_check(star_tile != Vector2i(-1, -1), "the galaxy has no star system tile")
+	_check(map.ship_tile_color(star_tile) == HexMap.SHIP_SYSTEM_COLOR, "a star system tile is not highlighted dark purple")
+	_check(map.ship_tile_color(plain_tile) == HexMap.SHIP_COLOR, "a nebula/asteroid tile is not highlighted green")
+	_check(map.ship_tile_color(Vector2i(99, 99)) == HexMap.SHIP_COLOR, "a tile with no system is not highlighted green")
 	world.queue_free()
 	await process_frame
 

@@ -619,7 +619,7 @@ func _execute_turn() -> void:
 	# The blue route follows the selected ship's hex, so it shrinks as the
 	# ship moves along its order.
 	_refresh_order_display()
-	# The green highlight tracks the selected ship's hex as it moves.
+	# The ship highlight tracks the selected ship's hex as it moves.
 	_refresh_ship_highlight()
 
 	# Reset for next turn
@@ -1302,9 +1302,10 @@ func _clear_standing_order(ship: Ship) -> void:
 	_update_end_turn_button()
 
 
-## The green highlight marks the selected ship's current hex. Refreshed
-## whenever the selection changes or a turn resolves (the ship may have
-## moved); cleared when nothing is selected.
+## The highlight marks the selected ship's current hex (green, or dark purple
+## when the tile carries a star system). Refreshed whenever the selection
+## changes or a turn resolves (the ship may have moved); cleared when nothing
+## is selected.
 func _refresh_ship_highlight() -> void:
 	hex_map.set_ship_tile(selected_ship.hex if selected_ship != null else null)
 
