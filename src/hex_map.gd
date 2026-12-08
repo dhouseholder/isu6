@@ -26,9 +26,13 @@ const PATH_COLOR := Color(0.25, 0.55, 1.0, 0.45)
 ## The selected ship's own hex: a green tint under the ship, so the tile the
 ## player is ordering around is easy to find.
 const SHIP_COLOR := Color(0.2, 0.9, 0.4, 0.5)
-## The selected ship's hex when it carries a star system: dark purple instead
-## of green, so the highlight reads against the gold star graphic.
-const SHIP_SYSTEM_COLOR := Color(0.3, 0.05, 0.45, 0.55)
+## The selected ship's hex when it carries a star system: instead of a fill
+## that would hide the star graphic, a dark purple ring drawn over the tile's
+## red grid outline.
+const SHIP_SYSTEM_COLOR := Color(0.3, 0.05, 0.45)
+## Width of that ring, in px; wider than the grid's 1.0 px red outline so it
+## fully covers it at any zoom.
+const SHIP_OUTLINE_WIDTH := 2.0
 ## How far (window px) a finger may travel between press and release and still
 ## count as a tap; beyond it the gesture belongs to the camera (pan/pinch).
 const TAP_SLOP := 30.0
@@ -255,23 +259,26 @@ func set_order_path(tiles) -> void:
 	_overlay.queue_redraw()
 
 
-## Show the green highlight over the selected ship's hex, or clear it with
-## null. The highlight follows the ship as it moves and the selection changes.
-## Dark purple instead of green when the tile carries a star system (see
-## ship_tile_color).
+## Show the highlight over the selected ship's hex, or clear it with null.
+## The highlight follows the ship as it moves and the selection changes: a
+## green fill, or a dark purple ring over the red outline when the tile
+## carries a star system (see ship_tile_color).
 func set_ship_tile(tile) -> void:
 	_ship_tile = tile if tile != null else Vector2i(-1, -1)
 	_overlay.queue_redraw()
 
 
 ## The highlight colour for `tile` while it holds the selected ship: dark
-## purple when the tile carries a star system, green otherwise (empty space,
-## nebula, asteroid — ships can't stand on asteroids anyway).
+## purple when the tile carries a star system (drawn as an outline over the
+## red grid outline), green otherwise (drawn as a fill under the ship).
 func ship_tile_color(tile: Vector2i) -> Color:
+	return SHIP_SYSTEM_COLOR if is_star_tile(tile) else SHIP_COLOR
+
+
+## True if `tile` carries a star system in the active galaxy.
+func is_star_tile(tile: Vector2i) -> bool:
 	var system = _gm.get_system_at(tile)
-	if system != null and system.type == GalaxyGenerator.SystemType.STAR_SYSTEM:
-		return SHIP_SYSTEM_COLOR
-	return SHIP_COLOR
+	return system != null and system.type == GalaxyGenerator.SystemType.STAR_SYSTEM
 
 
 # The fog faces and outlines: one hex per cell, tinted by fog state.
@@ -302,9 +309,9 @@ class GridLayer extends Node2D:
 			draw_polyline(pts, oc, 1.0)
 
 
-# The selected-ship hex (green, or dark purple on a star system), the hover
-# hex, the yellow order destination and the blue ordered route, on top of the
-# system graphics.
+# The selected-ship hex (a green fill, or a dark purple ring on a star
+# system), the hover hex, the yellow order destination and the blue ordered
+# route, on top of the system graphics.
 class OverlayLayer extends Node2D:
 	var map: Node2D
 
@@ -314,12 +321,19 @@ class OverlayLayer extends Node2D:
 		# (with its marker) stay on top of the blue tiles.
 		for tile in map._order_path:
 			draw_colored_polygon(HexCoords.hex_points(HexCoords.tile_center(tile, size), size), map.PATH_COLOR)
-		# The selected ship's own hex — green, or dark purple when the tile
-		# carries a star system — under the hover tint and the yellow
-		# destination (an order to the ship's own hex keeps its yellow).
+		# The selected ship's own hex: a green fill, or — when the tile
+		# carries a star system — a dark purple ring drawn over the red grid
+		# outline instead of a fill, so the star graphic stays visible. Both
+		# sit under the hover tint and the yellow destination (an order to
+		# the ship's own hex keeps its yellow).
 		var ship_tile: Vector2i = map._ship_tile
 		if ship_tile != Vector2i(-1, -1):
-			draw_colored_polygon(HexCoords.hex_points(HexCoords.tile_center(ship_tile, size), size), map.ship_tile_color(ship_tile))
+			var pts := HexCoords.hex_points(HexCoords.tile_center(ship_tile, size), size)
+			if map.is_star_tile(ship_tile):
+				pts.append(pts[0])
+				draw_polyline(pts, map.SHIP_SYSTEM_COLOR, map.SHIP_OUTLINE_WIDTH)
+			else:
+				draw_colored_polygon(pts, map.SHIP_COLOR)
 		var hovered: Vector2i = map._hovered
 		if hovered != Vector2i(-1, -1):
 			draw_colored_polygon(HexCoords.hex_points(HexCoords.tile_center(hovered, size), size), map.HOVER_COLOR)
