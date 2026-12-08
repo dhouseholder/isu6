@@ -1347,9 +1347,10 @@ func _test_order_path_highlight() -> void:
 
 
 func _test_selected_ship_hex_highlight() -> void:
-	# The selected ship's own hex is highlighted (green, dark purple on a
-	# star system): set from the start (ship 1 is selected by default),
-	# following the selection and tracking the ship as it moves.
+	# The selected ship's own hex is highlighted (a green fill, or a dark
+	# purple ring over the red outline on a star system): set from the start
+	# (ship 1 is selected by default), following the selection and tracking
+	# the ship as it moves.
 	var world: Node = load("res://src/world.tscn").instantiate()
 	root.add_child(world)
 	await process_frame
@@ -1372,8 +1373,8 @@ func _test_selected_ship_hex_highlight() -> void:
 	_check(map._ship_tile == world.ships[0].hex, "highlight did not track the move: %s vs %s" % [map._ship_tile, world.ships[0].hex])
 	_check(map._ship_tile != Vector2i(-1, -1), "highlight cleared while a ship is selected")
 
-	# The highlight colour depends on the tile: dark purple when it carries a
-	# star system, green everywhere else.
+	# The highlight depends on the tile: a dark purple ring (drawn over the
+	# red grid outline) when it carries a star system, a green fill elsewhere.
 	var gm: Node = world.get_node("GalaxyManager")
 	var star_tile := Vector2i(-1, -1)
 	var plain_tile := Vector2i(-1, -1)
@@ -1385,6 +1386,9 @@ func _test_selected_ship_hex_highlight() -> void:
 		elif plain_tile == Vector2i(-1, -1):
 			plain_tile = tile
 	_check(star_tile != Vector2i(-1, -1), "the galaxy has no star system tile")
+	_check(map.is_star_tile(star_tile), "is_star_tile misses the star system tile")
+	_check(not map.is_star_tile(plain_tile), "is_star_tile reports a nebula/asteroid tile as a star system")
+	_check(not map.is_star_tile(Vector2i(99, 99)), "is_star_tile reports an empty tile as a star system")
 	_check(map.ship_tile_color(star_tile) == HexMap.SHIP_SYSTEM_COLOR, "a star system tile is not highlighted dark purple")
 	_check(map.ship_tile_color(plain_tile) == HexMap.SHIP_COLOR, "a nebula/asteroid tile is not highlighted green")
 	_check(map.ship_tile_color(Vector2i(99, 99)) == HexMap.SHIP_COLOR, "a tile with no system is not highlighted green")

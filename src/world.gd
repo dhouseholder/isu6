@@ -1302,10 +1302,10 @@ func _clear_standing_order(ship: Ship) -> void:
 	_update_end_turn_button()
 
 
-## The highlight marks the selected ship's current hex (green, or dark purple
-## when the tile carries a star system). Refreshed whenever the selection
-## changes or a turn resolves (the ship may have moved); cleared when nothing
-## is selected.
+## The highlight marks the selected ship's current hex (a green fill, or a
+## dark purple ring over the tile's red outline when it carries a star
+## system). Refreshed whenever the selection changes or a turn resolves (the
+## ship may have moved); cleared when nothing is selected.
 func _refresh_ship_highlight() -> void:
 	hex_map.set_ship_tile(selected_ship.hex if selected_ship != null else null)
 
