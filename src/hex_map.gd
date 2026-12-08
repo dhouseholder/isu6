@@ -26,6 +26,9 @@ const PATH_COLOR := Color(0.25, 0.55, 1.0, 0.45)
 ## The selected ship's own hex: a green tint under the ship, so the tile the
 ## player is ordering around is easy to find.
 const SHIP_COLOR := Color(0.2, 0.9, 0.4, 0.5)
+## The selected ship's hex when it carries a star system: dark purple instead
+## of green, so the highlight reads against the gold star graphic.
+const SHIP_SYSTEM_COLOR := Color(0.3, 0.05, 0.45, 0.55)
 ## How far (window px) a finger may travel between press and release and still
 ## count as a tap; beyond it the gesture belongs to the camera (pan/pinch).
 const TAP_SLOP := 30.0
@@ -254,9 +257,21 @@ func set_order_path(tiles) -> void:
 
 ## Show the green highlight over the selected ship's hex, or clear it with
 ## null. The highlight follows the ship as it moves and the selection changes.
+## Dark purple instead of green when the tile carries a star system (see
+## ship_tile_color).
 func set_ship_tile(tile) -> void:
 	_ship_tile = tile if tile != null else Vector2i(-1, -1)
 	_overlay.queue_redraw()
+
+
+## The highlight colour for `tile` while it holds the selected ship: dark
+## purple when the tile carries a star system, green otherwise (empty space,
+## nebula, asteroid — ships can't stand on asteroids anyway).
+func ship_tile_color(tile: Vector2i) -> Color:
+	var system = _gm.get_system_at(tile)
+	if system != null and system.type == GalaxyGenerator.SystemType.STAR_SYSTEM:
+		return SHIP_SYSTEM_COLOR
+	return SHIP_COLOR
 
 
 # The fog faces and outlines: one hex per cell, tinted by fog state.
@@ -287,8 +302,9 @@ class GridLayer extends Node2D:
 			draw_polyline(pts, oc, 1.0)
 
 
-# The green selected-ship hex, the hover hex, the yellow order destination
-# and the blue ordered route, on top of the system graphics.
+# The selected-ship hex (green, or dark purple on a star system), the hover
+# hex, the yellow order destination and the blue ordered route, on top of the
+# system graphics.
 class OverlayLayer extends Node2D:
 	var map: Node2D
 
@@ -298,11 +314,12 @@ class OverlayLayer extends Node2D:
 		# (with its marker) stay on top of the blue tiles.
 		for tile in map._order_path:
 			draw_colored_polygon(HexCoords.hex_points(HexCoords.tile_center(tile, size), size), map.PATH_COLOR)
-		# The selected ship's own hex in green, under the hover tint and the
-		# yellow destination (an order to the ship's own hex keeps its yellow).
+		# The selected ship's own hex — green, or dark purple when the tile
+		# carries a star system — under the hover tint and the yellow
+		# destination (an order to the ship's own hex keeps its yellow).
 		var ship_tile: Vector2i = map._ship_tile
 		if ship_tile != Vector2i(-1, -1):
-			draw_colored_polygon(HexCoords.hex_points(HexCoords.tile_center(ship_tile, size), size), map.SHIP_COLOR)
+			draw_colored_polygon(HexCoords.hex_points(HexCoords.tile_center(ship_tile, size), size), map.ship_tile_color(ship_tile))
 		var hovered: Vector2i = map._hovered
 		if hovered != Vector2i(-1, -1):
 			draw_colored_polygon(HexCoords.hex_points(HexCoords.tile_center(hovered, size), size), map.HOVER_COLOR)
