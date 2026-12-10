@@ -43,6 +43,7 @@ func show_system(new_system: Dictionary) -> void:
 	system = new_system
 	var type_name: String = TYPE_NAMES.get(system.get("type"), "Unknown")
 	var is_star: bool = system.get("type") == GalaxyGenerator.SystemType.STAR_SYSTEM
+	var is_nebula: bool = system.get("type") == GalaxyGenerator.SystemType.NEBULA
 	var system_name: String = system.get("name", "")
 
 	# Star systems are titled by name with the type underneath; anything else
@@ -55,7 +56,13 @@ func show_system(new_system: Dictionary) -> void:
 	if is_star:
 		planet_label.text = "Planets: %d" % int((system.get("planets", []) as Array).size())
 		danger_label.text = "Danger: %d / 5" % int(system.get("danger_level", 0))
+	# Nebulae always hold a fuel deposit, so their panel shows it too; the
+	# resources line lives outside Details so a nebula can show it alone.
+	if is_star or is_nebula:
+		resources_label.visible = true
 		resources_label.text = "Resources: %s" % format_resources(system.get("resources", []))
+	else:
+		resources_label.visible = false
 
 	status_label.text = format_status(system)
 	show()
