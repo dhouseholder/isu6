@@ -101,12 +101,14 @@ func _tests(update_golden: bool) -> Array:
 		["system schema", _test_system_schema],
 		["non-star systems are blank", _test_non_star_systems],
 		["star system contents", _test_star_systems],
+		["star classes: 50% dwarfs, 25% yellow/orange, 25% giants", _test_star_class_distribution],
 		["galaxy is 95% empty, mix kept", _test_type_distribution],
 		["seed: same seed reproduces, different seeds differ", _test_seed_reproduces_and_differs],
 		["per-galaxy seeds and galaxy_id stamping", _test_seed_for_galaxy],
 		["golden snapshot (seed 42)", _test_golden.bind(update_golden)],
 		["map: a graphic per system type, on hex centers", _test_map_graphics_per_type_on_hex_centers],
 		["map: asteroid chunks are simple polygons", _test_asteroid_chunks_are_simple],
+		["map: star graphic size follows the star class", _test_star_graphic_sizes],
 		["map: switching galaxies rebuilds the graphics", _test_galaxy_switch_rebuilds_graphics],
 		["applier stores generated galaxy", _test_applier_stores_galaxy],
 		["applier: active galaxy and accessors", _test_applier_active_galaxy],
@@ -282,6 +284,8 @@ func _test_system_schema() -> void:
 		var keys := s.keys()
 		keys.sort()
 		var expected := SYSTEM_KEYS.duplicate()
+		if s.type == Gen.SystemType.STAR_SYSTEM:
+			expected.append("star_class")
 		expected.sort()
 		if not _check(keys == expected, "%s keys %s" % [pos, keys]):
 			return
@@ -292,6 +296,11 @@ func _test_system_schema() -> void:
 		if not _check(s.explored == false and s.visited == false, "%s explored/visited not false" % [pos]):
 			return
 		if not _check(s.galaxy_id == 0, "%s galaxy_id is %s, expected 0" % [pos, s.galaxy_id]):
+			return
+		if s.type == Gen.SystemType.STAR_SYSTEM:
+			if not _check(s.star_class in Gen.StarClass.values(), "%s bad star_class %s" % [pos, s.star_class]):
+				return
+		elif not _check(not s.has("star_class"), "%s non-star system carries a star_class" % [pos]):
 			return
 
 
@@ -345,6 +354,35 @@ func _test_star_systems() -> void:
 			if not _check(seen[-1] == "fuel", "%s fuel not last: %s" % [pos, seen]):
 				return
 	_check(stars > 0, "no star systems generated at all")
+
+
+func _test_star_class_distribution() -> void:
+	# Over many seeds the star classes split into 50% red/white dwarfs, 25%
+	# yellow/orange dwarfs and 25% white/red/blue giants, each group split
+	# evenly, and every class shows up. Loose bounds; the golden test pins
+	# the exact output.
+	var counts := {}
+	for c in Gen.StarClass.values():
+		counts[c] = 0
+	var seeds := 40
+	for i in seeds:
+		var systems: Dictionary = _make_galaxy(100 + i)["systems"]
+		for pos in systems:
+			var s: Dictionary = systems[pos]
+			if s.type == Gen.SystemType.STAR_SYSTEM:
+				counts[s.star_class] += 1
+	var stars := 0
+	for c in counts:
+		stars += counts[c]
+	_check(stars > 0, "no star systems generated at all")
+	var dwarfs: float = float(counts[Gen.StarClass.RED_DWARF] + counts[Gen.StarClass.WHITE_DWARF]) / float(stars)
+	var yellow_orange: float = float(counts[Gen.StarClass.YELLOW_DWARF] + counts[Gen.StarClass.ORANGE_DWARF]) / float(stars)
+	var giants: float = float(counts[Gen.StarClass.WHITE_GIANT] + counts[Gen.StarClass.RED_GIANT] + counts[Gen.StarClass.BLUE_GIANT]) / float(stars)
+	_check(dwarfs > 0.44 and dwarfs < 0.56, "dwarfs %.3f, expected about 0.5" % dwarfs)
+	_check(yellow_orange > 0.19 and yellow_orange < 0.31, "yellow/orange dwarfs %.3f, expected about 0.25" % yellow_orange)
+	_check(giants > 0.19 and giants < 0.31, "giants %.3f, expected about 0.25" % giants)
+	for c in Gen.StarClass.values():
+		_check(counts[c] > 0, "no %s in %d galaxies" % [Gen.StarClass.keys()[c], seeds])
 
 
 func _test_type_distribution() -> void:
@@ -446,8 +484,9 @@ func _serialize(result: Dictionary) -> String:
 		var res := PackedStringArray()
 		for r in s.resources:
 			res.append("%s:%d" % [r.type, r.amount])
-		lines.append("%d,%d|t=%d|n=%s|p=%d|d=%d|e=%s|v=%s|r=%s" % [
-			pos.x, pos.y, s.type, s.name, s.planet_type, s.danger_level,
+		var sc: String = Gen.StarClass.keys()[s.star_class] if s.type == Gen.SystemType.STAR_SYSTEM else "-"
+		lines.append("%d,%d|t=%d|sc=%s|n=%s|p=%d|d=%d|e=%s|v=%s|r=%s" % [
+			pos.x, pos.y, s.type, sc, s.name, s.planet_type, s.danger_level,
 			s.explored, s.visited, ",".join(res)])
 	return "\n".join(lines) + "\n"
 
@@ -541,6 +580,42 @@ func _first_polygon_problem(pts: PackedVector2Array, where: String) -> String:
 	if Geometry2D.triangulate_polygon(pts).is_empty():
 		return "%s: chunk triangulation failed" % where
 	return ""
+
+
+func _test_star_graphic_sizes() -> void:
+	# The star graphic on the map follows the system's star class: yellow and
+	# orange dwarfs keep the original 10-12 px radius, red and white dwarfs
+	# are half that (5-6 px), giants twice as big (20-24 px). Yellow dwarfs
+	# keep the original gold-core/orange-rim gradient.
+	var ctx := await _make_map()
+	var map: HexMap = ctx["map"]
+	var dwarfs := 0
+	var yellows := 0
+	var giants := 0
+	for g in map._graphics:
+		var s: Dictionary = g.system
+		if s.type != GalaxyGenerator.SystemType.STAR_SYSTEM:
+			continue
+		var sc: int = s.star_class
+		var r: float = g._star_radius
+		var ok := true
+		if sc == Gen.StarClass.RED_DWARF or sc == Gen.StarClass.WHITE_DWARF:
+			ok = r >= 5.0 and r <= 6.0
+			dwarfs += 1
+		elif sc == Gen.StarClass.YELLOW_DWARF or sc == Gen.StarClass.ORANGE_DWARF:
+			ok = r >= 10.0 and r <= 12.0
+			yellows += 1
+			if sc == Gen.StarClass.YELLOW_DWARF:
+				ok = ok and g._star_core == Color("#FCBF49") and g._star_rim == Color("#F77F00")
+		else:
+			ok = r >= 20.0 and r <= 24.0
+			giants += 1
+		if not _check(ok, "%s class %s radius %s outside its class range" % [s.position, Gen.StarClass.keys()[sc], r]):
+			_free_map(ctx)
+			return
+	_check(dwarfs > 0 and yellows > 0 and giants > 0,
+			"the seed 42 galaxy has %d dwarfs, %d yellow/orange, %d giants" % [dwarfs, yellows, giants])
+	_free_map(ctx)
 
 
 func _test_galaxy_switch_rebuilds_graphics() -> void:

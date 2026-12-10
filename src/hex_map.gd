@@ -388,6 +388,8 @@ class SystemGraphic extends Node2D:
 	var _asteroids: Array = []     # [PackedVector2Array chunk, Color]
 	var _star_radius := 12.0
 	var _star_jitter := 0.0
+	var _star_core := Color("#FCBF49")
+	var _star_rim := Color("#F77F00")
 
 	func _ready() -> void:
 		_rng.seed = hash("%d:%d:%d" % [seed_value, system.position.x, system.position.y])
@@ -397,8 +399,7 @@ class SystemGraphic extends Node2D:
 	func _build() -> void:
 		match system.type:
 			GalaxyGenerator.SystemType.STAR_SYSTEM:
-				_star_radius = _rng.randf_range(10.0, 12.0)
-				_star_jitter = _rng.randf_range(-2.0, 2.0)
+				_build_star()
 			GalaxyGenerator.SystemType.NEBULA:
 				var n := _rng.randi_range(4, 6)
 				for i in n:
@@ -417,6 +418,43 @@ class SystemGraphic extends Node2D:
 					var grey := _rng.randf_range(0.42, 0.58)
 					_asteroids.append([pts, Color(grey, grey, grey + 0.03, 0.9)])
 
+	# The star's size and colours follow its class: yellow and orange dwarfs
+	# keep the original 10-12 px radius, red and white dwarfs are half that,
+	# giants twice as big. Yellow dwarfs keep the original gold-core/orange-rim
+	# gradient; every other class gets its own core/rim pair.
+	func _build_star() -> void:
+		var star_class: int = system.get("star_class", GalaxyGenerator.StarClass.YELLOW_DWARF)
+		match star_class:
+			GalaxyGenerator.StarClass.RED_DWARF, GalaxyGenerator.StarClass.WHITE_DWARF:
+				_star_radius = _rng.randf_range(5.0, 6.0)
+			GalaxyGenerator.StarClass.WHITE_GIANT, GalaxyGenerator.StarClass.RED_GIANT, GalaxyGenerator.StarClass.BLUE_GIANT:
+				_star_radius = _rng.randf_range(20.0, 24.0)
+			_:
+				_star_radius = _rng.randf_range(10.0, 12.0)
+		_star_jitter = _rng.randf_range(-2.0, 2.0)
+		match star_class:
+			GalaxyGenerator.StarClass.ORANGE_DWARF:
+				_star_core = Color("#F77F00")
+				_star_rim = Color("#B34000")
+			GalaxyGenerator.StarClass.RED_DWARF:
+				_star_core = Color("#F0523F")
+				_star_rim = Color("#801212")
+			GalaxyGenerator.StarClass.WHITE_DWARF:
+				_star_core = Color("#FFFFFF")
+				_star_rim = Color("#AFC4E8")
+			GalaxyGenerator.StarClass.WHITE_GIANT:
+				_star_core = Color("#FFFFFF")
+				_star_rim = Color("#9DB9F0")
+			GalaxyGenerator.StarClass.RED_GIANT:
+				_star_core = Color("#FF7A45")
+				_star_rim = Color("#8C1D0C")
+			GalaxyGenerator.StarClass.BLUE_GIANT:
+				_star_core = Color("#C4DAFF")
+				_star_rim = Color("#3A5FE0")
+			_:  # YELLOW_DWARF
+				_star_core = Color("#FCBF49")
+				_star_rim = Color("#F77F00")
+
 	func _draw() -> void:
 		match system.type:
 			GalaxyGenerator.SystemType.STAR_SYSTEM:
@@ -426,16 +464,16 @@ class SystemGraphic extends Node2D:
 			GalaxyGenerator.SystemType.ASTEROID_FIELD:
 				_draw_asteroids()
 
-	# A circle with a radial gradient: gold core #FCBF49 -> orange rim
-	# #F77F00, plus a small specular dot.
+	# A circle with a radial gradient from the class's core colour to its rim
+	# colour, plus a small specular dot scaled with the star (at the original
+	# 11 px radius it lands where it always did).
 	func _draw_star() -> void:
-		var core := Color("#FCBF49")
-		var rim := Color("#F77F00")
 		var rings := 10
 		for i in rings:
 			var t := float(i) / float(rings - 1)
-			draw_circle(Vector2(_star_jitter * 0.4, 0.0), _star_radius * (1.0 - t) + 2.0, rim.lerp(core, t))
-		draw_circle(Vector2(_star_jitter * 0.4 - 3.5, -3.5), 1.6, Color(1.0, 0.98, 0.9, 0.9))
+			draw_circle(Vector2(_star_jitter * 0.4, 0.0), _star_radius * (1.0 - t) + 2.0, _star_rim.lerp(_star_core, t))
+		var dot_off := _star_radius * 0.32
+		draw_circle(Vector2(_star_jitter * 0.4 - dot_off, -dot_off), _star_radius * 0.145, Color(1.0, 0.98, 0.9, 0.9))
 
 	# A few overlapping semi-transparent violet circles, no outline.
 	func _draw_nebula() -> void:
