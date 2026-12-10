@@ -44,7 +44,7 @@ const TEST_TIMEOUTS := {
 
 const PREFIXES := ["Alpha", "Beta", "Gamma", "Delta", "Epsilon", "Zeta", "Eta", "Theta", "Iota", "Kappa"]
 const SUFFIXES := ["Prime", "Minor", "Major", "Secundus", "Tertius", "IV", "V", "VI"]
-const SYSTEM_KEYS := ["position", "type", "name", "planet_type", "resources", "danger_level", "explored", "visited", "galaxy_id"]
+const SYSTEM_KEYS := ["position", "type", "name", "planets", "resources", "danger_level", "explored", "visited", "galaxy_id"]
 
 var _passed := 0
 var _failed := 0
@@ -101,6 +101,7 @@ func _tests(update_golden: bool) -> Array:
 		["system schema", _test_system_schema],
 		["non-star systems are blank", _test_non_star_systems],
 		["star system contents", _test_star_systems],
+		["planets: counts by star class, sizes uniform, types by size", _test_planet_distribution],
 		["star classes: 50% dwarfs, 25% yellow/orange, 25% giants", _test_star_class_distribution],
 		["galaxy is 95% empty, mix kept", _test_type_distribution],
 		["seed: same seed reproduces, different seeds differ", _test_seed_reproduces_and_differs],
@@ -310,19 +311,13 @@ func _test_non_star_systems() -> void:
 		var s: Dictionary = systems[pos]
 		if s.type == Gen.SystemType.STAR_SYSTEM:
 			continue
-		var ok: bool = s.name == "" and s.planet_type == Gen.PlanetType.MOON \
+		var ok: bool = s.name == "" and s.planets.is_empty() \
 			and s.resources.is_empty() and s.danger_level == 0
 		if not _check(ok, "%s non-star system has content: %s" % [pos, s]):
 			return
 
 
 func _test_star_systems() -> void:
-	var allowed := {
-		Gen.PlanetType.HABITABLE: {"water": [10, 50], "food": [5, 25]},
-		Gen.PlanetType.DESERT: {"minerals": [15, 40]},
-		Gen.PlanetType.GAS_GIANT: {"helium_3": [20, 60]},
-		Gen.PlanetType.ICE_WORLD: {"ice": [15, 45]},
-	}
 	var systems: Dictionary = _make_galaxy()["systems"]
 	var stars := 0
 	for pos in systems:
@@ -333,27 +328,75 @@ func _test_star_systems() -> void:
 		var parts: PackedStringArray = s.name.split(" ")
 		if not _check(parts.size() == 2 and parts[0] in PREFIXES and parts[1] in SUFFIXES, "%s bad name '%s'" % [pos, s.name]):
 			return
-		if not _check(s.planet_type in allowed, "%s star has planet_type %s" % [pos, s.planet_type]):
-			return
 		if not _check(s.danger_level >= 0 and s.danger_level <= 5, "%s danger %s" % [pos, s.danger_level]):
 			return
-		var ranges: Dictionary = allowed[s.planet_type].duplicate()
-		ranges["fuel"] = [5, 20]
+		# Each planet is a size/type pair legal for its size (the per-star-class
+		# count ranges and the uniformity are pinned by _test_planet_distribution).
+		for p in s.planets:
+			if not _check(p.keys().size() == 2 and p.size in Gen.PlanetSize.values() \
+					and p.type in Gen.PlanetType.values(), "%s bad planet %s" % [pos, p]):
+				return
+			var allowed: Array = Gen.SMALL_PLANET_TYPES
+			if p.size == Gen.PlanetSize.LARGE:
+				allowed = Gen.LARGE_PLANET_TYPES
+			elif p.size == Gen.PlanetSize.HUGE:
+				allowed = [Gen.PlanetType.GAS]
+			if not _check(p.type in allowed, "%s planet %s cannot be %s" % [pos,
+					Gen.PlanetSize.keys()[p.size], Gen.PlanetType.keys()[p.type]]):
+				return
+		# Resources are fuel-only now.
 		var seen := []
 		for res in s.resources:
-			if not _check(res.keys().size() == 2 and res.type in ranges, "%s bad resource %s for planet %s" % [pos, res, s.planet_type]):
+			if not _check(res.keys().size() == 2 and res.type == "fuel", "%s bad resource %s" % [pos, res]):
 				return
-			var r: Array = ranges[res.type]
-			if not _check(res.amount >= r[0] and res.amount <= r[1], "%s %s amount %s outside %s" % [pos, res.type, res.amount, r]):
+			if not _check(res.amount >= 5 and res.amount <= 20, "%s fuel amount %s outside 5..20" % [pos, res.amount]):
 				return
 			if not _check(not (res.type in seen), "%s duplicate resource %s" % [pos, res.type]):
 				return
 			seen.append(res.type)
-		# fuel, when present, is always appended last
-		if "fuel" in seen:
-			if not _check(seen[-1] == "fuel", "%s fuel not last: %s" % [pos, seen]):
-				return
 	_check(stars > 0, "no star systems generated at all")
+
+
+func _test_planet_distribution() -> void:
+	# Over many seeds: every star system's planet count stays within its star
+	# class's range (red/white dwarfs 0-2, yellow/orange dwarfs 0-5, giants
+	# 0-3), the five sizes show up with roughly equal shares, and each planet's
+	# type is within its size's allowed set (Huge is always Gas). Loose bounds;
+	# the golden test pins the exact output.
+	var size_counts := {}
+	for sz in Gen.PlanetSize.values():
+		size_counts[sz] = 0
+	var type_counts := {}
+	for t in Gen.PlanetType.values():
+		type_counts[t] = 0
+	var seeds := 40
+	for i in seeds:
+		var systems: Dictionary = _make_galaxy(100 + i)["systems"]
+		for pos in systems:
+			var s: Dictionary = systems[pos]
+			if s.type != Gen.SystemType.STAR_SYSTEM:
+				continue
+			var max_count := 5
+			match s.star_class:
+				Gen.StarClass.RED_DWARF, Gen.StarClass.WHITE_DWARF:
+					max_count = 2
+				Gen.StarClass.WHITE_GIANT, Gen.StarClass.RED_GIANT, Gen.StarClass.BLUE_GIANT:
+					max_count = 3
+			if not _check(s.planets.size() <= max_count,
+					"%s: %d planets on a %s star" % [pos, s.planets.size(), Gen.StarClass.keys()[s.star_class]]):
+				return
+			for p in s.planets:
+				size_counts[p.size] += 1
+				type_counts[p.type] += 1
+	var planets := 0
+	for sz in size_counts:
+		planets += size_counts[sz]
+	_check(planets > 0, "no planets generated at all")
+	for sz in Gen.PlanetSize.values():
+		var share: float = float(size_counts[sz]) / float(planets)
+		_check(share > 0.15 and share < 0.25, "size %s share %.3f, expected about 0.2" % [Gen.PlanetSize.keys()[sz], share])
+	for t in Gen.PlanetType.values():
+		_check(type_counts[t] > 0, "no %s planets in %d galaxies" % [Gen.PlanetType.keys()[t], seeds])
 
 
 func _test_star_class_distribution() -> void:
@@ -485,8 +528,11 @@ func _serialize(result: Dictionary) -> String:
 		for r in s.resources:
 			res.append("%s:%d" % [r.type, r.amount])
 		var sc: String = Gen.StarClass.keys()[s.star_class] if s.type == Gen.SystemType.STAR_SYSTEM else "-"
-		lines.append("%d,%d|t=%d|sc=%s|n=%s|p=%d|d=%d|e=%s|v=%s|r=%s" % [
-			pos.x, pos.y, s.type, sc, s.name, s.planet_type, s.danger_level,
+		var pl := PackedStringArray()
+		for p in s.planets:
+			pl.append("%s:%s" % [Gen.PlanetSize.keys()[p.size], Gen.PlanetType.keys()[p.type]])
+		lines.append("%d,%d|t=%d|sc=%s|n=%s|p=%d|pl=%s|d=%d|e=%s|v=%s|r=%s" % [
+			pos.x, pos.y, s.type, sc, s.name, s.planets.size(), ",".join(pl), s.danger_level,
 			s.explored, s.visited, ",".join(res)])
 	return "\n".join(lines) + "\n"
 
@@ -2125,8 +2171,11 @@ const STAR_SYSTEM_FIXTURE := {
 	"position": Vector2i(3, -2),
 	"type": GalaxyGenerator.SystemType.STAR_SYSTEM,
 	"name": "Gamma Secundus",
-	"planet_type": GalaxyGenerator.PlanetType.GAS_GIANT,
-	"resources": [{"type": "helium_3", "amount": 42}, {"type": "fuel", "amount": 7}],
+	"planets": [
+		{"size": GalaxyGenerator.PlanetSize.MEDIUM, "type": GalaxyGenerator.PlanetType.OCEAN},
+		{"size": GalaxyGenerator.PlanetSize.HUGE, "type": GalaxyGenerator.PlanetType.GAS},
+	],
+	"resources": [{"type": "fuel", "amount": 7}],
 	"danger_level": 3,
 	"explored": false,
 	"visited": false,
@@ -2148,15 +2197,15 @@ func _test_panel_star_and_non_star() -> void:
 	_check(panel.title_label.text == "Gamma Secundus", "title '%s'" % panel.title_label.text)
 	_check(panel.type_label.visible and panel.type_label.text == "Star system", "type '%s' visible=%s" % [panel.type_label.text, panel.type_label.visible])
 	_check(panel.details.visible, "details hidden for a star system")
-	_check(panel.planet_label.text == "Planet: Gas giant", "planet '%s'" % panel.planet_label.text)
+	_check(panel.planet_label.text == "Planets: 2", "planet '%s'" % panel.planet_label.text)
 	_check(panel.danger_label.text == "Danger: 3 / 5", "danger '%s'" % panel.danger_label.text)
-	_check(panel.resources_label.text == "Resources: Helium-3 42, Fuel 7", "resources '%s'" % panel.resources_label.text)
+	_check(panel.resources_label.text == "Resources: Fuel 7", "resources '%s'" % panel.resources_label.text)
 	_check(panel.status_label.text == "Unexplored, not visited", "status '%s'" % panel.status_label.text)
 	_check(panel.format_resources([]) == "None", "empty resources should read None")
 
 	# A non-star system on the same panel: nothing may linger from the star.
 	var nebula := {"position": Vector2i(0, 1), "type": GalaxyGenerator.SystemType.NEBULA, "name": "",
-		"planet_type": GalaxyGenerator.PlanetType.MOON, "resources": [], "danger_level": 0,
+		"planets": [], "resources": [], "danger_level": 0,
 		"explored": true, "visited": false}
 	panel.show_system(nebula)
 	_check(panel.title_label.text == "Nebula", "title '%s'" % panel.title_label.text)

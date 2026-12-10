@@ -11,20 +11,7 @@ const TYPE_NAMES := {
 	GalaxyGenerator.SystemType.ASTEROID_FIELD: "Asteroid field",
 }
 
-const PLANET_NAMES := {
-	GalaxyGenerator.PlanetType.HABITABLE: "Habitable",
-	GalaxyGenerator.PlanetType.DESERT: "Desert",
-	GalaxyGenerator.PlanetType.GAS_GIANT: "Gas giant",
-	GalaxyGenerator.PlanetType.ICE_WORLD: "Ice world",
-	GalaxyGenerator.PlanetType.MOON: "Moon",
-}
-
 const RESOURCE_NAMES := {
-	"water": "Water",
-	"food": "Food",
-	"minerals": "Minerals",
-	"helium_3": "Helium-3",
-	"ice": "Ice",
 	"fuel": "Fuel",
 }
 
@@ -66,7 +53,7 @@ func show_system(new_system: Dictionary) -> void:
 
 	details.visible = is_star
 	if is_star:
-		planet_label.text = "Planet: %s" % PLANET_NAMES.get(system.get("planet_type"), "Unknown")
+		planet_label.text = "Planets: %d" % int((system.get("planets", []) as Array).size())
 		danger_label.text = "Danger: %d / 5" % int(system.get("danger_level", 0))
 		resources_label.text = "Resources: %s" % format_resources(system.get("resources", []))
 

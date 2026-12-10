@@ -3,9 +3,11 @@
 # seed: the same seed always gives the same galaxy.
 #
 # Result: { "seed": int, "galaxy_id": int, "systems": { Vector2i axial position: system } }
-# Each system is a Dictionary with: position, type, name, planet_type,
-# resources, danger_level, explored, visited, galaxy_id, and (star systems
-# only) star_class.
+# Each system is a Dictionary with: position, type, name, planets, resources,
+# danger_level, explored, visited, galaxy_id, and (star systems only)
+# star_class. Each planet is {"size": PlanetSize, "type": PlanetType}; star
+# systems carry 0-5 planets depending on their star class (roll_planet_count()),
+# everything else an empty array.
 # The seed passed to generate_galaxy() is the galaxy's own seed; the seed
 # derivation from the one game seed lives in seed_for_galaxy() and is applied
 # by the caller (GalaxyManager).
@@ -21,7 +23,8 @@ const OCCUPIED_SHARE := 0.05
 const _MIXED_REGION_THRESHOLD_TOTAL := 0.6
 
 enum SystemType { EMPTY, STAR_SYSTEM, NEBULA, ASTEROID_FIELD }
-enum PlanetType { HABITABLE, DESERT, GAS_GIANT, ICE_WORLD, MOON }
+enum PlanetType { ROCK, OCEAN, ICE, TOXIC, INFERNO, GAS }
+enum PlanetSize { TINY, SMALL, MEDIUM, LARGE, HUGE }
 
 ## The star at the centre of a star system. Roughly half of all star systems
 ## are red or white dwarfs, a quarter yellow or orange dwarfs, and a quarter
@@ -32,9 +35,15 @@ const NAME_PREFIXES: Array[String] = ["Alpha", "Beta", "Gamma", "Delta", "Epsilo
 		"Eta", "Theta", "Iota", "Kappa"]
 const NAME_SUFFIXES: Array[String] = ["Prime", "Minor", "Major", "Secundus", "Tertius", "IV", "V", "VI"]
 
-## Planet types a star system can have (MOON is the default for everything else).
-const STAR_PLANET_TYPES: Array[PlanetType] = [PlanetType.HABITABLE, PlanetType.DESERT,
-		PlanetType.GAS_GIANT, PlanetType.ICE_WORLD]
+## The five planet sizes, rolled uniformly for every planet (roll_planet_size()).
+const PLANET_SIZES: Array[PlanetSize] = [PlanetSize.TINY, PlanetSize.SMALL, PlanetSize.MEDIUM,
+		PlanetSize.LARGE, PlanetSize.HUGE]
+## Types a Tiny, Small or Medium planet can be (roll_planet_type()); Large adds
+## Gas on top.
+const SMALL_PLANET_TYPES: Array[PlanetType] = [PlanetType.ROCK, PlanetType.OCEAN,
+		PlanetType.ICE, PlanetType.TOXIC, PlanetType.INFERNO]
+const LARGE_PLANET_TYPES: Array[PlanetType] = [PlanetType.ROCK, PlanetType.OCEAN,
+		PlanetType.ICE, PlanetType.TOXIC, PlanetType.INFERNO, PlanetType.GAS]
 
 var rng := RandomNumberGenerator.new()
 var noise := FastNoiseLite.new()
@@ -76,7 +85,7 @@ func generate_system(pos: Vector2i) -> Dictionary:
 		"position": pos,
 		"type": system_type,
 		"name": "",
-		"planet_type": PlanetType.MOON,
+		"planets": [],
 		"resources": [],
 		"danger_level": 0,
 		"explored": false,
@@ -88,8 +97,8 @@ func generate_system(pos: Vector2i) -> Dictionary:
 		# dictionary's keys (dot assignment would store a StringName).
 		system["star_class"] = roll_star_class()
 		system.name = generate_system_name()
-		system.planet_type = STAR_PLANET_TYPES[rng.randi_range(0, STAR_PLANET_TYPES.size() - 1)]
-		system.resources = generate_resources(system.planet_type)
+		system.planets = generate_planets(system.star_class)
+		system.resources = generate_resources()
 		system.danger_level = rng.randi_range(0, 5)
 
 	# Stamped after the rolls: it consumes no RNG, so the generated galaxy is
@@ -148,26 +157,45 @@ func roll_star_class() -> StarClass:
 	return giants[rng.randi_range(0, giants.size() - 1)]
 
 
-func generate_resources(planet_type: PlanetType) -> Array:
+## The planets of a star system: the count depends on the star class, then each
+## planet rolls its size and, within that size's types, its type.
+func generate_planets(star_class: StarClass) -> Array:
+	var planets := []
+	for i in roll_planet_count(star_class):
+		var size := roll_planet_size()
+		planets.append({"size": size, "type": roll_planet_type(size)})
+	return planets
+
+
+## Planets per star class, all uniform: red and white dwarfs 0-2, yellow and
+## orange dwarfs 0-5, giants 0-3.
+func roll_planet_count(star_class: StarClass) -> int:
+	match star_class:
+		StarClass.RED_DWARF, StarClass.WHITE_DWARF:
+			return rng.randi_range(0, 2)
+		StarClass.YELLOW_DWARF, StarClass.ORANGE_DWARF:
+			return rng.randi_range(0, 5)
+	return rng.randi_range(0, 3)
+
+
+## Uniform over the five sizes.
+func roll_planet_size() -> PlanetSize:
+	return PLANET_SIZES[rng.randi_range(0, PLANET_SIZES.size() - 1)]
+
+
+## The type a planet of this size can be: Tiny, Small and Medium roll
+## uniformly over the five non-gas types, Large over all six; Huge is always
+## Gas and rolls nothing.
+func roll_planet_type(size: PlanetSize) -> PlanetType:
+	if size == PlanetSize.HUGE:
+		return PlanetType.GAS
+	var types := LARGE_PLANET_TYPES if size == PlanetSize.LARGE else SMALL_PLANET_TYPES
+	return types[rng.randi_range(0, types.size() - 1)]
+
+
+func generate_resources() -> Array:
+	# Any star system may have fuel.
 	var resources := []
-
-	match planet_type:
-		PlanetType.HABITABLE:
-			if rng.randf() > 0.3:
-				resources.append({"type": "water", "amount": rng.randi_range(10, 50)})
-			if rng.randf() > 0.4:
-				resources.append({"type": "food", "amount": rng.randi_range(5, 25)})
-		PlanetType.DESERT:
-			if rng.randf() > 0.3:
-				resources.append({"type": "minerals", "amount": rng.randi_range(15, 40)})
-		PlanetType.GAS_GIANT:
-			if rng.randf() > 0.2:
-				resources.append({"type": "helium_3", "amount": rng.randi_range(20, 60)})
-		PlanetType.ICE_WORLD:
-			if rng.randf() > 0.3:
-				resources.append({"type": "ice", "amount": rng.randi_range(15, 45)})
-
-	# Any star system may also have fuel.
 	if rng.randf() > 0.5:
 		resources.append({"type": "fuel", "amount": rng.randi_range(5, 20)})
 
