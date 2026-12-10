@@ -206,6 +206,12 @@ func _timeout_for(name: String) -> float:
 func _run(name: String, fn: Callable) -> void:
 	_current = name
 	var before := _failed
+	# Hermetic start: the world auto-saves at the end of every turn, so a test
+	# that ends a turn leaves the (redirected) save file behind. The per-test
+	# runner hides this with a fresh process per test; the single-process run
+	# (CI) does not, so every test starts from no save — the save test and the
+	# title screen's Continue-disabled check both assume that.
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(_savegame().save_path))
 	if _mode == "full":
 		# Watchdog: in a single-process run a hung test can't be skipped (a
 		# hung coroutine never resumes), so a timeout aborts the whole suite.
