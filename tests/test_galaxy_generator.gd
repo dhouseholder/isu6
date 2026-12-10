@@ -198,6 +198,9 @@ func _tests(update_golden: bool) -> Array:
 		["warp: catalog and has_warp_drive() wiring", _test_warp_drive_wiring],
 		["warp: the Warp button queues the focus ship", _test_warp_button],
 		["components: the ship info panel's Components button opens the components screen", _test_components_panel],
+		["hulls: catalog loads data/hulls.json and skips malformed entries", _test_hull_catalog],
+		["hulls: definition_of cache, unknown types and the built-in fallback", _test_hull_catalog_fallback],
+		["hulls: ship nodes draw their hull type's definition", _test_ship_node_hulls],
 		["tech: the tech tree loader reads data/techtree.json and skips malformed entries", _test_techtree_loader],
 		["tech: the Tech button opens the tree; researching the warp drive pays, grants and is one-time", _test_tech_tree_research],
 		["tech: a researched technology survives the save round trip", _test_research_save_round_trip],
@@ -4210,6 +4213,145 @@ func _test_component_catalog_stats_of() -> void:
 	_check(Catalog.stats_of(&"nope").get("SENSOR", 0) == 0, "an unknown stat on an unknown type should be 0")
 	Catalog.reset_cache()
 	_check(Catalog.stats_of(&"sensor") == sensor, "reset_cache should make the next lookup re-read the file")
+
+
+# ---------------------------------------------------------------- hulls
+# The hull catalog (data/hulls.json): a flat type -> definition table
+# describing each hull's painted graphics — outline, deck, explicit facets,
+# trims, glow cores and glow energy. ShipMesh builds the mesh from a
+# definition; a type the catalog does not have draws the built-in fallback
+# triangle, and world.gd maps unknown hull types to the cruiser.
+
+## The loader: the shipped catalog carries the cruiser and the scout with
+## their transcribed geometry; malformed hulls are logged and skipped; a
+## malformed facet, trim or glow core is skipped individually, so the rest
+## of its hull still loads. A missing file, a non-object file and a missing
+## "hulls" object all give an empty catalog rather than a crash.
+func _test_hull_catalog() -> void:
+	var shipped := HullCatalog.load_catalog("res://data/hulls.json")
+	_check(shipped.has(&"cruiser") and shipped.has(&"scout"),
+			"shipped catalog should hold cruiser and scout, got %s" % [shipped])
+	var cruiser: Dictionary = shipped.get(&"cruiser", {})
+	_check(cruiser.get("outline", []).size() == 9,
+			"cruiser outline should have 9 points: %s" % [cruiser.get("outline")])
+	_check(float(cruiser.get("deck", {}).get("inner_scale", -1)) == 0.55,
+			"cruiser deck inner_scale should be 0.55: %s" % [cruiser.get("deck")])
+	_check(str(cruiser.get("deck", {}).get("base_color", "")) == "#212E42",
+			"cruiser base color should be #212E42: %s" % [cruiser.get("deck")])
+	_check(cruiser.get("facets", []).size() == 7,
+			"cruiser should carry 7 explicit facets (wings, bridge, engine, 3 nozzles): %s" % [cruiser.get("facets", []).size()])
+	_check(cruiser.get("trims", []).size() == 7,
+			"cruiser should carry 7 trims (4 strokes, 3 nozzle cores): %s" % [cruiser.get("trims", []).size()])
+	_check(cruiser.get("glow_cores", []).size() == 3,
+			"cruiser should carry 3 glow cores: %s" % [cruiser.get("glow_cores", []).size()])
+	_check(float(cruiser.get("glow_energy", -1)) == 0.35,
+			"cruiser glow_energy should be 0.35: %s" % [cruiser.get("glow_energy")])
+	var scout: Dictionary = shipped.get(&"scout", {})
+	_check(scout.get("outline", []).size() == 11,
+			"scout outline should have 11 points: %s" % [scout.get("outline")])
+	_check(scout.get("facets", []).size() == 5,
+			"scout should carry 5 explicit facets (fins, bridge, engine, nozzle): %s" % [scout.get("facets", []).size()])
+	_check(scout.get("trims", []).size() == 3,
+			"scout should carry 3 trims (2 strokes, 1 nozzle core): %s" % [scout.get("trims", []).size()])
+	_check(scout.get("glow_cores", []).size() == 1,
+			"scout should carry 1 glow core: %s" % [scout.get("glow_cores", []).size()])
+	_check(float(scout.get("glow_energy", -1)) == 0.25,
+			"scout glow_energy should be 0.25: %s" % [scout.get("glow_energy")])
+
+	# A malformed entry is logged and skipped; the valid ones survive. A hull
+	# needs an outline and a deck — without those it could not be painted, so
+	# it is dropped whole. Malformed facets/trims/cores are skipped per entry.
+	var tmp := "user://hulls_fixture.json"
+	_write_fixture(tmp, {"hulls": {
+		"good": _fixture_hull(),
+		"bad_not_object": "nope",
+		"bad_no_outline": {"deck": {"center": [0, 0], "inner_scale": 0.5, "base_color": "#333333", "deck_color": "#444444"}},
+		"bad_no_deck": {"outline": [[0, -10], [6, 8], [-6, 8]]},
+		"bad_parts": _fixture_hull_with_bad_parts(),
+	}})
+	var catalog := HullCatalog.load_catalog(tmp)
+	_check(catalog.has(&"good"), "the valid hull should survive: %s" % [catalog])
+	_check(not catalog.has(&"bad_not_object") and not catalog.has(&"bad_no_outline") and not catalog.has(&"bad_no_deck"),
+			"malformed hulls should be skipped: %s" % [catalog])
+	var bad_parts: Dictionary = catalog.get(&"bad_parts", {})
+	_check(bad_parts.get("facets", []).size() == 1 and bad_parts.get("trims", []).size() == 1
+			and bad_parts.get("glow_cores", []).size() == 1,
+			"malformed facet/trim/core entries should be skipped individually: %s" % [bad_parts])
+
+	# A missing file, a non-object file and a missing "hulls" object all
+	# give an empty catalog rather than a crash.
+	_check(HullCatalog.load_catalog("user://hulls_missing.json").is_empty(), "a missing file should load empty")
+	_check(HullCatalog.load_catalog("res://data/fleet.json").is_empty(), "a JSON object without 'hulls' should load empty")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(tmp))
+
+
+## The cached lookup: definition_of() reads the shipped catalog and caches
+## it; has() sees the file's hulls but not the fallback; an unknown type
+## draws the built-in fallback triangle instead of nothing; reset_cache()
+## makes the next lookup re-read the file.
+func _test_hull_catalog_fallback() -> void:
+	HullCatalog.reset_cache()
+	var cruiser := HullCatalog.definition_of(&"cruiser")
+	_check(not cruiser.is_empty() and cruiser.has("outline") and cruiser.has("deck"),
+			"definition_of(cruiser) should be the catalog entry: %s" % [cruiser])
+	_check(HullCatalog.definition_of(&"cruiser") == cruiser, "definition_of should cache: two calls differ")
+	_check(HullCatalog.has(&"cruiser") and HullCatalog.has(&"scout"), "has() should see the shipped hulls")
+	_check(not HullCatalog.has(&"no_such_hull"), "has() should not count the built-in fallback")
+	# An unknown type draws the built-in fallback triangle, not nothing.
+	var fallback := HullCatalog.definition_of(&"no_such_hull")
+	_check(fallback.get("outline", []).size() == 3, "the fallback hull should be a triangle: %s" % [fallback.get("outline")])
+	_check(fallback.has("deck") and fallback.get("facets", []).is_empty(),
+			"the fallback should carry a deck and no facets: %s" % [fallback])
+	_check(fallback != cruiser, "the fallback should differ from the cruiser entry")
+	HullCatalog.reset_cache()
+	_check(HullCatalog.definition_of(&"cruiser") == cruiser, "reset_cache should make the next lookup re-read the file")
+
+
+## The world wiring: each ship node carries its hull_type as the hull id and
+## draws the catalog's definition of it (the fixture fleet's cruiser and
+## scout), and an unknown hull type falls back to the cruiser, as the old
+## hardcoded scene table did.
+func _test_ship_node_hulls() -> void:
+	var world: Node = await _make_world()
+	_check(world.ships.size() >= 2, "the fixture fleet should hold at least two ships")
+	var hull1 := world.ship_nodes[0].get_node("Hull") as ShipMesh
+	var hull2 := world.ship_nodes[1].get_node("Hull") as ShipMesh
+	_check(hull1.hull_id == &"cruiser" and hull2.hull_id == &"scout",
+			"ship hull ids should be cruiser and scout: %s %s" % [hull1.hull_id, hull2.hull_id])
+	_check(hull1.hull_outline().size() == 9, "the cruiser node should draw the 9-point outline: %s" % [hull1.hull_outline().size()])
+	_check(hull2.hull_outline().size() == 11, "the scout node should draw the 11-point outline: %s" % [hull2.hull_outline().size()])
+	_check(absf(hull1.glow_energy() - 0.35) < 1e-6 and absf(hull2.glow_energy() - 0.25) < 1e-6,
+			"glow energies should be 0.35 and 0.25: %s %s" % [hull1.glow_energy(), hull2.glow_energy()])
+	# The definitions reached the paint pipeline: both hulls painted a texture.
+	_check(hull1.texture != null and hull2.texture != null, "both hulls should have painted a texture")
+	# An unknown hull type falls back to the cruiser.
+	var unknown: Node2D = world._make_ship_node(&"no_such_hull")
+	_check((unknown.get_node("Hull") as ShipMesh).hull_id == &"cruiser", "an unknown hull type should fall back to the cruiser")
+	unknown.free()
+	world.queue_free()
+	await process_frame
+
+
+## A minimal valid hull definition for the loader fixtures.
+func _fixture_hull() -> Dictionary:
+	return {
+		"outline": [[0, -10], [6, 8], [-6, 8]],
+		"deck": {"center": [0, 0], "inner_scale": 0.5, "base_color": "#333333", "deck_color": "#444444"},
+		"facets": [{"poly": [[0, 0], [1, 0], [0, 1]], "normal": [0, 1], "tilt": 1.0, "color": "#FFFFFF"}],
+		"trims": [{"from": [0, 0], "to": [1, 1], "color": "#FCBF49", "radius": 0}],
+		"glow_cores": [{"poly": [[0, 0], [1, 0], [0, 1]], "color": "#FF8C26"}],
+		"glow_energy": 0.3,
+	}
+
+
+## The same hull with one malformed facet, one malformed trim and one
+## malformed glow core mixed in with the valid entries.
+func _fixture_hull_with_bad_parts() -> Dictionary:
+	var hull := _fixture_hull()
+	hull["facets"] = hull["facets"] + ["nope", {"poly": [[0, 0], [1, 1]], "normal": [0, 1], "tilt": 1.0, "color": "#FFFFFF"}]
+	hull["trims"] = hull["trims"] + [{"color": "#FCBF49"}]
+	hull["glow_cores"] = hull["glow_cores"] + [{"poly": [[0, 0], [1, 1], [0, 1]], "color": "not-a-color"}]
+	return hull
 
 
 # ---------------------------------------------------------------- tech tree

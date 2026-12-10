@@ -1,17 +1,23 @@
 # ship_mesh.gd
-# The base class for every hull type. Built entirely in code at _ready:
-# - a procedurally painted 128x128 albedo (faceted hull, per-type accents),
+# The hull mesh: every hull type is data. The node reads the definition of
+# its hull_id from the hull catalog (data/hulls.json via HullCatalog) and
+# builds, entirely in code at _ready:
+# - a procedurally painted 128x128 albedo (the ring quads and center-deck
+#   cap derived from the definition's outline + deck, then the definition's
+#   explicit facets and trims painted over them),
 # - a per-facet constant normal map,
 # - both wrapped in a CanvasTexture on this Sprite2D, so the scene's
 #   DirectionalLight2D (light layer 2) shades the facets,
-# - an additive child sprite for the engine glow,
+# - an additive child sprite for the engine glow (the silhouette wash plus
+#   the definition's glow cores),
 # - a gentle idle bob. The facing is turn-based: the World turns the hull
 #   along each hop (turn_toward) and flares the engine glow (play_thrust).
 #
-# Subclasses (CruiserMesh, ScoutMesh, ...) fill _facets in _build_hull(),
-# supply the silhouette through hull_outline() (ShipShadow reads it from the
-# Hull node), and may add type-specific trims and glow cores. _ready calls
-# _build_hull() before painting, so any subclass works unchanged.
+# A hull_id the catalog does not know draws the catalog's built-in fallback
+# triangle (with a logged error), so a broken data file still renders ships.
+# The drop shadow comes from ShipShadow, which reads hull_outline() from
+# this node — the definition is therefore loaded lazily, because ShipShadow's
+# _ready runs before this node's.
 #
 # Godot 4.7 removed the Mesh2D node and LightingMaterial2D: 2D lighting is
 # now a per-pixel pass over textured CanvasItems, and normal/specular maps
@@ -39,12 +45,22 @@ const BOB_AMP := 1.0
 ## The bow points at -y (angle -PI/2), so facing a direction means rotating
 ## PI/2 past the angle of it.
 const BOW_OFFSET := PI / 2
+## The engine glow intensity a definition without glow_energy idles at.
+const DEFAULT_GLOW_ENERGY := 0.35
 
+## The hull type this node draws — a key in data/hulls.json. world.gd sets
+## it on the instantiated node before it enters the tree; _ready builds the
+## mesh from the catalog's definition of it.
+var hull_id: StringName = &"cruiser"
 
 var _idle_time := 0.0
 ## One entry per painted facet: [polygon (mesh space), normal direction,
 ## tilt strength, albedo color].
 var _facets: Array = []
+## The catalog definition this node builds from. Loaded lazily (the catalog
+## caches the file), so hull_outline() works before _ready — ShipShadow
+## reads it from the sibling Hull node in its own _ready, which runs first.
+var _definition: Dictionary = {}
 ## The additive engine glow sprite (added in _add_glow); play_thrust
 ## re-brightens it while the ship hops.
 var _glow: Sprite2D = null
@@ -55,6 +71,7 @@ var _flare_tween: Tween = null
 
 
 func _ready() -> void:
+	_ensure_definition()
 	_build_hull()
 	var albedo := Image.create_empty(TEX_SIZE, TEX_SIZE, false, Image.FORMAT_RGBA8)
 	_paint_albedo(albedo)
@@ -116,10 +133,18 @@ func play_thrust(duration: float) -> void:
 		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 
 
-## The hull silhouette (bow at -y). ShipShadow draws its silhouette from
-## these points. Subclasses override it.
+## The catalog definition of this node's hull_id, loaded once. The catalog
+## caches the file; unknown ids draw its built-in fallback triangle.
+func _ensure_definition() -> void:
+	if _definition.is_empty():
+		_definition = HullCatalog.definition_of(hull_id)
+
+
+## The hull silhouette (bow at -y), the definition's outline polygon.
+## ShipShadow draws its silhouette from these points.
 func hull_outline() -> PackedVector2Array:
-	return PackedVector2Array()
+	_ensure_definition()
+	return _points(_definition.get("outline", []))
 
 
 ## The additive engine glow: a child sprite blended with BLEND_MODE_ADD so
@@ -141,19 +166,64 @@ func _add_glow() -> void:
 	add_child(glow)
 
 
-## Overall intensity of the additive engine glow (glow sprite modulate).
+## Overall intensity of the additive engine glow (glow sprite modulate),
+## from the definition's glow_energy.
 func glow_energy() -> float:
-	return 0.35
+	_ensure_definition()
+	return float(_definition.get("glow_energy", DEFAULT_GLOW_ENERGY))
 
 
-## The type's facet build: the subclass fills _facets here. _ready paints
-## straight after, so anything added to _facets is picked up.
+## The facet build, from the definition: the ring quads around the outline
+## and the center-deck cap are derived here — each ring facet's normal
+## points outward from the deck center and is lightened by how much it
+## faces the Sun — then the definition's explicit facets (wing strakes,
+## bridge, engine block, nozzles, ...) are appended in order, so later
+## facets overwrite earlier ones.
 func _build_hull() -> void:
-	pass
+	_ensure_definition()
+	_facets.clear()
+
+	var hull := hull_outline()
+	var deck: Dictionary = _definition.get("deck", {})
+	var center := _vec2(deck.get("center", [0, 0]))
+	var inner_scale := float(deck.get("inner_scale", 0.5))
+	var base_color := Color(str(deck.get("base_color", "#FFFFFF")))
+	var deck_color := Color(str(deck.get("deck_color", "#FFFFFF")))
+
+	var inner := PackedVector2Array()
+	for p in hull:
+		inner.append(center + (p - center) * inner_scale)
+
+	# Ring quads: one facet each, tilted outward from the hull's center.
+	for i in hull.size():
+		var i2 := (i + 1) % hull.size()
+		var quad := PackedVector2Array([hull[i], hull[i2], inner[i2], inner[i]])
+		var fc := quad[0] + quad[1] + quad[2] + quad[3]
+		var d := (fc * 0.25 - center).normalized()
+		var lift := 0.8 + 0.4 * maxf(0.0, d.dot(-SUN_TRAVEL))
+		_facets.append([quad, d, NORMAL_EXAGGERATION, base_color.lightened((lift - 1.0) * 0.5)])
+
+	# Center-deck cap: a flat facet whose normal is biased straight at the
+	# light, so the deck reads as the brightest part of the hull.
+	_facets.append([inner, Vector2.ZERO, 0.0, deck_color])
+
+	# The definition's explicit facets, in order.
+	for f in _definition.get("facets", []):
+		var normal: Vector2 = _vec2(f.get("normal", [0, 0]))
+		if normal.length_squared() < 1e-9:
+			normal = Vector2.ZERO
+		else:
+			normal = normal.normalized()
+		_facets.append([
+			_points(f.get("poly", [])),
+			normal,
+			float(f.get("tilt", 0.0)),
+			Color(str(f.get("color", "#FFFFFF"))),
+		])
 
 
-## The albedo: every facet filled with its own color, then the type's trims
-## and accents drawn over them.
+## The albedo: every facet filled with its own color, then the definition's
+## trim strokes and polygon fills drawn over them.
 func _paint_albedo(img: Image) -> void:
 	img.fill(Color(0, 0, 0, 0))
 	for f in _facets:
@@ -161,9 +231,16 @@ func _paint_albedo(img: Image) -> void:
 	_paint_albedo_trims(img)
 
 
-## The type's trim, accents and engine cores, drawn over the facets.
+## The definition's trims: a stroke (from -> to, round-capped at `radius`)
+## or a polygon fill, drawn over the facets.
 func _paint_albedo_trims(img: Image) -> void:
-	pass
+	_ensure_definition()
+	for t in _definition.get("trims", []):
+		var color := Color(str(t.get("color", "#FFFFFF")))
+		if t.has("poly"):
+			_fill(img, _points(t["poly"]), color)
+		else:
+			_stroke_line(img, _vec2(t["from"]), _vec2(t["to"]), color, int(t.get("radius", 0)))
 
 
 ## Per-facet constant normals: each facet is tilted outward (or toward the
@@ -180,8 +257,9 @@ func _paint_normals(img: Image) -> void:
 		_fill(img, f[0], Color(n.x * 0.5 + 0.5, n.y * 0.5 + 0.5, n.z * 0.5 + 0.5, 1.0))
 
 
-## Faint warm wash over the silhouette; the type adds its bright cores.
-## Overall intensity comes from the glow sprite's modulate (glow_energy()).
+## Faint warm wash over the silhouette; the definition adds its bright
+## cores. Overall intensity comes from the glow sprite's modulate
+## (glow_energy()).
 func _paint_glow(img: Image) -> void:
 	img.fill(Color(0, 0, 0, 0))
 	for f in _facets:
@@ -189,9 +267,32 @@ func _paint_glow(img: Image) -> void:
 	_paint_glow_cores(img)
 
 
-## The type's bright glow cores, drawn over the wash.
+## The definition's bright glow cores (the engine nozzles), drawn over the
+## wash.
 func _paint_glow_cores(img: Image) -> void:
-	pass
+	_ensure_definition()
+	for c in _definition.get("glow_cores", []):
+		_fill(img, _points(c.get("poly", [])), Color(str(c.get("color", "#FFFFFF"))))
+
+
+## A JSON [x, y] pair as a Vector2 (a missing or malformed pair reads as
+## the origin — the catalog validates the file, this is belt-and-braces).
+static func _vec2(pair: Variant) -> Vector2:
+	if pair is Array and pair.size() == 2:
+		return Vector2(float(pair[0]), float(pair[1]))
+	return Vector2.ZERO
+
+
+## A JSON list of [x, y] pairs as a PackedVector2Array (invalid or absent
+## input gives an empty polygon).
+static func _points(raw: Variant) -> PackedVector2Array:
+	var pts := PackedVector2Array()
+	if not raw is Array:
+		return pts
+	for p in raw:
+		if p is Array and p.size() == 2:
+			pts.append(Vector2(float(p[0]), float(p[1])))
+	return pts
 
 
 ## Mesh-space to texture-pixel transform.

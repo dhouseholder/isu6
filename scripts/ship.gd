@@ -18,8 +18,8 @@ var fuel: int
 ## galaxy_id), or null.
 var standing_order: Variant = null
 ## The hull type drawn for this ship ("cruiser", "scout", ...). A key only:
-## the world owns the hull_type-to-scene table, so the Ship never touches
-## scene resources.
+## the hull graphics are data (data/hulls.json, read by HullCatalog), so
+## the Ship never touches scene resources or graphics code.
 var hull_type: StringName = &"cruiser"
 ## This ship's loadout: component type -> how many of it is installed
 ## ("sensor" -> 1). Counts are plain ints; the stats each type contributes

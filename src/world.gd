@@ -110,12 +110,11 @@ const WARP_MAX_GALAXY_ID := 1023
 ## seed it for determinism — the same pattern as fleet_data_path.
 var warp_rng := RandomNumberGenerator.new()
 
-## The hull_type-to-scene table: which scene each hull type draws as. The
-## Ship only carries the hull_type key (scripts/ship.gd).
-const HULL_SCENES := {
-	&"cruiser": preload("res://src/ships/cruiser.tscn"),
-	&"scout": preload("res://src/ships/scout.tscn"),
-}
+## The one hull scene every ship draws with: the hull type is data
+## (data/hulls.json, read by HullCatalog), set on the node's Hull child by
+## _make_ship_node() before it enters the tree. The Ship only carries the
+## hull_type key (scripts/ship.gd).
+const HULL_SCENE := preload("res://src/ships/ship.tscn")
 
 ## Turn-based movement system
 var turn_manager: TurnManager
@@ -242,8 +241,8 @@ func _process(_delta: float) -> void:
 	pass
 
 
-## Builds the roster from data/fleet.json and spawns one hull scene per
-## ship, picked from HULL_SCENES by the ship's hull_type.
+## Builds the roster from data/fleet.json and spawns one ship node per
+## ship, drawn with the ship's hull_type (data/hulls.json via HullCatalog).
 func _build_fleet() -> void:
 	var roster := _load_fleet()
 	for i in roster.size():
@@ -253,7 +252,7 @@ func _build_fleet() -> void:
 		# Ships start full at their fuel tank capacity (a tankless ship at 0).
 		ship.fuel = ship.fuel_capacity()
 		ships.append(ship)
-		var node: Node2D = _hull_scene_for(hull_type).instantiate()
+		var node: Node2D = _make_ship_node(hull_type)
 		node.name = "Ship%d" % i
 		# First child, so the trail draws behind the shadow and hull.
 		node.add_child(_make_trail())
@@ -506,7 +505,7 @@ func _load_save(state: Dictionary) -> void:
 		var order: Variant = record.get("standing_order")
 		ship.standing_order = Vector2i(int(order[0]), int(order[1])) if order is Array else null
 		ships.append(ship)
-		var node: Node2D = _hull_scene_for(ship.hull_type).instantiate()
+		var node: Node2D = _make_ship_node(ship.hull_type)
 		node.name = "Ship%d" % ship.id
 		# First child, so the trail draws behind the shadow and hull.
 		node.add_child(_make_trail())
@@ -552,9 +551,16 @@ func _load_components(raw: Variant) -> Dictionary:
 	return components
 
 
-## The hull scene for a hull_type; unknown types fall back to the cruiser.
-func _hull_scene_for(hull_type: StringName) -> PackedScene:
-	return HULL_SCENES.get(hull_type, HULL_SCENES[&"cruiser"])
+## One ship node: the generic hull scene with the hull id set on its Hull
+## node, so ShipMesh builds the definition of that hull from the catalog
+## (data/hulls.json). Unknown hull types fall back to the cruiser, as the
+## old scene table did; the node is configured before it enters the tree,
+## so its _ready paints the right hull.
+func _make_ship_node(hull_type: StringName) -> Node2D:
+	var id := hull_type if HullCatalog.has(hull_type) else &"cruiser"
+	var node: Node2D = HULL_SCENE.instantiate()
+	(node.get_node("Hull") as ShipMesh).hull_id = id
+	return node
 
 
 ## Sets the selected ship the player is giving orders to (Fleet menu or the
