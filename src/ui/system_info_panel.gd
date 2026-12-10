@@ -16,6 +16,7 @@ const RESOURCE_NAMES := {
 	"minerals": "Minerals",
 	"radioactives": "Radioactives",
 	"food": "Food",
+	"science": "Science",
 }
 
 ## The system currently shown (empty while hidden or before the first click).

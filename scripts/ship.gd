@@ -108,3 +108,13 @@ func fuel_capacity() -> int:
 ## end of turn (world._harvest).
 func harvest_per_turn() -> int:
 	return stat("HARVEST_PER_TURN")
+
+
+## What this ship's science labs harvest per turn while it stands on a star
+## system with science left: the SCIENCE_PER_TURN sum of its fitted science
+## labs (science_lab 5), taken from the system's science deposit into the
+## fleet's global science store. Science is lab-only — harvesters never
+## collect it. A system with 0 science (or no science deposit) yields
+## nothing. The world applies it at end of turn (world._harvest_science).
+func science_per_turn() -> int:
+	return stat("SCIENCE_PER_TURN")

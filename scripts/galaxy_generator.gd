@@ -9,10 +9,11 @@
 # systems carry 0-5 planets depending on their star class (roll_planet_count()),
 # everything else an empty array. Resources: star systems roll a fuel (5-20),
 # minerals (20-100), radioactives (20-100) and food (20-100) deposit, each at
-# half chance (generate_resources()); nebulae always hold one fuel deposit
-# rolled between 20 and 100 (generate_nebula_resources()); asteroid fields
-# always hold 100-200 minerals and half the time 50-150 radioactives
-# (generate_asteroid_resources()).
+# half chance (generate_resources()), and always carry a science deposit of
+# SYSTEM_SCIENCE_PER_PLANET (10) points per planet — derived, not rolled, so
+# it consumes no RNG; nebulae always hold one fuel deposit rolled between 20
+# and 100 (generate_nebula_resources()); asteroid fields always hold 100-200
+# minerals and half the time 50-150 radioactives (generate_asteroid_resources()).
 # The seed passed to generate_galaxy() is the galaxy's own seed; the seed
 # derivation from the one game seed lives in seed_for_galaxy() and is applied
 # by the caller (GalaxyManager).
@@ -66,6 +67,12 @@ const SYSTEM_RADIOACTIVE_MIN := 20
 const SYSTEM_RADIOACTIVE_MAX := 100
 const SYSTEM_FOOD_MIN := 20
 const SYSTEM_FOOD_MAX := 100
+
+## The science points a star system holds: 10 per planet, so a 5-planet system
+## carries 50. Derived from the planet count, not rolled — it consumes no RNG,
+## so the rest of the galaxy is untouched by it. Science Labs drain it
+## (world._harvest_science).
+const SYSTEM_SCIENCE_PER_PLANET := 10
 
 ## An asteroid field's deposits: minerals always, radioactives half the time,
 ## each rolled uniformly between its bounds (generate_asteroid_resources()).
@@ -128,6 +135,10 @@ func generate_system(pos: Vector2i) -> Dictionary:
 		system.name = generate_system_name()
 		system.planets = generate_planets(system.star_class)
 		system.resources = generate_resources()
+		# Science is derived, not rolled: SYSTEM_SCIENCE_PER_PLANET points per
+		# planet of the system. No RNG, so the stream stays put and the rest of
+		# the galaxy (danger roll included) is unchanged by it.
+		system.resources.append({"type": "science", "amount": system.planets.size() * SYSTEM_SCIENCE_PER_PLANET})
 		system.danger_level = rng.randi_range(0, 5)
 	elif system_type == SystemType.NEBULA:
 		# Nebulae are fuel reservoirs: they always hold a deposit.
