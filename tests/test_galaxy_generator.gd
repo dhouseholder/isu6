@@ -1347,8 +1347,8 @@ func _test_order_path_highlight() -> void:
 
 
 func _test_selected_ship_hex_highlight() -> void:
-	# The selected ship's own hex is highlighted (a green fill, or a dark
-	# purple ring over the red outline on a star system): set from the start
+	# The selected ship's own hex is highlighted (a green fill; star system
+	# hexes keep their always-on dark purple outline): set from the start
 	# (ship 1 is selected by default), following the selection and tracking
 	# the ship as it moves.
 	var world: Node = load("res://src/world.tscn").instantiate()
@@ -1373,8 +1373,10 @@ func _test_selected_ship_hex_highlight() -> void:
 	_check(map._ship_tile == world.ships[0].hex, "highlight did not track the move: %s vs %s" % [map._ship_tile, world.ships[0].hex])
 	_check(map._ship_tile != Vector2i(-1, -1), "highlight cleared while a ship is selected")
 
-	# The highlight depends on the tile: a dark purple ring (drawn over the
-	# red grid outline) when it carries a star system, a green fill elsewhere.
+	# Every star system hex carries a dark purple outline over its red grid
+	# outline whenever it is known — full strength while visible, half alpha
+	# while seen, none while unseen — regardless of ships or selection; the
+	# ship's own hex keeps a green fill only on non-star tiles.
 	var gm: Node = world.get_node("GalaxyManager")
 	var star_tile := Vector2i(-1, -1)
 	var plain_tile := Vector2i(-1, -1)
@@ -1389,9 +1391,11 @@ func _test_selected_ship_hex_highlight() -> void:
 	_check(map.is_star_tile(star_tile), "is_star_tile misses the star system tile")
 	_check(not map.is_star_tile(plain_tile), "is_star_tile reports a nebula/asteroid tile as a star system")
 	_check(not map.is_star_tile(Vector2i(99, 99)), "is_star_tile reports an empty tile as a star system")
-	_check(map.ship_tile_color(star_tile) == HexMap.SHIP_SYSTEM_COLOR, "a star system tile is not highlighted dark purple")
-	_check(map.ship_tile_color(plain_tile) == HexMap.SHIP_COLOR, "a nebula/asteroid tile is not highlighted green")
-	_check(map.ship_tile_color(Vector2i(99, 99)) == HexMap.SHIP_COLOR, "a tile with no system is not highlighted green")
+	_check(map.star_outline_color(star_tile, gm.Fog.VISIBLE) == HexMap.STAR_OUTLINE_COLOR, "a visible star system tile has no full-strength purple outline")
+	_check(map.star_outline_color(star_tile, gm.Fog.SEEN) == Color(HexMap.STAR_OUTLINE_COLOR, 0.5), "a seen star system tile's purple outline is not half strength")
+	_check(map.star_outline_color(star_tile, gm.Fog.UNSEEN).a == 0.0, "an unseen star system tile leaks its purple outline")
+	_check(map.star_outline_color(plain_tile, gm.Fog.VISIBLE).a == 0.0, "a nebula/asteroid tile carries a purple outline")
+	_check(map.star_outline_color(Vector2i(99, 99), gm.Fog.VISIBLE).a == 0.0, "a tile with no system carries a purple outline")
 	world.queue_free()
 	await process_frame
 
