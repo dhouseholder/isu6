@@ -138,6 +138,7 @@ func _tests(update_golden: bool) -> Array:
 		["save: the fleet, galaxies, fog and selection round-trip", _test_save_round_trip],
 		["save: a queued warp survives the round trip", _test_save_warp_round_trip],
 		["save: a WAIT order survives the round trip", _test_save_wait_round_trip],
+		["save: a drained fuel deposit survives the round trip", _test_save_fuel_deposit_round_trip],
 		["title: Exit, New Game and Continue; Continue is disabled without a save", _test_title_continue_buttons],
 		["save: the in-game menu's Exit Game button saves and quits", _test_exit_game_saves],
 		["world: sfx play on on-screen moves and warp animations", _test_sfx],
@@ -150,7 +151,7 @@ func _tests(update_golden: bool) -> Array:
 		["world: start and moves mark hexes visited", _test_world_marks_visited],
 		["world: open panel updates when its hex is visited", _test_panel_updates_on_visit],
 		["world: fuel costs are fixed per tile and deterministic", _test_fuel_costs_are_fixed],
-		["fuel: a harvester collects 10 fuel per turn on a fuel tile", _test_fuel_harvester],
+		["fuel: a harvester drains the deposit into its tank, stopping at 0", _test_fuel_harvester],
 		["sight: radius 3 is visible, the rest unseen", _test_sight_initial],
 		["sight: hexes left behind stay seen", _test_sight_remembers],
 		["sight: a move reveals the discs swept along its path", _test_sight_swept_along_path],
@@ -629,15 +630,17 @@ func _first_polygon_problem(pts: PackedVector2Array, where: String) -> String:
 
 
 func _test_star_graphic_sizes() -> void:
-	# The star graphic on the map follows the system's star class: yellow and
+	# The star graphic on the map follows the system's star class, drawn at
+	# 85% of the class size (STAR_SIZE_SCALE, a 15% reduction): yellow and
 	# orange dwarfs keep the original 10-12 px radius, red and white dwarfs
-	# are half that (5-6 px), giants twice as big (20-24 px). Yellow dwarfs
-	# keep the original gold-core/orange-rim gradient.
+	# are half that (5-6 px), giants twice as big (20-24 px) — each ×0.85.
+	# Yellow dwarfs keep the original gold-core/orange-rim gradient.
 	var ctx := await _make_map()
 	var map: HexMap = ctx["map"]
 	var dwarfs := 0
 	var yellows := 0
 	var giants := 0
+	const SIZE_SCALE := 0.85
 	for g in map._graphics:
 		var s: Dictionary = g.system
 		if s.type != GalaxyGenerator.SystemType.STAR_SYSTEM:
@@ -646,15 +649,15 @@ func _test_star_graphic_sizes() -> void:
 		var r: float = g._star_radius
 		var ok := true
 		if sc == Gen.StarClass.RED_DWARF or sc == Gen.StarClass.WHITE_DWARF:
-			ok = r >= 5.0 and r <= 6.0
+			ok = r >= 5.0 * SIZE_SCALE - 0.0001 and r <= 6.0 * SIZE_SCALE + 0.0001
 			dwarfs += 1
 		elif sc == Gen.StarClass.YELLOW_DWARF or sc == Gen.StarClass.ORANGE_DWARF:
-			ok = r >= 10.0 and r <= 12.0
+			ok = r >= 10.0 * SIZE_SCALE - 0.0001 and r <= 12.0 * SIZE_SCALE + 0.0001
 			yellows += 1
 			if sc == Gen.StarClass.YELLOW_DWARF:
 				ok = ok and g._star_core == Color("#FCBF49") and g._star_rim == Color("#F77F00")
 		else:
-			ok = r >= 20.0 and r <= 24.0
+			ok = r >= 20.0 * SIZE_SCALE - 0.0001 and r <= 24.0 * SIZE_SCALE + 0.0001
 			giants += 1
 		if not _check(ok, "%s class %s radius %s outside its class range" % [s.position, Gen.StarClass.keys()[sc], r]):
 			_free_map(ctx)
@@ -2015,6 +2018,52 @@ func _test_save_wait_round_trip() -> void:
 	await process_frame
 
 
+## A harvested fuel deposit survives the round trip: the galaxies regenerate
+## from the seed with their full generated amounts, so the save carries every
+## system's remaining deposit and the loaded world harvests from the drained
+## amount, not the generated one.
+func _test_save_fuel_deposit_round_trip() -> void:
+	var savegame: Variant = _savegame()
+	var world: Node = await _make_world()
+	var gm = world.get_node("GalaxyManager")
+	var fuel_tile := _find_fuel_tile(gm.galaxies[0]["systems"])
+	var deposit: Dictionary = _fuel_resource_of(gm.get_system_at(fuel_tile, 0))
+	if not _check(fuel_tile != Vector2i.MIN and not deposit.is_empty(), "fixture: the galaxy should hold a fuel tile with a fuel resource"):
+		world.queue_free()
+		await process_frame
+		return
+	deposit["amount"] = 12
+	var ship1: Ship = world.ships[0]
+	ship1.hex = fuel_tile
+	ship1.fuel = 50
+	# The end of the turn auto-saves: ship 1 collects 10 (deposit 12 → 2) and
+	# the save goes out with the drained deposit.
+	world._on_end_turn_pressed()
+	await process_frame
+	_check(ship1.fuel == 60, "the harvest should fill to 60: %d" % ship1.fuel)
+	_check(int(deposit["amount"]) == 2, "the deposit should drain to 2: %s" % str(deposit["amount"]))
+	world.queue_free()
+	await process_frame
+
+	_check(savegame.continue_game(), "the save could not be read back")
+	var world2: Node = await _make_world()
+	var gm2 = world2.get_node("GalaxyManager")
+	if not _check(world2.ships.size() == 2, "the loaded fleet has %d ships, expected 2" % world2.ships.size()):
+		world2.queue_free()
+		await process_frame
+		return
+	_check(world2.ships[0].fuel == 60, "the loaded fuel should be 60: %d" % world2.ships[0].fuel)
+	var deposit2: Dictionary = _fuel_resource_of(gm2.get_system_at(fuel_tile, 0))
+	_check(int(deposit2["amount"]) == 2, "the loaded deposit should be the drained 2, not the generated amount: %s" % str(deposit2["amount"]))
+	# Harvesting again takes only what is left: +2, deposit empty.
+	world2._on_end_turn_pressed()
+	await process_frame
+	_check(world2.ships[0].fuel == 62, "the loaded harvest should take only the 2 left: %d, expected 62" % world2.ships[0].fuel)
+	_check(int(deposit2["amount"]) == 0, "the deposit should be empty: %s" % str(deposit2["amount"]))
+	world2.queue_free()
+	await process_frame
+
+
 func _test_title_continue_buttons() -> void:
 	# The title screen offers EXIT, NEW GAME and CONTINUE; Continue is only
 	# enabled once a save exists (disabled on a fresh install), and the other
@@ -2202,6 +2251,12 @@ func _test_panel_star_and_non_star() -> void:
 	_check(panel.resources_label.text == "Resources: Fuel 7", "resources '%s'" % panel.resources_label.text)
 	_check(panel.status_label.text == "Unexplored, not visited", "status '%s'" % panel.status_label.text)
 	_check(panel.format_resources([]) == "None", "empty resources should read None")
+	# A drained deposit still shows, at 0 — the panel reports what exists.
+	_check(panel.format_resources([{"type": "fuel", "amount": 0}]) == "Fuel 0", "a depleted deposit should read Fuel 0")
+	var drained := STAR_SYSTEM_FIXTURE.duplicate(true)
+	drained.resources = [{"type": "fuel", "amount": 0}]
+	panel.show_system(drained)
+	_check(panel.resources_label.text == "Resources: Fuel 0", "depleted resources '%s'" % panel.resources_label.text)
 
 	# A non-star system on the same panel: nothing may linger from the star.
 	var nebula := {"position": Vector2i(0, 1), "type": GalaxyGenerator.SystemType.NEBULA, "name": "",
@@ -2375,9 +2430,10 @@ func _test_fuel_costs_are_fixed() -> void:
 
 
 ## The fuel harvester: a ship fitted with one and standing on a tile whose
-## system carries a fuel resource collects FUEL_PER_TURN (10) at the end of
-## every turn, clamped to its tank capacity. A ship without a harvester
-## collects nothing on the same tile.
+## system holds a fuel deposit collects min(FUEL_PER_TURN (10), the deposit,
+## the tank's free space) at the end of every turn, and the system loses
+## exactly what was collected — a deposit at 0 yields nothing. A ship
+## without a harvester collects nothing on the same tile.
 func _test_fuel_harvester() -> void:
 	Catalog.reset_cache()
 	var world: Node = await _make_world()
@@ -2387,33 +2443,60 @@ func _test_fuel_harvester() -> void:
 	_check(world.ships[1].fuel_harvest_per_turn() == 0, "ship 2 should harvest nothing, got %d" % world.ships[1].fuel_harvest_per_turn())
 
 	# A fuel-bearing star system in the home galaxy (seed 42), looked up rather
-	# than pinned so a regenerated galaxy cannot break the fixture.
+	# than pinned so a regenerated galaxy cannot break the fixture; its deposit
+	# is pinned to a known amount so the depletion arithmetic is exact.
 	var fuel_tile_0 := _find_fuel_tile(gm.galaxies[0]["systems"])
-	if not _check(fuel_tile_0 != Vector2i.MIN, "fixture: the galaxy should hold a fuel tile"):
+	var deposit: Dictionary = _fuel_resource_of(gm.get_system_at(fuel_tile_0, 0))
+	if not _check(fuel_tile_0 != Vector2i.MIN and not deposit.is_empty(), "fixture: the galaxy should hold a fuel tile with a fuel resource"):
 		world.queue_free()
 		await process_frame
 		return
+	deposit["amount"] = 100
 
 	# Ship 1 (harvester x1) stands on the galaxy-0 fuel tile with a damaged
 	# tank: two ended turns collect 10 each — the harvest is per turn, at the
-	# ship's hex, with no order involved.
+	# ship's hex, with no order involved — and the deposit loses what was
+	# collected: 100 → 90 → 80.
 	var ship1: Ship = world.ships[0]
 	ship1.hex = fuel_tile_0
 	ship1.fuel = 100
 	world._on_end_turn_pressed()
 	await process_frame
 	_check(ship1.fuel == 110, "after one turn on a fuel tile: %d, expected 110" % ship1.fuel)
+	_check(int(deposit["amount"]) == 90, "the deposit should drop to 90 after one harvest: %s" % str(deposit["amount"]))
 	world._on_end_turn_pressed()
 	await process_frame
 	_check(ship1.fuel == 120, "after two turns on a fuel tile: %d, expected 120" % ship1.fuel)
+	_check(int(deposit["amount"]) == 80, "the deposit should drop to 80 after two harvests: %s" % str(deposit["amount"]))
 
-	# The tank clamps at its capacity: 195 + 10 fills to 200, never past.
+	# The tank clamps at its capacity: 195 + 10 fills to 200, never past, and
+	# only the 5 actually collected leave the deposit.
 	ship1.fuel = 195
 	world._on_end_turn_pressed()
 	await process_frame
 	_check(ship1.fuel == 200, "the harvest should clamp to capacity: %d, expected 200" % ship1.fuel)
+	_check(int(deposit["amount"]) == 75, "the deposit should drop by the 5 collected: %s" % str(deposit["amount"]))
 
-	# Ship 2 (no harvester) stands on the same fuel tile with a damaged tank:
+	# A full tank collects nothing, so the deposit stays untouched.
+	deposit["amount"] = 50
+	world._on_end_turn_pressed()
+	await process_frame
+	_check(int(deposit["amount"]) == 50, "a full tank should not drain the deposit: %s" % str(deposit["amount"]))
+
+	# A deposit smaller than the rate yields a partial fill: 3 left of 10.
+	deposit["amount"] = 3
+	ship1.fuel = 100
+	world._on_end_turn_pressed()
+	await process_frame
+	_check(ship1.fuel == 103, "a partial deposit should yield a partial fill: %d, expected 103" % ship1.fuel)
+	_check(int(deposit["amount"]) == 0, "the deposit should be empty: %s" % str(deposit["amount"]))
+	# At 0 nothing more is collected, turn after turn.
+	world._on_end_turn_pressed()
+	await process_frame
+	_check(ship1.fuel == 103, "a depleted deposit should yield nothing: %d, expected 103" % ship1.fuel)
+	_check(int(deposit["amount"]) == 0, "the deposit should stay empty: %s" % str(deposit["amount"]))
+
+	# Ship 2 (no harvester) stands on the depleted tile with a damaged tank:
 	# nothing is collected.
 	var ship2: Ship = world.ships[1]
 	ship2.hex = fuel_tile_0
@@ -2422,13 +2505,15 @@ func _test_fuel_harvester() -> void:
 	await process_frame
 	_check(ship2.fuel == 10, "a ship without a harvester should not harvest: %d, expected 10" % ship2.fuel)
 
-	# Ship 1 stripped of its harvester collects nothing on its fuel tile
+	# Ship 1 stripped of its harvester collects nothing on a fresh deposit
 	# either: the component, not the tile, does the harvesting.
+	deposit["amount"] = 40
 	ship1.fuel = 100
 	ship1.components = {}
 	world._on_end_turn_pressed()
 	await process_frame
 	_check(ship1.fuel == 100, "a ship without a harvester should not harvest: %d, expected 100" % ship1.fuel)
+	_check(int(deposit["amount"]) == 40, "no harvester should not drain the deposit: %s" % str(deposit["amount"]))
 
 	world.queue_free()
 	await process_frame
@@ -2443,6 +2528,17 @@ func _find_fuel_tile(systems: Dictionary) -> Vector2i:
 			if res is Dictionary and res.get("type", "") == "fuel":
 				return HexCoords.axial_to_tile(pos)
 	return Vector2i.MIN
+
+
+## The system's fuel resource (its deposit), by reference, or an empty
+## Dictionary when the system is null or carries no fuel resource.
+func _fuel_resource_of(system) -> Dictionary:
+	if system == null:
+		return {}
+	for res in system.get("resources", []):
+		if res is Dictionary and res.get("type", "") == "fuel":
+			return res
+	return {}
 
 
 # ---------------------------------------------------------------- fog of war

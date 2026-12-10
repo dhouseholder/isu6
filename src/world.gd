@@ -328,15 +328,15 @@ func _valid_components(entry: Dictionary) -> Variant:
 ## Serializes the game state for the save file: the fleet (per ship: id,
 ## name, hex, galaxy, fuel, standing order, hull type, components loadout,
 ## queued warp and WAIT), the galaxy state (seed, count, the galaxies that
-## exist, and their explored/visited hexes — the galaxies themselves
-## regenerate from the seed, so only the flags need saving), the active
-## galaxy, the selection and
-## the End Turn idle cycle. Versioned so future layouts can migrate.
+## exist, and their explored/visited hexes plus every system's remaining
+## fuel deposit — the galaxies themselves regenerate from the seed, so only
+## the flags and the deposits need saving), the active galaxy, the selection
+## and the End Turn idle cycle. Versioned so future layouts can migrate.
 func _save_dict() -> Dictionary:
 	var gm = $GalaxyManager
 	var galaxy_records := {}
 	for galaxy_id in gm.galaxies:
-		var record := {"explored": [], "visited": []}
+		var record := {"explored": [], "visited": [], "fuel": []}
 		var systems: Dictionary = gm.galaxies[galaxy_id]["systems"]
 		for axial in systems:
 			var system: Dictionary = systems[axial]
@@ -344,6 +344,9 @@ func _save_dict() -> Dictionary:
 				record["explored"].append([axial.x, axial.y])
 			if system.visited:
 				record["visited"].append([axial.x, axial.y])
+			var deposit: Dictionary = _fuel_deposit(system)
+			if not deposit.is_empty():
+				record["fuel"].append([axial.x, axial.y, int(deposit.get("amount", 0))])
 		galaxy_records[str(galaxy_id)] = record
 	var ship_records: Array = []
 	for s in ships:
@@ -399,10 +402,10 @@ func _savegame() -> Node:
 ## Restores a saved state (the SaveGame autoload's loaded_state) into this
 ## world, replacing the fleet _build_fleet() would have created. The galaxies
 ## regenerate from the saved seed and count (the same seed always produces
-## the same galaxies), the explored/visited flags are re-applied to the fresh
-## systems, and the fleet, selection, active galaxy and End Turn cycle come
-## back from the save. Called from _ready before the scene's own setup
-## continues.
+## the same galaxies), the explored/visited flags and the remaining fuel
+## deposits are re-applied to the fresh systems, and the fleet, selection,
+## active galaxy and End Turn cycle come back from the save. Called from
+## _ready before the scene's own setup continues.
 func _load_save(state: Dictionary) -> void:
 	var gm = $GalaxyManager
 	var saved_seed: int = int(state.get("galaxy_seed", gm.galaxy_seed))
@@ -419,7 +422,7 @@ func _load_save(state: Dictionary) -> void:
 		hex_map._rebuild_graphics()
 		hex_map._refresh_fog()
 	# Galaxies beyond galaxy_count (warped to) regenerate on demand; re-apply
-	# the explored/visited flags to every saved galaxy.
+	# the explored/visited flags and the fuel deposits to every saved galaxy.
 	var galaxy_records: Dictionary = state.get("galaxies", {})
 	for galaxy_key in galaxy_records:
 		var galaxy_id := int(galaxy_key)
@@ -434,6 +437,16 @@ func _load_save(state: Dictionary) -> void:
 			var axial := Vector2i(int(pair[0]), int(pair[1]))
 			if systems.has(axial):
 				systems[axial].visited = true
+		# Deposits are finite and drain as they are harvested; the regenerated
+		# systems carry the full generated amounts, so the save's remaining
+		# amounts win.
+		for entry in galaxy_records[galaxy_key].get("fuel", []):
+			var axial := Vector2i(int(entry[0]), int(entry[1]))
+			if not systems.has(axial):
+				continue
+			var deposit: Dictionary = _fuel_deposit(systems[axial])
+			if not deposit.is_empty():
+				deposit["amount"] = int(entry[2])
 	# The fleet, in save order.
 	ships.clear()
 	ship_nodes.clear()
@@ -608,9 +621,9 @@ func _execute_turn() -> void:
 	# destination now, so hexes freed by earlier moves are fair game.
 	_resolve_warps()
 	# Fuel harvesting: every harvester-fitted ship standing on a tile whose
-	# system carries a fuel resource refills its tank at the end of the turn.
-	# It runs after the moves and warps, so the harvest happens at each
-	# ship's final hex.
+	# system holds a fuel deposit drains part of it into its tank at the end
+	# of the turn. It runs after the moves and warps, so the harvest happens
+	# at each ship's final hex.
 	_harvest_fuel()
 	# Fleet sight is the union of every ship's radius; recompute once after
 	# all moves.
@@ -1075,11 +1088,14 @@ func _spend_move_fuel(ship: Ship, tiles: int) -> void:
 
 ## Fuel harvesting, at the end of every turn (after the moves and warps have
 ## resolved, so a ship harvests at its final hex): every ship fitted with a
-## fuel harvester standing on a tile whose system carries a fuel resource
-## collects its FUEL_PER_TURN sum (fuel_harvester 10) into its tank, clamped
-## to the tank capacity. The deposit is not depleted — a fuel resource is a
-## well the harvester taps, not a stock it empties — and the harvest is
-## deterministic, like the rest of the fuel chain.
+## fuel harvester standing on a tile whose system holds a fuel deposit
+## collects min(its FUEL_PER_TURN sum (fuel_harvester 10), the deposit, the
+## tank's free space) into its tank, and the system loses exactly what was
+## collected — the deposit is a finite stock: a partial deposit yields a
+## partial fill, a full tank collects nothing, and a depleted deposit (0)
+## yields nothing more. The system info panel shows the deposit's remaining
+## amount, refreshed here when it displays the harvested system. The harvest
+## is deterministic, like the rest of the fuel chain.
 func _harvest_fuel() -> void:
 	var gm = $GalaxyManager
 	for ship in ships:
@@ -1089,15 +1105,30 @@ func _harvest_fuel() -> void:
 		var system = gm.get_system_at(ship.hex, ship.galaxy_id)
 		if system == null:
 			continue
-		var has_fuel := false
-		for res in system.get("resources", []):
-			if res is Dictionary and res.get("type", "") == "fuel":
-				has_fuel = true
-				break
-		if not has_fuel:
+		var deposit: Dictionary = _fuel_deposit(system)
+		if deposit.is_empty():
 			continue
-		ship.fuel = mini(ship.fuel + rate, ship.fuel_capacity())
-		print("%s harvested %d fuel at %s" % [ship.name, rate, ship.hex])
+		var available: int = int(deposit.get("amount", 0))
+		if available <= 0:
+			continue
+		var taken: int = mini(rate, mini(available, ship.fuel_capacity() - ship.fuel))
+		if taken <= 0:
+			continue
+		deposit["amount"] = available - taken
+		ship.fuel += taken
+		print("%s harvested %d fuel at %s" % [ship.name, taken, ship.hex])
+		# The panel holds the system by reference; refresh it when it shows
+		# this one, so its resources line reads the new deposit amount.
+		$hud_CanvasLayer/SystemInfoPanel.refresh_if_showing(system)
+
+
+## The system's fuel resource — its deposit — returned by reference, or an
+## empty Dictionary when the system carries no fuel resource.
+func _fuel_deposit(system: Dictionary) -> Dictionary:
+	for res in system.get("resources", []):
+		if res is Dictionary and res.get("type", "") == "fuel":
+			return res
+	return {}
 
 
 func _hex_exists(hex_coord: Vector2i, galaxy_id: int) -> bool:
