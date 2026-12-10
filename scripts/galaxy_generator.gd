@@ -7,9 +7,12 @@
 # danger_level, explored, visited, galaxy_id, and (star systems only)
 # star_class. Each planet is {"size": PlanetSize, "type": PlanetType}; star
 # systems carry 0-5 planets depending on their star class (roll_planet_count()),
-# everything else an empty array. Resources: star systems roll a 5-20 fuel
-# deposit half the time (generate_resources()); nebulae always hold one rolled
-# between 20 and 100 (generate_nebula_resources()); asteroid fields have none.
+# everything else an empty array. Resources: star systems roll a fuel (5-20),
+# minerals (20-100), radioactives (20-100) and food (20-100) deposit, each at
+# half chance (generate_resources()); nebulae always hold one fuel deposit
+# rolled between 20 and 100 (generate_nebula_resources()); asteroid fields
+# always hold 100-200 minerals and half the time 50-150 radioactives
+# (generate_asteroid_resources()).
 # The seed passed to generate_galaxy() is the galaxy's own seed; the seed
 # derivation from the one game seed lives in seed_for_galaxy() and is applied
 # by the caller (GalaxyManager).
@@ -51,6 +54,25 @@ const LARGE_PLANET_TYPES: Array[PlanetType] = [PlanetType.ROCK, PlanetType.OCEAN
 ## (generate_nebula_resources()).
 const NEBULA_FUEL_MIN := 20
 const NEBULA_FUEL_MAX := 100
+
+## A star system's deposits: fuel, minerals, radioactives and food each roll
+## independently at half chance, uniformly between their bounds
+## (generate_resources()).
+const SYSTEM_FUEL_MIN := 5
+const SYSTEM_FUEL_MAX := 20
+const SYSTEM_MINERAL_MIN := 20
+const SYSTEM_MINERAL_MAX := 100
+const SYSTEM_RADIOACTIVE_MIN := 20
+const SYSTEM_RADIOACTIVE_MAX := 100
+const SYSTEM_FOOD_MIN := 20
+const SYSTEM_FOOD_MAX := 100
+
+## An asteroid field's deposits: minerals always, radioactives half the time,
+## each rolled uniformly between its bounds (generate_asteroid_resources()).
+const ASTEROID_MINERAL_MIN := 100
+const ASTEROID_MINERAL_MAX := 200
+const ASTEROID_RADIOACTIVE_MIN := 50
+const ASTEROID_RADIOACTIVE_MAX := 150
 
 var rng := RandomNumberGenerator.new()
 var noise := FastNoiseLite.new()
@@ -110,6 +132,10 @@ func generate_system(pos: Vector2i) -> Dictionary:
 	elif system_type == SystemType.NEBULA:
 		# Nebulae are fuel reservoirs: they always hold a deposit.
 		system.resources = generate_nebula_resources()
+	elif system_type == SystemType.ASTEROID_FIELD:
+		# Asteroid fields are mineral-rich: minerals always, radioactives
+		# half the time.
+		system.resources = generate_asteroid_resources()
 
 	# Stamped after the rolls: it consumes no RNG, so the generated galaxy is
 	# unchanged by it. Bracket assignment keeps the key a String like the rest
@@ -204,10 +230,18 @@ func roll_planet_type(size: PlanetSize) -> PlanetType:
 
 
 func generate_resources() -> Array:
-	# Any star system may have fuel.
+	# Any star system may hold fuel, minerals, radioactives or food: each
+	# rolls independently at half chance. The roll order is fixed (fuel,
+	# minerals, radioactives, food) so the galaxy stays deterministic per seed.
 	var resources := []
 	if rng.randf() > 0.5:
-		resources.append({"type": "fuel", "amount": rng.randi_range(5, 20)})
+		resources.append({"type": "fuel", "amount": rng.randi_range(SYSTEM_FUEL_MIN, SYSTEM_FUEL_MAX)})
+	if rng.randf() > 0.5:
+		resources.append({"type": "minerals", "amount": rng.randi_range(SYSTEM_MINERAL_MIN, SYSTEM_MINERAL_MAX)})
+	if rng.randf() > 0.5:
+		resources.append({"type": "radioactives", "amount": rng.randi_range(SYSTEM_RADIOACTIVE_MIN, SYSTEM_RADIOACTIVE_MAX)})
+	if rng.randf() > 0.5:
+		resources.append({"type": "food", "amount": rng.randi_range(SYSTEM_FOOD_MIN, SYSTEM_FOOD_MAX)})
 
 	return resources
 
@@ -217,3 +251,15 @@ func generate_resources() -> Array:
 ## like any other per-hex roll.
 func generate_nebula_resources() -> Array:
 	return [{"type": "fuel", "amount": rng.randi_range(NEBULA_FUEL_MIN, NEBULA_FUEL_MAX)}]
+
+
+## The deposits of an asteroid field: minerals always (ASTEROID_MINERAL_MIN to
+## ASTEROID_MINERAL_MAX), and radioactives half the time
+## (ASTEROID_RADIOACTIVE_MIN to ASTEROID_RADIOACTIVE_MAX). The minerals roll
+## always runs, the radioactives roll only when its half-chance passes, so the
+## RNG stream stays deterministic per seed.
+func generate_asteroid_resources() -> Array:
+	var resources := [{"type": "minerals", "amount": rng.randi_range(ASTEROID_MINERAL_MIN, ASTEROID_MINERAL_MAX)}]
+	if rng.randf() > 0.5:
+		resources.append({"type": "radioactives", "amount": rng.randi_range(ASTEROID_RADIOACTIVE_MIN, ASTEROID_RADIOACTIVE_MAX)})
+	return resources
