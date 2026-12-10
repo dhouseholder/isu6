@@ -112,6 +112,7 @@ func _tests(update_golden: bool) -> Array:
 		["golden snapshot (seed 42)", _test_golden.bind(update_golden)],
 		["map: a graphic per system type, on hex centers", _test_map_graphics_per_type_on_hex_centers],
 		["map: asteroid chunks are simple polygons", _test_asteroid_chunks_are_simple],
+		["map: asteroid chunks rotate slowly and independently", _test_asteroid_chunks_rotate],
 		["map: star graphic size follows the star class", _test_star_graphic_sizes],
 		["map: switching galaxies rebuilds the graphics", _test_galaxy_switch_rebuilds_graphics],
 		["applier stores generated galaxy", _test_applier_stores_galaxy],
@@ -758,7 +759,7 @@ func _test_asteroid_chunks_are_simple() -> void:
 		for g in graphics:
 			for chunk in g._asteroids:
 				chunks += 1
-				var bad := _first_polygon_problem(chunk[0], "seed %d hex %s" % [seed, g.system.position])
+				var bad := _first_polygon_problem(chunk.verts, "seed %d hex %s" % [seed, g.system.position])
 				if bad != "":
 					for old in graphics:
 						old.queue_free()
@@ -766,6 +767,88 @@ func _test_asteroid_chunks_are_simple() -> void:
 					return
 			g.queue_free()
 	_check(chunks > 0, "no asteroid chunks built for seeds %s" % [seeds])
+
+
+func _test_asteroid_chunks_rotate() -> void:
+	# Asteroid fields animate: every chunk spins slowly around its own center
+	# at its own seeded rate (spin, rad/s, either direction), so each field
+	# turns gently and its chunks independently. Only asteroid fields
+	# process; star and nebula graphics stay still. The spin rolls come from
+	# the same per-hex seed as the chunk shapes, so a seed always rebuilds
+	# the same field.
+	var ctx := await _make_map()
+	var map: HexMap = ctx["map"]
+	var fields := 0
+	var chunks := 0
+	for g in map._graphics:
+		var s: Dictionary = g.system
+		if s.type != GalaxyGenerator.SystemType.ASTEROID_FIELD:
+			if not _check(not g.is_processing(), "a graphic at %s processes but is not an asteroid field" % s.position):
+				_free_map(ctx)
+				return
+			continue
+		fields += 1
+		if not _check(g.is_processing(), "the asteroid field at %s does not process" % s.position):
+			_free_map(ctx)
+			return
+		var spins := {}
+		for chunk in g._asteroids:
+			chunks += 1
+			if not _check(absf(chunk.spin) >= 0.08 and absf(chunk.spin) <= 0.25,
+					"spin %f outside 0.08..0.25 at %s" % [chunk.spin, s.position]):
+				_free_map(ctx)
+				return
+			spins[chunk.spin] = true
+		# Chunks of one field spin independently: no two share a rate.
+		if not _check(spins.size() == g._asteroids.size(), "two chunks share a spin rate at %s" % s.position):
+			_free_map(ctx)
+			return
+		# The animation itself: _process advances every chunk by its own rate.
+		var before := []
+		for chunk in g._asteroids:
+			before.append(chunk.angle)
+		g._process(0.5)
+		for i in g._asteroids.size():
+			var expected: float = before[i] + g._asteroids[i].spin * 0.5
+			if not _check(is_equal_approx(g._asteroids[i].angle, expected),
+					"chunk %d angle did not advance by spin * delta at %s" % [i, s.position]):
+				_free_map(ctx)
+				return
+	_check(fields > 0, "the seed 42 galaxy has no asteroid fields")
+	_check(chunks > 0, "no asteroid chunks built")
+	# Determinism: rebuilding a field from the same seed and hex produces the
+	# same chunks, spins and centers included.
+	var asteroid_axial := _find_asteroid_axial(map._gm.galaxy_data["systems"])
+	if not _check(asteroid_axial != Vector2i.MIN, "fixture: the galaxy has no asteroid field"):
+		_free_map(ctx)
+		return
+	var field: Dictionary = map._gm.galaxy_data["systems"][asteroid_axial]
+	var rebuilt := []
+	for i in 2:
+		var g := HexMap.SystemGraphic.new()
+		g.system = field
+		g.seed_value = map._gm.galaxy_seed_of(0)
+		rebuilt.append(g)
+		root.add_child(g)
+	await process_frame
+	if not _check(rebuilt[0]._asteroids.size() == rebuilt[1]._asteroids.size() and rebuilt[0]._asteroids.size() > 0,
+			"the rebuilt field has %d chunks, the original %d" % [rebuilt[1]._asteroids.size(), rebuilt[0]._asteroids.size()]):
+		for g in rebuilt:
+			g.queue_free()
+		_free_map(ctx)
+		return
+	for i in rebuilt[0]._asteroids.size():
+		var a: Dictionary = rebuilt[0]._asteroids[i]
+		var b: Dictionary = rebuilt[1]._asteroids[i]
+		if not _check(a.spin == b.spin and a.center == b.center and a.verts == b.verts,
+				"rebuilt field chunk %d differs (spin %f vs %f)" % [i, a.spin, b.spin]):
+			for g in rebuilt:
+				g.queue_free()
+			_free_map(ctx)
+			return
+	for g in rebuilt:
+		g.queue_free()
+	_free_map(ctx)
 
 
 ## A description of the first way `pts` isn't a polygon the renderer can
