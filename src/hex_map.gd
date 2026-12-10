@@ -380,6 +380,11 @@ static func asteroid_chunk(rng: RandomNumberGenerator, pos: Vector2, verts: int,
 # One procedural graphic per occupied system, seeded from the galaxy seed
 # plus the hex's axial position, so a seed always draws the same galaxy.
 class SystemGraphic extends Node2D:
+	## Every star graphic draws at 85% of its class size (a 15% reduction
+	## across the board): the dwarf, yellow/orange and giant class radii
+	## all shrink by this factor.
+	const STAR_SIZE_SCALE := 0.85
+
 	var system: Dictionary
 	var seed_value: int = 0
 
@@ -420,17 +425,18 @@ class SystemGraphic extends Node2D:
 
 	# The star's size and colours follow its class: yellow and orange dwarfs
 	# keep the original 10-12 px radius, red and white dwarfs are half that,
-	# giants twice as big. Yellow dwarfs keep the original gold-core/orange-rim
+	# giants twice as big — every radius scaled by STAR_SIZE_SCALE (85%, a
+	# 15% reduction). Yellow dwarfs keep the original gold-core/orange-rim
 	# gradient; every other class gets its own core/rim pair.
 	func _build_star() -> void:
 		var star_class: int = system.get("star_class", GalaxyGenerator.StarClass.YELLOW_DWARF)
 		match star_class:
 			GalaxyGenerator.StarClass.RED_DWARF, GalaxyGenerator.StarClass.WHITE_DWARF:
-				_star_radius = _rng.randf_range(5.0, 6.0)
+				_star_radius = _rng.randf_range(5.0, 6.0) * STAR_SIZE_SCALE
 			GalaxyGenerator.StarClass.WHITE_GIANT, GalaxyGenerator.StarClass.RED_GIANT, GalaxyGenerator.StarClass.BLUE_GIANT:
-				_star_radius = _rng.randf_range(20.0, 24.0)
+				_star_radius = _rng.randf_range(20.0, 24.0) * STAR_SIZE_SCALE
 			_:
-				_star_radius = _rng.randf_range(10.0, 12.0)
+				_star_radius = _rng.randf_range(10.0, 12.0) * STAR_SIZE_SCALE
 		_star_jitter = _rng.randf_range(-2.0, 2.0)
 		match star_class:
 			GalaxyGenerator.StarClass.ORANGE_DWARF:
@@ -465,13 +471,14 @@ class SystemGraphic extends Node2D:
 				_draw_asteroids()
 
 	# A circle with a radial gradient from the class's core colour to its rim
-	# colour, plus a small specular dot scaled with the star (at the original
-	# 11 px radius it lands where it always did).
+	# colour, plus a small specular dot scaled with the star. The ring's base
+	# offset scales with STAR_SIZE_SCALE too, so the whole graphic draws at
+	# exactly 85% of its original size.
 	func _draw_star() -> void:
 		var rings := 10
 		for i in rings:
 			var t := float(i) / float(rings - 1)
-			draw_circle(Vector2(_star_jitter * 0.4, 0.0), _star_radius * (1.0 - t) + 2.0, _star_rim.lerp(_star_core, t))
+			draw_circle(Vector2(_star_jitter * 0.4, 0.0), _star_radius * (1.0 - t) + 2.0 * STAR_SIZE_SCALE, _star_rim.lerp(_star_core, t))
 		var dot_off := _star_radius * 0.32
 		draw_circle(Vector2(_star_jitter * 0.4 - dot_off, -dot_off), _star_radius * 0.145, Color(1.0, 0.98, 0.9, 0.9))
 
