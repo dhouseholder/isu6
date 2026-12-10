@@ -1,6 +1,6 @@
 ## 1. This game is a turn-based sci-fi space exploration and resource management RPG.
 ## 2. Game flow
-- Title screen (`src/title_screen.tscn`): title card fades in, then EXIT / NEW GAME / CONTINUE buttons; music plays. **Continue** is disabled while no save exists; a corrupt save falls back to a new game with a logged error. **New Game** does not delete an existing save (it is overwritten at the first save).
+- Title screen (`src/title_screen.tscn`): the title card is gone; a big SPACE AVATAR label sits across the top over the procedural nebula backdrop (which fades in), with EXIT / NEW GAME / CONTINUE buttons below; music plays. **Continue** is disabled while no save exists; a corrupt save falls back to a new game with a logged error. **New Game** does not delete an existing save (it is overwritten at the first save).
 - World (`src/world.tscn`): the exploration screen; no end state, runs until the game is exited. The game **auto-saves at the end of every turn** (section 10); the main menu's **Exit Game** button saves and quits. HUD includes the system info panel, the fleet menu, the tech tree and the main menu with its settings (section 8).
 - Missing: pause menu, game-over/win screens, way back to title.
 
