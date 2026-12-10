@@ -190,6 +190,9 @@ func _tests(update_golden: bool) -> Array:
 		["warp: catalog and has_warp_drive() wiring", _test_warp_drive_wiring],
 		["warp: the Warp button queues the focus ship", _test_warp_button],
 		["components: the ship info panel's Components button opens the components screen", _test_components_panel],
+		["tech: the tech tree loader reads data/techtree.json and skips malformed entries", _test_techtree_loader],
+		["tech: the Tech button opens the tree; researching the warp drive pays, grants and is one-time", _test_tech_tree_research],
+		["tech: a researched technology survives the save round trip", _test_research_save_round_trip],
 		["warp: the warp resolves at end of turn into a generated galaxy", _test_warp_resolves_at_end_of_turn],
 		["warp: the galaxy swap is deferred behind the warp animation", _test_warp_animation_timing],
 		["pathfinder: straight line, determinism, start == goal", _test_path_straight_line],
@@ -2262,10 +2265,10 @@ func _test_save_round_trip() -> void:
 		_check(_explored_set(gm_b, gid) == a["explored"][gid], "galaxy %d explored set differs" % gid)
 		_check(_visited_set(gm_b, gid) == a["visited"][gid], "galaxy %d visited set differs" % gid)
 		_check(_visible_set(gm_b, gid) == a["visible"][gid], "galaxy %d visible set differs" % gid)
-	# The loadouts survive too: ship 1 keeps its sensor + warp drive, ship 2
+	# The loadouts survive too: ship 1 keeps its sensor and science lab, ship 2
 	# stays a scout.
 	_check(int(world2.ships[0].components.get(&"sensor", 0)) == 1, "ship 1 lost its sensor")
-	_check(world2.ships[0].has_warp_drive(), "ship 1 lost its warp drive")
+	_check(int(world2.ships[0].components.get(&"science_lab", 0)) == 1, "ship 1 lost its science lab")
 	_check(world2.ships[1].hull_type == &"scout", "ship 2 hull_type is %s, expected scout" % [world2.ships[1].hull_type])
 	world2.queue_free()
 	await process_frame
@@ -2277,6 +2280,9 @@ func _test_save_warp_round_trip() -> void:
 	# loaded world resolves it at the next end of turn.
 	var savegame: Variant = _savegame()
 	var world: Node = await _make_world()
+	# warp_focus_ship() only queues a warp-drive ship; ship 1 starts without one
+	# now (it is researched), so fit it for this test.
+	world.ships[0].components[&"warp_drive"] = 1
 	world.warp_focus_ship()
 	_check(world.ships[0].warping, "fixture: the warp was not queued")
 	world.save_game()
@@ -2531,6 +2537,8 @@ func _test_sfx() -> void:
 	_check(not engine_sfx.playing, "the engine sound should stay silent for an off-screen ship")
 
 	# Warp: the horn-up sounds as the animation starts...
+	# Ship 1 no longer starts with a warp drive (it is researched now); fit one.
+	world.ships[0].components[&"warp_drive"] = 1
 	warp_up.stop()
 	world.warp_focus_ship()
 	_check(world.ships[0].warping, "fixture: the warp was not queued")
@@ -3919,6 +3927,8 @@ func _test_wait_button() -> void:
 			"fleet row: '%s'" % (rows.get_child(0).get_child(0) as Label).text)
 
 	# A queued warp replaces the WAIT: the ship is committed to leaving.
+	# Ship 1 no longer starts with a warp drive (it is researched now); fit one.
+	world.ships[0].components[&"warp_drive"] = 1
 	world.warp_focus_ship()
 	_check(world.ships[0].warping and not world.ships[0].waiting,
 			"a queued warp should replace the WAIT (warping %s, waiting %s)" % [world.ships[0].warping, world.ships[0].waiting])
@@ -4090,6 +4100,7 @@ func _test_hop_cruises_through_intermediate_hexes() -> void:
 # against a list.
 
 const Catalog := preload("res://scripts/component_catalog.gd")
+const TechTreeScript := preload("res://scripts/tech_tree.gd")
 
 
 func _write_fixture(path: String, data: Dictionary) -> void:
@@ -4140,6 +4151,144 @@ func _test_component_catalog_stats_of() -> void:
 	_check(Catalog.stats_of(&"nope").get("SENSOR", 0) == 0, "an unknown stat on an unknown type should be 0")
 	Catalog.reset_cache()
 	_check(Catalog.stats_of(&"sensor") == sensor, "reset_cache should make the next lookup re-read the file")
+
+
+# ---------------------------------------------------------------- tech tree
+# The tech tree (data/techtree.json): a flat tech id -> {name, cost,
+# grants_component} table. The first technology, the warp drive, costs 250
+# Science and 100 Radioactives and grants the warp_drive component; researching
+# it deducts the cost from the fleet's stores, adds the component to Ship 1 and
+# is a one-time unlock that survives the save.
+
+## The loader: the shipped tree carries the warp drive with its cost and grant;
+## malformed entries are logged and skipped; a missing file, a non-object file
+## and a missing "technologies" object all give an empty tree rather than a
+## crash.
+func _test_techtree_loader() -> void:
+	var tmp := "user://techtree_fixture.json"
+	# The shipped tree: the warp drive technology costs 250 science and 100
+	# radioactives and grants the warp_drive component.
+	var shipped := TechTreeScript.load_techtree("res://data/techtree.json")
+	_check(shipped.has(&"warp_drive"), "shipped tree has no warp_drive: %s" % [shipped])
+	var warp: Dictionary = shipped.get(&"warp_drive", {})
+	_check(str(warp.get("name", "")) == "Warp Drive", "warp_drive name should be 'Warp Drive': '%s'" % [warp.get("name")])
+	var cost: Dictionary = warp.get("cost", {})
+	_check(int(cost.get("science", -1)) == 250, "warp_drive science cost should be 250: %s" % [cost])
+	_check(int(cost.get("radioactives", -1)) == 100, "warp_drive radioactives cost should be 100: %s" % [cost])
+	_check(str(warp.get("grants_component", "")) == "warp_drive", "warp_drive should grant the warp_drive component: '%s'" % [warp.get("grants_component")])
+
+	# A malformed entry is logged and skipped; the valid one survives. A tech
+	# needs an object cost (all-numeric) and a string grants_component.
+	_write_fixture(tmp, {"technologies": {
+		"warp_drive": {"name": "Warp Drive", "cost": {"science": 250, "radioactives": 100}, "grants_component": "warp_drive"},
+		"bad_not_object": "nope",
+		"bad_no_cost": {"name": "No Cost", "grants_component": "sensor"},
+		"bad_no_grant": {"name": "No Grant", "cost": {"science": 1}},
+		"bad_cost_value": {"name": "Bad Cost", "cost": {"science": "many"}, "grants_component": "sensor"},
+	}})
+	var tree := TechTreeScript.load_techtree(tmp)
+	_check(tree.size() == 1, "expected only warp_drive to survive, got %s" % [tree])
+	_check(tree.has(&"warp_drive"), "the valid tech should survive: %s" % [tree])
+
+	# A missing file, a non-object file and a missing "technologies" object all
+	# give an empty tree rather than a crash.
+	_check(TechTreeScript.load_techtree("user://techtree_missing.json").is_empty(), "a missing file should load empty")
+	_check(TechTreeScript.load_techtree("res://data/fleet.json").is_empty(), "a JSON object without 'technologies' should load empty")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(tmp))
+
+
+## The Tech button opens the tech tree: one row for the warp drive with its
+## name, cost and the fleet's holdings, and a Research button disabled while the
+## fleet cannot pay and enabled once it can. Pressing it researches: the cost is
+## deducted from the stores, Ship 1 gains the warp drive, the tech is marked
+## researched (one-time — a second research charges nothing and grants nothing)
+## and the open panel refreshes to a disabled "Researched" row.
+func _test_tech_tree_research() -> void:
+	Catalog.reset_cache()
+	TechTreeScript.reset_cache()
+	var world: Node = await _make_world()
+	var tech_button: Button = world.get_node("hud_CanvasLayer/TechButton")
+	var panel: Control = world.get_node("hud_CanvasLayer/TechTreePanel")
+	var rows: VBoxContainer = panel.get_node("Panel/Margin/VBox/Rows")
+	_check(not panel.visible, "the tech tree panel should start hidden")
+
+	# The Tech button opens the tree: the warp drive row, named, with its cost
+	# (sorted by resource name) and the fleet's empty holdings, and a disabled
+	# Research button (the fleet starts with 0 science and 0 radioactives).
+	tech_button.pressed.emit()
+	_check(panel.visible, "the Tech button did not open the tech tree")
+	_check(rows.get_child_count() == 1, "expected one tech row, got %d" % rows.get_child_count())
+	var row: HBoxContainer = rows.get_child(0)
+	var info: VBoxContainer = row.get_child(0)
+	_check((info.get_child(0) as Label).text == "Warp Drive", "the row should be named Warp Drive: '%s'" % [(info.get_child(0) as Label).text])
+	_check((info.get_child(1) as Label).text == "Cost: 100 Radioactives, 250 Science", "the cost line is wrong: '%s'" % [(info.get_child(1) as Label).text])
+	_check((info.get_child(2) as Label).text == "Have: 0 Radioactives, 0 Science", "the holdings line is wrong: '%s'" % [(info.get_child(2) as Label).text])
+	var research_button: Button = row.get_child(1)
+	_check(research_button.text == "Research", "the button should read Research: '%s'" % research_button.text)
+	_check(research_button.disabled, "the Research button should start disabled (0 of both resources)")
+
+	# Cover the cost: a refresh enables the button and the holdings line follows.
+	world.store_science = 300
+	world.store_radioactives = 150
+	world._on_tech_pressed()
+	_check((rows.get_child(0).get_child(0).get_child(2) as Label).text == "Have: 150 Radioactives, 300 Science", "the holdings line should follow the stores: '%s'" % [(rows.get_child(0).get_child(0).get_child(2) as Label).text])
+	research_button = rows.get_child(0).get_child(1)
+	_check(not research_button.disabled, "the Research button should enable once the fleet can pay")
+
+	# Pressing it researches: the cost is deducted and Ship 1 gains the warp
+	# drive (game state changes synchronously).
+	research_button.pressed.emit()
+	_check(world.store_science == 50, "science should drop 300 -> 50, got %d" % world.store_science)
+	_check(world.store_radioactives == 50, "radioactives should drop 150 -> 50, got %d" % world.store_radioactives)
+	_check(world.researched_techs.has(&"warp_drive"), "the warp drive should be marked researched: %s" % [world.researched_techs])
+	_check(world.ships[0].has_warp_drive(), "Ship 1 should gain the warp drive component")
+	_check(int(world.ships[0].components.get(&"warp_drive", 0)) == 1, "Ship 1 should have exactly one warp drive: %s" % [world.ships[0].components])
+
+	# The open panel refreshes deferred: wait for the row to read Researched.
+	var reads_researched: bool = await _wait_until(func() -> bool:
+		if rows.get_child_count() == 0:
+			return false
+		var btn := rows.get_child(0).get_child(1) as Button
+		return btn != null and btn.text == "Researched")
+	_check(reads_researched, "the panel should refresh to a Researched row")
+	_check((rows.get_child(0).get_child(1) as Button).disabled, "the Researched button should be disabled")
+
+	# One-time: researching again charges nothing and grants nothing.
+	world.research_tech(&"warp_drive")
+	_check(world.store_science == 50, "a second research should not charge science: %d" % world.store_science)
+	_check(world.store_radioactives == 50, "a second research should not charge radioactives: %d" % world.store_radioactives)
+	_check(int(world.ships[0].components.get(&"warp_drive", 0)) == 1, "a second research should not add a second warp drive")
+
+	# The × button and Esc close it.
+	(panel.get_node("Panel/Margin/VBox/Header/CloseButton") as Button).pressed.emit()
+	_check(not panel.visible, "the × button did not close the tech tree")
+	world.queue_free()
+	await process_frame
+
+
+## A researched technology is part of the save: the researched list and the
+## granted component survive the round trip, and the spent resources stay spent.
+func _test_research_save_round_trip() -> void:
+	var savegame: Variant = _savegame()
+	Catalog.reset_cache()
+	TechTreeScript.reset_cache()
+	var world: Node = await _make_world()
+	world.store_science = 250
+	world.store_radioactives = 100
+	_check(world.research_tech(&"warp_drive"), "researching with the cost covered should succeed")
+	_check(world.ships[0].has_warp_drive(), "Ship 1 should have the warp drive after research")
+	_check(world.store_science == 0 and world.store_radioactives == 0, "the cost should be fully spent: %d/%d" % [world.store_science, world.store_radioactives])
+	world.save_game()
+	_check(savegame.save_exists(), "the save was not written")
+	world.queue_free()
+	await process_frame
+	_check(savegame.continue_game(), "the save could not be read back")
+	var world2: Node = await _make_world()
+	_check(world2.researched_techs.has(&"warp_drive"), "the researched tech did not survive the round trip: %s" % [world2.researched_techs])
+	_check(world2.ships[0].has_warp_drive(), "Ship 1 lost the researched warp drive")
+	_check(world2.store_science == 0 and world2.store_radioactives == 0, "the spent resources should stay spent: %d/%d" % [world2.store_science, world2.store_radioactives])
+	world2.queue_free()
+	await process_frame
 
 
 func _test_ship_components() -> void:
@@ -4224,9 +4373,10 @@ func _test_load_fleet_components() -> void:
 	Catalog.reset_cache()
 	var world: Node = await _make_world()
 	# The shipped fleet.json: ship 1 carries a sensor, a cruiser engine, a
-	# warp drive, a capital fuel tank, a harvester and a science lab; ship 2 a
-	# scout engine and a scout fuel tank. Ships start full at their tank capacity.
-	_check(world.ships[0].components == {&"sensor": 1, &"cruiser_engine": 1, &"warp_drive": 1, &"capital_ship_fuel_tank": 1, &"harvester": 1, &"science_lab": 1}, "ship 1 loadout should be {sensor: 1, cruiser_engine: 1, warp_drive: 1, capital_ship_fuel_tank: 1, harvester: 1, science_lab: 1}, got %s" % [world.ships[0].components])
+	# capital fuel tank, a harvester and a science lab (the warp drive is now
+	# researched, not fitted); ship 2 a scout engine and a scout fuel tank.
+	# Ships start full at their tank capacity.
+	_check(world.ships[0].components == {&"sensor": 1, &"cruiser_engine": 1, &"capital_ship_fuel_tank": 1, &"harvester": 1, &"science_lab": 1}, "ship 1 loadout should be {sensor: 1, cruiser_engine: 1, capital_ship_fuel_tank: 1, harvester: 1, science_lab: 1}, got %s" % [world.ships[0].components])
 	_check(world.ships[1].components == {&"scout_engine": 1, &"scout_fuel_tank": 1}, "ship 2 loadout should be {scout_engine: 1, scout_fuel_tank: 1}, got %s" % [world.ships[1].components])
 	_check(world.ships[0].fuel == 200, "ship 1 should start full at 200, got %d" % world.ships[0].fuel)
 	_check(world.ships[1].fuel == 30, "ship 2 should start full at 30, got %d" % world.ships[1].fuel)
@@ -4301,7 +4451,9 @@ func _test_warp_button() -> void:
 	var panel: Control = world.get_node("hud_CanvasLayer/ShipInfoPanel")
 	var warp_button: Button = panel.get_node("Margin/VBox/WarpButton")
 	var order_label: Label = panel.get_node("Margin/VBox/Order")
-	# Ship 1 (the default selection) is fitted: the button shows, enabled.
+	# Ship 1 no longer starts with a warp drive (it is researched now); fit one
+	# so the default selection is a warp-drive ship and the button shows.
+	world.ships[0].components[&"warp_drive"] = 1
 	await process_frame
 	_check(panel.visible, "panel not visible for the default selection")
 	_check(warp_button.visible, "the Warp button should show for a warp-drive ship")
@@ -4355,26 +4507,25 @@ func _test_components_panel() -> void:
 	_check(not panel.visible, "the components panel should start hidden")
 
 	# Ship 1 (the default selection) is fitted: sensor, cruiser_engine,
-	# warp_drive, capital_ship_fuel_tank, harvester, science_lab — one row
-	# each, with the display name, the count and the catalog's stats (sorted
-	# by stat name).
+	# capital_ship_fuel_tank, harvester, science_lab — one row each, with the
+	# display name, the count and the catalog's stats (sorted by stat name).
+	# The warp drive is researched now, so it is not in the starting loadout.
 	components_button.pressed.emit()
 	_check(panel.visible, "the Components button did not open the panel")
 	var rows: VBoxContainer = panel.get_node("Panel/Margin/VBox/Rows")
 	var texts := _row_texts(rows)
-	_check(texts.size() == 6, "expected 6 rows, got %d: %s" % [texts.size(), texts])
+	_check(texts.size() == 5, "expected 5 rows, got %d: %s" % [texts.size(), texts])
 	_check(texts[0] == "Sensor ×1  MASS 10, SENSOR 2", "row 1: '%s'" % texts[0])
 	_check(texts[1] == "Cruiser Engine ×1  FUEL_PER_TILE 10, SPEED 1", "row 2: '%s'" % texts[1])
-	_check(texts[2] == "Warp Drive ×1  WARP 1", "row 3: '%s'" % texts[2])
-	_check(texts[3] == "Capital Ship Fuel Tank ×1  FUEL_CAPACITY 200", "row 4: '%s'" % texts[3])
-	_check(texts[4] == "Harvester ×1  HARVEST_PER_TURN 10", "row 5: '%s'" % texts[4])
-	_check(texts[5] == "Science Lab ×1  SCIENCE_PER_TURN 5", "row 6: '%s'" % texts[5])
+	_check(texts[2] == "Capital Ship Fuel Tank ×1  FUEL_CAPACITY 200", "row 3: '%s'" % texts[2])
+	_check(texts[3] == "Harvester ×1  HARVEST_PER_TURN 10", "row 4: '%s'" % texts[3])
+	_check(texts[4] == "Science Lab ×1  SCIENCE_PER_TURN 5", "row 5: '%s'" % texts[4])
 
 	# A component stored at zero counts nothing and gets no row.
 	world.ships[0].components["sensor"] = 0
 	world.show_components_panel()
 	texts = _row_texts(rows)
-	_check(texts.size() == 5, "a zero-count component should not be listed: %s" % texts)
+	_check(texts.size() == 4, "a zero-count component should not be listed: %s" % texts)
 	world.ships[0].components["sensor"] = 1
 
 	# An empty loadout lists "None installed".
@@ -4382,7 +4533,7 @@ func _test_components_panel() -> void:
 	world.show_components_panel()
 	texts = _row_texts(rows)
 	_check(texts.size() == 1 and texts[0] == "None installed", "empty loadout: %s" % texts)
-	world.ships[0].components = {"sensor": 1, "cruiser_engine": 1, "warp_drive": 1, "capital_ship_fuel_tank": 1, "harvester": 1, "science_lab": 1}
+	world.ships[0].components = {"sensor": 1, "cruiser_engine": 1, "capital_ship_fuel_tank": 1, "harvester": 1, "science_lab": 1}
 
 	# A galaxy switch closes the panel (like the system info panel): both ships
 	# start in galaxy 0, so move ship 2 to galaxy 1 (its old split start) and
@@ -4394,7 +4545,7 @@ func _test_components_panel() -> void:
 	world.select_ship(world.ships[0])
 	world.show_components_panel()
 	texts = _row_texts(rows)
-	_check(texts.size() == 6, "reopening for ship 1: %s" % texts)
+	_check(texts.size() == 5, "reopening for ship 1: %s" % texts)
 
 	# The × button and Esc close it.
 	(panel.get_node("Panel/Margin/VBox/Header/CloseButton") as Button).pressed.emit()
@@ -4448,6 +4599,9 @@ func _test_warp_resolves_at_end_of_turn() -> void:
 	_check(not gm.has_galaxy(galaxy_id), "fixture: galaxy %d should not exist yet" % galaxy_id)
 
 	world.warp_rng.seed = seed_found
+	# Ship 1 starts without a warp drive now (it is researched); fit it so the
+	# warp queues.
+	world.ships[0].components[&"warp_drive"] = 1
 	world.warp_focus_ship()
 	world._on_end_turn_pressed()
 	await process_frame
@@ -4479,6 +4633,7 @@ func _test_warp_resolves_at_end_of_turn() -> void:
 	await process_frame
 	var world2: Node = await _make_world()
 	world2.warp_rng.seed = seed_found
+	world2.ships[0].components[&"warp_drive"] = 1
 	world2.warp_focus_ship()
 	world2._on_end_turn_pressed()
 	await process_frame
@@ -4521,6 +4676,9 @@ func _test_warp_animation_timing() -> void:
 		return
 
 	world.warp_rng.seed = seed_found
+	# Ship 1 starts without a warp drive now (it is researched); fit it so the
+	# warp queues.
+	world.ships[0].components[&"warp_drive"] = 1
 	world.warp_focus_ship()
 	var ship: Ship = world.ships[0]
 	var home_hex: Vector2i = ship.hex

@@ -19,6 +19,8 @@ signal ship_selection_changed
 @onready var context_menu: Control = $hud_CanvasLayer/ContextMenu
 @onready var components_panel: Control = $hud_CanvasLayer/ComponentsPanel
 @onready var resource_bar: Control = $hud_CanvasLayer/ResourceStatusBar
+@onready var tech_button: Button = $hud_CanvasLayer/TechButton
+@onready var tech_tree_panel: Control = $hud_CanvasLayer/TechTreePanel
 
 ## The fleet, in id order. Built in _ready from data/fleet.json (no RNG).
 ## The structures support any number of ships.
@@ -42,6 +44,12 @@ var store_minerals: int = 0
 var store_radioactives: int = 0
 var store_food: int = 0
 var store_science: int = 0
+
+## The technologies already researched (tech ids from data/techtree.json, as
+## StringName). A researched tech is one-time: its Research button is disabled
+## and researching it again is a no-op. Saved with the game (see _save_dict /
+## _load_save); older saves carry none and start with an empty list.
+var researched_techs: Array[StringName] = []
 
 ## Visual hop duration in seconds. Turn resolution is instant (ship data is
 ## authoritative right away); the ship node then glides to its new hex over
@@ -210,6 +218,7 @@ func _ready() -> void:
 	_update_end_turn_button()
 	fleet_button.pressed.connect(_on_fleet_pressed)
 	next_ship_button.pressed.connect(_on_next_ship_pressed)
+	tech_button.pressed.connect(_on_tech_pressed)
 	fleet_menu.ship_selected.connect(select_ship)
 	ship_selection_changed.connect(_refresh_components_panel_if_open)
 	context_menu.background_clicked.connect(_on_context_menu_background_clicked)
@@ -346,8 +355,8 @@ func _valid_components(entry: Dictionary) -> Variant:
 ## exist, and their explored/visited hexes plus every system's remaining
 ## resource deposits — the galaxies themselves regenerate from the seed, so
 ## only the flags and the deposits need saving), the fleet's global resource
-## stores, the active galaxy, the selection and the End Turn idle cycle.
-## Versioned so future layouts can migrate.
+## stores, the researched technologies, the active galaxy, the selection and
+## the End Turn idle cycle. Versioned so future layouts can migrate.
 func _save_dict() -> Dictionary:
 	var gm = $GalaxyManager
 	var galaxy_records := {}
@@ -386,6 +395,7 @@ func _save_dict() -> Dictionary:
 		"active_galaxy_id": gm.active_galaxy_id,
 		"galaxies": galaxy_records,
 		"stores": {"minerals": store_minerals, "radioactives": store_radioactives, "food": store_food, "science": store_science},
+		"researched_techs": _string_list(researched_techs),
 		"ships": ship_records,
 		"selected_ship": ships.find(selected_ship),
 		"focus_ship": ships.find(focus_ship),
@@ -398,6 +408,15 @@ func _string_keyed(components: Dictionary) -> Dictionary:
 	var out := {}
 	for type in components:
 		out[str(type)] = components[type]
+	return out
+
+
+## An array of StringName (or any) items as plain Strings, for the save file
+## (StringName keys and values do not survive JSON).
+func _string_list(items: Array) -> Array:
+	var out: Array = []
+	for item in items:
+		out.append(str(item))
 	return out
 
 
@@ -511,6 +530,12 @@ func _load_save(state: Dictionary) -> void:
 	store_radioactives = int(stores.get("radioactives", 0))
 	store_food = int(stores.get("food", 0))
 	store_science = int(stores.get("science", 0))
+	# The researched technologies (additive: saves from before the tech tree
+	# carry none and start with an empty list, which is correct — nothing could
+	# have been researched yet).
+	researched_techs.clear()
+	for tech_id in state.get("researched_techs", []):
+		researched_techs.append(StringName(str(tech_id)))
 	_update_resource_bar()
 
 
@@ -559,6 +584,13 @@ func select_ship(ship: Ship) -> void:
 ## order.
 func _on_fleet_pressed() -> void:
 	fleet_menu.refresh(ships, selected_ship, $GalaxyManager)
+
+
+## The Tech button (bottom left, above Next Ship): opens the tech tree, listing
+## every technology with its cost, the fleet's current holdings of the cost's
+## resources and a Research button (disabled while researched or unaffordable).
+func _on_tech_pressed() -> void:
+	tech_tree_panel.refresh(self)
 
 
 ## Opens the components screen for the focus ship: one row per installed
@@ -1236,6 +1268,90 @@ func _update_resource_bar() -> void:
 	resource_bar.set_stores(store_minerals, store_radioactives, store_food, store_science)
 
 
+## Researches a technology (the tech tree's Research button): checks the tech's
+## cost against the fleet's global stores, and — only if the fleet can pay —
+## deducts the cost, marks the tech researched (one-time: researching it again
+## is a no-op) and adds its granted component to Ship 1 (id 0), the fleet's
+## flagship. Returns false and changes nothing if the tech is unknown, already
+## researched, or unaffordable. On success it refreshes the status bar, refreshes
+## the tech tree panel if it is open (so the row reads Researched and the
+## holdings drop) and saves the game so the purchase persists immediately.
+func research_tech(tech_id: StringName) -> bool:
+	if researched_techs.has(tech_id):
+		return false
+	var techs: Dictionary = TechTree.techs()
+	if not techs.has(tech_id):
+		push_error("Unknown technology '%s' — nothing researched" % tech_id)
+		return false
+	var tech: Dictionary = techs[tech_id]
+	var cost: Dictionary = tech.get("cost", {})
+	if not _can_afford(cost):
+		print("Cannot research %s: not enough resources" % tech.get("name", tech_id))
+		return false
+	_pay_cost(cost)
+	researched_techs.append(tech_id)
+	# Grant the component to Ship 1. The fleet loader stores StringName keys, so
+	# the grant uses one too (Ship.has_warp_drive() and stat() read either).
+	if not ships.is_empty():
+		var flagship: Ship = ships[0]
+		var grant: StringName = tech.get("grants_component", &"")
+		if grant != &"":
+			flagship.components[grant] = int(flagship.components.get(grant, 0)) + 1
+	_update_resource_bar()
+	# Refresh an open tech tree so the row and the holdings read the new state.
+	# Deferred: the research is usually triggered by the tree's own Research
+	# button, and refreshing synchronously would free that button inside its own
+	# pressed signal.
+	var panel := get_node_or_null("hud_CanvasLayer/TechTreePanel")
+	if panel != null and panel.visible and panel.has_method("refresh"):
+		panel.call_deferred("refresh", self)
+	save_game()
+	print("Researched %s" % tech.get("name", tech_id))
+	return true
+
+
+## Whether the fleet's stores cover every resource in a cost map. A resource
+## with no store reads as 0 held, so a typo in a tech's cost is simply
+## unaffordable rather than free.
+func _can_afford(cost: Dictionary) -> bool:
+	for resource in cost:
+		if _store_amount(String(resource)) < int(cost[resource]):
+			return false
+	return true
+
+
+## Deducts a cost map from the fleet's global stores (assumes _can_afford
+## passed). An unknown resource type is warned about and not deducted.
+func _pay_cost(cost: Dictionary) -> void:
+	for resource in cost:
+		var amount: int = int(cost[resource])
+		match String(resource):
+			"minerals":
+				store_minerals -= amount
+			"radioactives":
+				store_radioactives -= amount
+			"food":
+				store_food -= amount
+			"science":
+				store_science -= amount
+			_:
+				push_warning("Research cost references unknown resource '%s' — not deducted" % resource)
+
+
+## The fleet's current store of one resource type; 0 for a type with no store.
+func _store_amount(type: String) -> int:
+	match type:
+		"minerals":
+			return store_minerals
+		"radioactives":
+			return store_radioactives
+		"food":
+			return store_food
+		"science":
+			return store_science
+	return 0
+
+
 ## The system's deposit of one resource type, returned by reference, or an
 ## empty Dictionary when the system carries no such resource.
 func _resource_deposit(system: Dictionary, type: String) -> Dictionary:
@@ -1346,13 +1462,16 @@ func _on_context_menu_background_clicked(pos: Vector2) -> void:
 	# buttons, so a tap on them never reaches the button itself. Those taps
 	# must not fall through to the tiles behind the buttons either: a tap on
 	# the Fleet button opens the fleet menu, a tap on Next Ship cycles the
-	# selection, a tap on the Menu button opens the main menu, and a tap on
-	# End Turn is ignored.
+	# selection, a tap on the Tech button opens the tech tree, a tap on the Menu
+	# button opens the main menu, and a tap on End Turn is ignored.
 	if fleet_button.get_global_rect().has_point(pos):
 		_on_fleet_pressed()
 		return
 	if next_ship_button.get_global_rect().has_point(pos):
 		_on_next_ship_pressed()
+		return
+	if tech_button.get_global_rect().has_point(pos):
+		_on_tech_pressed()
 		return
 	if menu_button.get_global_rect().has_point(pos):
 		_on_menu_pressed()

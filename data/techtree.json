@@ -1,0 +1,9 @@
+{
+  "technologies": {
+    "warp_drive": {
+      "name": "Warp Drive",
+      "cost": { "science": 250, "radioactives": 100 },
+      "grants_component": "warp_drive"
+    }
+  }
+}
