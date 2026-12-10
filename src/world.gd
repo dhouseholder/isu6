@@ -18,6 +18,7 @@ signal ship_selection_changed
 @onready var settings_menu: Control = $hud_CanvasLayer/SettingsMenu
 @onready var context_menu: Control = $hud_CanvasLayer/ContextMenu
 @onready var components_panel: Control = $hud_CanvasLayer/ComponentsPanel
+@onready var resource_bar: Control = $hud_CanvasLayer/ResourceStatusBar
 
 ## The fleet, in id order. Built in _ready from data/fleet.json (no RNG).
 ## The structures support any number of ships.
@@ -31,6 +32,15 @@ var selected_ship: Ship = null
 var focus_ship: Ship = null
 ## One scene node per ship, in the same order as ships.
 var ship_nodes: Array[Node2D] = []
+
+## The fleet's global resource stores: Minerals, Radioactives and Food
+## collected by harvesters (world._harvest). Uncapped, they start at 0 and
+## show in the top status bar (ResourceStatusBar). Fuel is not stored here —
+## each ship carries its own fuel in its tank. Saved with the game (see
+## _save_dict / _load_save).
+var store_minerals: int = 0
+var store_radioactives: int = 0
+var store_food: int = 0
 
 ## Visual hop duration in seconds. Turn resolution is instant (ship data is
 ## authoritative right away); the ship node then glides to its new hex over
@@ -77,7 +87,10 @@ var fleet_data_path := "res://data/fleet.json"
 
 ## The save format version (see _save_dict / _load_save). Bumped when the
 ## saved layout changes in a way older saves cannot be read back from.
-const SAVE_VERSION := 1
+## Version 2 adds the minerals/radioactives/food deposit lists per galaxy and
+## the fleet's global resource stores; version-1 saves still load (the new
+## fields default: stores at 0, non-fuel deposits as generated).
+const SAVE_VERSION := 2
 
 ## The highest galaxy id a warp can target: warp destinations are drawn from
 ## 0..WARP_MAX_GALAXY_ID, generated on demand (see ensure_galaxy).
@@ -329,14 +342,15 @@ func _valid_components(entry: Dictionary) -> Variant:
 ## name, hex, galaxy, fuel, standing order, hull type, components loadout,
 ## queued warp and WAIT), the galaxy state (seed, count, the galaxies that
 ## exist, and their explored/visited hexes plus every system's remaining
-## fuel deposit — the galaxies themselves regenerate from the seed, so only
-## the flags and the deposits need saving), the active galaxy, the selection
-## and the End Turn idle cycle. Versioned so future layouts can migrate.
+## resource deposits — the galaxies themselves regenerate from the seed, so
+## only the flags and the deposits need saving), the fleet's global resource
+## stores, the active galaxy, the selection and the End Turn idle cycle.
+## Versioned so future layouts can migrate.
 func _save_dict() -> Dictionary:
 	var gm = $GalaxyManager
 	var galaxy_records := {}
 	for galaxy_id in gm.galaxies:
-		var record := {"explored": [], "visited": [], "fuel": []}
+		var record := {"explored": [], "visited": [], "fuel": [], "minerals": [], "radioactives": [], "food": []}
 		var systems: Dictionary = gm.galaxies[galaxy_id]["systems"]
 		for axial in systems:
 			var system: Dictionary = systems[axial]
@@ -344,9 +358,10 @@ func _save_dict() -> Dictionary:
 				record["explored"].append([axial.x, axial.y])
 			if system.visited:
 				record["visited"].append([axial.x, axial.y])
-			var deposit: Dictionary = _fuel_deposit(system)
-			if not deposit.is_empty():
-				record["fuel"].append([axial.x, axial.y, int(deposit.get("amount", 0))])
+			# Every resource deposit the system still holds, by type.
+			for res in system.get("resources", []):
+				if res is Dictionary and record.has(res.get("type", "")):
+					record[res.get("type", "")].append([axial.x, axial.y, int(res.get("amount", 0))])
 		galaxy_records[str(galaxy_id)] = record
 	var ship_records: Array = []
 	for s in ships:
@@ -368,6 +383,7 @@ func _save_dict() -> Dictionary:
 		"galaxy_count": gm.galaxy_count,
 		"active_galaxy_id": gm.active_galaxy_id,
 		"galaxies": galaxy_records,
+		"stores": {"minerals": store_minerals, "radioactives": store_radioactives, "food": store_food},
 		"ships": ship_records,
 		"selected_ship": ships.find(selected_ship),
 		"focus_ship": ships.find(focus_ship),
@@ -402,10 +418,11 @@ func _savegame() -> Node:
 ## Restores a saved state (the SaveGame autoload's loaded_state) into this
 ## world, replacing the fleet _build_fleet() would have created. The galaxies
 ## regenerate from the saved seed and count (the same seed always produces
-## the same galaxies), the explored/visited flags and the remaining fuel
-## deposits are re-applied to the fresh systems, and the fleet, selection,
-## active galaxy and End Turn cycle come back from the save. Called from
-## _ready before the scene's own setup continues.
+## the same galaxies), the explored/visited flags and the remaining resource
+## deposits are re-applied to the fresh systems, the fleet's global resource
+## stores come back, and the fleet, selection, active galaxy and End Turn
+## cycle are restored from the save. Called from _ready before the scene's
+## own setup continues.
 func _load_save(state: Dictionary) -> void:
 	var gm = $GalaxyManager
 	var saved_seed: int = int(state.get("galaxy_seed", gm.galaxy_seed))
@@ -439,14 +456,21 @@ func _load_save(state: Dictionary) -> void:
 				systems[axial].visited = true
 		# Deposits are finite and drain as they are harvested; the regenerated
 		# systems carry the full generated amounts, so the save's remaining
-		# amounts win.
-		for entry in galaxy_records[galaxy_key].get("fuel", []):
-			var axial := Vector2i(int(entry[0]), int(entry[1]))
-			if not systems.has(axial):
-				continue
-			var deposit: Dictionary = _fuel_deposit(systems[axial])
-			if not deposit.is_empty():
-				deposit["amount"] = int(entry[2])
+		# amounts win. Fuel, minerals, radioactives and food each keep their
+		# own list (version-1 saves carry only the fuel list). A saved deposit
+		# the regenerated system does not carry is added, so its amount is
+		# never lost.
+		for type in ["fuel", "minerals", "radioactives", "food"]:
+			for entry in galaxy_records[galaxy_key].get(type, []):
+				var axial := Vector2i(int(entry[0]), int(entry[1]))
+				if not systems.has(axial):
+					continue
+				var system: Dictionary = systems[axial]
+				var deposit: Dictionary = _resource_deposit(system, type)
+				if deposit.is_empty():
+					system.resources.append({"type": type, "amount": int(entry[2])})
+				else:
+					deposit["amount"] = int(entry[2])
 	# The fleet, in save order.
 	ships.clear()
 	ship_nodes.clear()
@@ -478,6 +502,13 @@ func _load_save(state: Dictionary) -> void:
 	var active := int(state.get("active_galaxy_id", 0))
 	if gm.has_galaxy(active):
 		gm.set_active_galaxy(active)
+	# The fleet's global resource stores (version-2 saves; version-1 saves
+	# carry none and start at 0).
+	var stores: Dictionary = state.get("stores", {})
+	store_minerals = int(stores.get("minerals", 0))
+	store_radioactives = int(stores.get("radioactives", 0))
+	store_food = int(stores.get("food", 0))
+	_update_resource_bar()
 
 
 ## One saved loadout: type -> count, with String keys converted back to
@@ -620,11 +651,12 @@ func _execute_turn() -> void:
 	# Queued warps resolve after every standing order: the jump picks its
 	# destination now, so hexes freed by earlier moves are fair game.
 	_resolve_warps()
-	# Fuel harvesting: every harvester-fitted ship standing on a tile whose
-	# system holds a fuel deposit drains part of it into its tank at the end
-	# of the turn. It runs after the moves and warps, so the harvest happens
-	# at each ship's final hex.
-	_harvest_fuel()
+	# Harvesting: every harvester-fitted ship standing on a tile whose system
+	# holds resources drains part of them at the end of the turn — fuel into
+	# its tank, minerals, radioactives and food into the fleet's global stores.
+	# It runs after the moves and warps, so the harvest happens at each ship's
+	# final hex.
+	_harvest()
 	# Fleet sight is the union of every ship's radius; recompute once after
 	# all moves.
 	gm.update_fleet_sight(_fleet_centers())
@@ -1086,47 +1118,82 @@ func _spend_move_fuel(ship: Ship, tiles: int) -> void:
 	ship.fuel = maxi(0, ship.fuel - ship.fuel_per_tile() * tiles)
 
 
-## Fuel harvesting, at the end of every turn (after the moves and warps have
+## The resource types a harvester collects, in a fixed order: fuel into the
+## ship's tank, the rest into the fleet's global stores.
+const HARVEST_TYPES := ["fuel", "minerals", "radioactives", "food"]
+
+
+## Harvesting, at the end of every turn (after the moves and warps have
 ## resolved, so a ship harvests at its final hex): every ship fitted with a
-## fuel harvester standing on a tile whose system holds a fuel deposit
-## collects min(its FUEL_PER_TURN sum (fuel_harvester 10), the deposit, the
-## tank's free space) into its tank, and the system loses exactly what was
-## collected — the deposit is a finite stock: a partial deposit yields a
-## partial fill, a full tank collects nothing, and a depleted deposit (0)
-## yields nothing more. The system info panel shows the deposit's remaining
-## amount, refreshed here when it displays the harvested system. The harvest
-## is deterministic, like the rest of the fuel chain.
-func _harvest_fuel() -> void:
+## harvester standing on a tile whose system holds resources collects up to
+## its HARVEST_PER_TURN sum (harvester 10) of each resource type present —
+## fuel into its tank (clamped by the tank's free space), minerals,
+## radioactives and food into the fleet's global stores (uncapped). The
+## system loses exactly what was collected — the deposits are finite stocks:
+## a partial deposit yields a partial fill, a full tank collects no more
+## fuel, and a depleted deposit (0) yields nothing more. The system info
+## panel shows the deposits' remaining amounts, refreshed here when it
+## displays the harvested system. The harvest is deterministic, like the rest
+## of the resource chain.
+func _harvest() -> void:
 	var gm = $GalaxyManager
 	for ship in ships:
-		var rate: int = ship.fuel_harvest_per_turn()
+		var rate: int = ship.harvest_per_turn()
 		if rate <= 0:
 			continue
 		var system = gm.get_system_at(ship.hex, ship.galaxy_id)
 		if system == null:
 			continue
-		var deposit: Dictionary = _fuel_deposit(system)
-		if deposit.is_empty():
-			continue
-		var available: int = int(deposit.get("amount", 0))
-		if available <= 0:
-			continue
-		var taken: int = mini(rate, mini(available, ship.fuel_capacity() - ship.fuel))
-		if taken <= 0:
-			continue
-		deposit["amount"] = available - taken
-		ship.fuel += taken
-		print("%s harvested %d fuel at %s" % [ship.name, taken, ship.hex])
-		# The panel holds the system by reference; refresh it when it shows
-		# this one, so its resources line reads the new deposit amount.
-		$hud_CanvasLayer/SystemInfoPanel.refresh_if_showing(system)
+		var harvested := false
+		for type in HARVEST_TYPES:
+			var deposit: Dictionary = _resource_deposit(system, type)
+			if deposit.is_empty():
+				continue
+			var available: int = int(deposit.get("amount", 0))
+			if available <= 0:
+				continue
+			# The take is capped by the deposit; fuel is capped further by
+			# the tank's free space, the global stores are uncapped.
+			var taken: int = mini(rate, available)
+			if type == "fuel":
+				taken = mini(taken, ship.fuel_capacity() - ship.fuel)
+			if taken <= 0:
+				continue
+			deposit["amount"] = available - taken
+			if type == "fuel":
+				ship.fuel += taken
+			else:
+				_add_to_store(type, taken)
+			harvested = true
+			print("%s harvested %d %s at %s" % [ship.name, taken, type, ship.hex])
+		if harvested:
+			# The panel holds the system by reference; refresh it when it
+			# shows this one, so its resources line reads the new amounts.
+			$hud_CanvasLayer/SystemInfoPanel.refresh_if_showing(system)
+	_update_resource_bar()
 
 
-## The system's fuel resource — its deposit — returned by reference, or an
-## empty Dictionary when the system carries no fuel resource.
-func _fuel_deposit(system: Dictionary) -> Dictionary:
+## Adds a harvested amount to the fleet's global store for one resource type.
+func _add_to_store(type: String, amount: int) -> void:
+	match type:
+		"minerals":
+			store_minerals += amount
+		"radioactives":
+			store_radioactives += amount
+		"food":
+			store_food += amount
+
+
+## Pushes the fleet's global stores into the top status bar.
+func _update_resource_bar() -> void:
+	resource_bar.set_stores(store_minerals, store_radioactives, store_food)
+
+
+## The system's deposit of one resource type, returned by reference, or an
+## empty Dictionary when the system carries no such resource.
+func _resource_deposit(system: Dictionary, type: String) -> Dictionary:
 	for res in system.get("resources", []):
-		if res is Dictionary and res.get("type", "") == "fuel":
+		if res is Dictionary and res.get("type", "") == type:
 			return res
 	return {}
 

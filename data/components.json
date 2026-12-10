@@ -6,6 +6,6 @@
     "warp_drive": { "WARP": 1 },
     "capital_ship_fuel_tank": { "FUEL_CAPACITY": 200 },
     "scout_fuel_tank": { "FUEL_CAPACITY": 30 },
-    "fuel_harvester": { "FUEL_PER_TURN": 10 }
+    "harvester": { "HARVEST_PER_TURN": 10 }
   }
 }

@@ -99,9 +99,11 @@ func _tests(update_golden: bool) -> Array:
 		["cells_in_radius order and count", _test_cells_in_radius],
 		["galaxy shape", _test_galaxy_shape],
 		["system schema", _test_system_schema],
-		["non-star systems: nebula fuel, asteroid fields blank", _test_non_star_systems],
+		["non-star systems: nebula fuel, asteroid deposits, empty space blank", _test_non_star_systems],
 		["nebulae: always exactly one fuel deposit, 20-100", _test_nebula_fuel],
+		["asteroid fields: minerals always 100-200, radioactives half the time 50-150", _test_asteroid_resources],
 		["star system contents", _test_star_systems],
+		["star systems: each of the four resources at half chance", _test_star_system_resources],
 		["planets: counts by star class, sizes uniform, types by size", _test_planet_distribution],
 		["star classes: 50% dwarfs, 25% yellow/orange, 25% giants", _test_star_class_distribution],
 		["galaxy is 95% empty, mix kept", _test_type_distribution],
@@ -139,7 +141,7 @@ func _tests(update_golden: bool) -> Array:
 		["save: the fleet, galaxies, fog and selection round-trip", _test_save_round_trip],
 		["save: a queued warp survives the round trip", _test_save_warp_round_trip],
 		["save: a WAIT order survives the round trip", _test_save_wait_round_trip],
-		["save: a drained fuel deposit survives the round trip", _test_save_fuel_deposit_round_trip],
+		["save: drained resource deposits and the stores survive the round trip", _test_save_resource_deposits_round_trip],
 		["title: Exit, New Game and Continue; Continue is disabled without a save", _test_title_continue_buttons],
 		["save: the in-game menu's Exit Game button saves and quits", _test_exit_game_saves],
 		["world: sfx play on on-screen moves and warp animations", _test_sfx],
@@ -152,7 +154,8 @@ func _tests(update_golden: bool) -> Array:
 		["world: start and moves mark hexes visited", _test_world_marks_visited],
 		["world: open panel updates when its hex is visited", _test_panel_updates_on_visit],
 		["world: fuel costs are fixed per tile and deterministic", _test_fuel_costs_are_fixed],
-		["fuel: a harvester drains the deposit into its tank, stopping at 0", _test_fuel_harvester],
+		["harvest: a harvester collects fuel, minerals, radioactives and food, draining the deposits", _test_harvester],
+		["ui: the resource status bar shows the fleet's stores across the top", _test_resource_status_bar],
 		["sight: radius 3 is visible, the rest unseen", _test_sight_initial],
 		["sight: hexes left behind stay seen", _test_sight_remembers],
 		["sight: a move reveals the discs swept along its path", _test_sight_swept_along_path],
@@ -320,6 +323,25 @@ func _test_non_star_systems() -> void:
 				and s.resources[0].keys().size() == 2 and s.resources[0].type == "fuel" \
 				and s.resources[0].amount >= Gen.NEBULA_FUEL_MIN \
 				and s.resources[0].amount <= Gen.NEBULA_FUEL_MAX
+		elif s.type == Gen.SystemType.ASTEROID_FIELD:
+			# Asteroid fields always hold minerals (100-200), and may hold
+			# radioactives (50-150); nothing else.
+			var has_minerals := false
+			for res in s.resources:
+				if not (res.keys().size() == 2):
+					ok = false
+					break
+				if res.type == "minerals":
+					has_minerals = true
+					ok = ok and res.amount >= Gen.ASTEROID_MINERAL_MIN \
+						and res.amount <= Gen.ASTEROID_MINERAL_MAX
+				elif res.type == "radioactives":
+					ok = ok and res.amount >= Gen.ASTEROID_RADIOACTIVE_MIN \
+						and res.amount <= Gen.ASTEROID_RADIOACTIVE_MAX
+				else:
+					ok = false
+					break
+			ok = ok and has_minerals
 		else:
 			ok = ok and s.resources.is_empty()
 		if not _check(ok, "%s non-star system has content: %s" % [pos, s]):
@@ -328,7 +350,7 @@ func _test_non_star_systems() -> void:
 
 ## Nebulae are fuel reservoirs: over many seeds every nebula holds exactly one
 ## fuel deposit rolled uniformly between 20 and 100 (both ends of the range
-## show up across enough nebulae), and asteroid fields stay resource-free.
+## show up across enough nebulae).
 func _test_nebula_fuel() -> void:
 	var nebulae := 0
 	var min_amount := 10000
@@ -350,13 +372,64 @@ func _test_nebula_fuel() -> void:
 					return
 				min_amount = mini(min_amount, amount)
 				max_amount = maxi(max_amount, amount)
-			elif s.type == Gen.SystemType.ASTEROID_FIELD:
-				if not _check(s.resources.is_empty(), "%s: asteroid field carries resources %s" % [pos, s.resources]):
-					return
 	_check(nebulae > 0, "no nebulae generated at all")
 	_check(min_amount <= Gen.NEBULA_FUEL_MIN + 5 and max_amount >= Gen.NEBULA_FUEL_MAX - 5,
 		"%d nebulae span %d..%d, expected the range to reach both ends of %d..%d" % [
 			nebulae, min_amount, max_amount, Gen.NEBULA_FUEL_MIN, Gen.NEBULA_FUEL_MAX])
+
+
+## Asteroid fields are mineral-rich: over many seeds every field holds exactly
+## one minerals deposit (100-200, both ends showing up across enough fields),
+## about half of them also hold a radioactives deposit (50-150), and nothing
+## else. Loose bounds; the golden test pins the exact output.
+func _test_asteroid_resources() -> void:
+	var fields := 0
+	var with_radioactives := 0
+	var min_minerals := 10000
+	var max_minerals := -1
+	var min_radioactive := 10000
+	var max_radioactive := -1
+	var seeds := 40
+	for i in seeds:
+		var systems: Dictionary = _make_galaxy(100 + i)["systems"]
+		for pos in systems:
+			var s: Dictionary = systems[pos]
+			if s.type != Gen.SystemType.ASTEROID_FIELD:
+				continue
+			fields += 1
+			if not _check(s.resources.size() >= 1 and s.resources.size() <= 2,
+					"%s: asteroid field resources %s, expected minerals plus an optional radioactives deposit" % [pos, s.resources]):
+				return
+			if s.resources[0].type != "minerals":
+				_check(false, "%s: asteroid field's first resource is %s, expected minerals" % [pos, s.resources[0].type])
+				return
+			var minerals: int = s.resources[0].amount
+			if not _check(minerals >= Gen.ASTEROID_MINERAL_MIN and minerals <= Gen.ASTEROID_MINERAL_MAX,
+					"%s: asteroid minerals %d outside %d..%d" % [pos, minerals, Gen.ASTEROID_MINERAL_MIN, Gen.ASTEROID_MINERAL_MAX]):
+				return
+			min_minerals = mini(min_minerals, minerals)
+			max_minerals = maxi(max_minerals, minerals)
+			if s.resources.size() == 2:
+				with_radioactives += 1
+				if s.resources[1].type != "radioactives":
+					_check(false, "%s: asteroid field's second resource is %s, expected radioactives" % [pos, s.resources[1].type])
+					return
+				var radioactive: int = s.resources[1].amount
+				if not _check(radioactive >= Gen.ASTEROID_RADIOACTIVE_MIN and radioactive <= Gen.ASTEROID_RADIOACTIVE_MAX,
+						"%s: asteroid radioactives %d outside %d..%d" % [pos, radioactive, Gen.ASTEROID_RADIOACTIVE_MIN, Gen.ASTEROID_RADIOACTIVE_MAX]):
+					return
+				min_radioactive = mini(min_radioactive, radioactive)
+				max_radioactive = maxi(max_radioactive, radioactive)
+	_check(fields > 0, "no asteroid fields generated at all")
+	_check(with_radioactives > 0, "no asteroid field held radioactives in %d fields" % fields)
+	var radio_share: float = float(with_radioactives) / float(fields)
+	_check(radio_share > 0.35 and radio_share < 0.65, "radioactives share %.3f, expected about 0.5" % radio_share)
+	_check(min_minerals <= Gen.ASTEROID_MINERAL_MIN + 5 and max_minerals >= Gen.ASTEROID_MINERAL_MAX - 5,
+		"%d fields span minerals %d..%d, expected the range to reach both ends of %d..%d" % [
+			fields, min_minerals, max_minerals, Gen.ASTEROID_MINERAL_MIN, Gen.ASTEROID_MINERAL_MAX])
+	_check(min_radioactive <= Gen.ASTEROID_RADIOACTIVE_MIN + 5 and max_radioactive >= Gen.ASTEROID_RADIOACTIVE_MAX - 5,
+		"%d fields span radioactives %d..%d, expected the range to reach both ends of %d..%d" % [
+			with_radioactives, min_radioactive, max_radioactive, Gen.ASTEROID_RADIOACTIVE_MIN, Gen.ASTEROID_RADIOACTIVE_MAX])
 
 
 func _test_star_systems() -> void:
@@ -386,17 +459,66 @@ func _test_star_systems() -> void:
 			if not _check(p.type in allowed, "%s planet %s cannot be %s" % [pos,
 					Gen.PlanetSize.keys()[p.size], Gen.PlanetType.keys()[p.type]]):
 				return
-		# Resources are fuel-only now.
+		# Resources: fuel, minerals, radioactives and food, each at most
+		# once, within its own range (the half chances are pinned by
+		# _test_star_system_resources).
 		var seen := []
 		for res in s.resources:
-			if not _check(res.keys().size() == 2 and res.type == "fuel", "%s bad resource %s" % [pos, res]):
+			if not _check(res.keys().size() == 2 and res.type in ["fuel", "minerals", "radioactives", "food"], "%s bad resource %s" % [pos, res]):
 				return
-			if not _check(res.amount >= 5 and res.amount <= 20, "%s fuel amount %s outside 5..20" % [pos, res.amount]):
+			var lo: int
+			var hi: int
+			match res.type:
+				"fuel":
+					lo = Gen.SYSTEM_FUEL_MIN
+					hi = Gen.SYSTEM_FUEL_MAX
+				"minerals":
+					lo = Gen.SYSTEM_MINERAL_MIN
+					hi = Gen.SYSTEM_MINERAL_MAX
+				"radioactives":
+					lo = Gen.SYSTEM_RADIOACTIVE_MIN
+					hi = Gen.SYSTEM_RADIOACTIVE_MAX
+				_:
+					lo = Gen.SYSTEM_FOOD_MIN
+					hi = Gen.SYSTEM_FOOD_MAX
+			if not _check(res.amount >= lo and res.amount <= hi, "%s %s amount %s outside %d..%d" % [pos, res.type, res.amount, lo, hi]):
 				return
 			if not _check(not (res.type in seen), "%s duplicate resource %s" % [pos, res.type]):
 				return
 			seen.append(res.type)
 	_check(stars > 0, "no star systems generated at all")
+
+
+## Star system deposits: over many seeds each of fuel, minerals, radioactives
+## and food shows up on about half of all star systems (every type shows up),
+## and no system ever carries two of the same type. Loose bounds; the golden
+## test pins the exact output.
+func _test_star_system_resources() -> void:
+	var type_counts := {"fuel": 0, "minerals": 0, "radioactives": 0, "food": 0}
+	var stars := 0
+	var seeds := 40
+	for i in seeds:
+		var systems: Dictionary = _make_galaxy(100 + i)["systems"]
+		for pos in systems:
+			var s: Dictionary = systems[pos]
+			if s.type != Gen.SystemType.STAR_SYSTEM:
+				continue
+			stars += 1
+			var seen := []
+			for res in s.resources:
+				if not (res.type in type_counts):
+					_check(false, "%s: star system carries unknown resource %s" % [pos, res.type])
+					return
+				if res.type in seen:
+					_check(false, "%s: star system carries %s twice" % [pos, res.type])
+					return
+				seen.append(res.type)
+				type_counts[res.type] += 1
+	_check(stars > 0, "no star systems generated at all")
+	for type in type_counts:
+		var share: float = float(type_counts[type]) / float(stars)
+		_check(type_counts[type] > 0, "no star system held %s in %d systems" % [type, stars])
+		_check(share > 0.4 and share < 0.6, "%s share %.3f, expected about 0.5" % [type, share])
 
 
 func _test_planet_distribution() -> void:
@@ -1719,8 +1841,9 @@ func _test_game_menu() -> void:
 
 func _test_menu_button_layout() -> void:
 	# The Menu button matches the Fleet/Next Ship buttons (240x120) and sits
-	# 20px from the top-right corner; the system info panel opens below it,
-	# clear of the button (the panel used to own that whole corner).
+	# 20px below the resource status bar, in the top-right corner; the system
+	# info panel opens below it, clear of the button (the panel used to own
+	# that whole corner).
 	var world: Node = await _make_world()
 	var menu_button: Button = world.get_node("hud_CanvasLayer/MenuButton")
 	var fleet_button: Button = world.get_node("hud_CanvasLayer/FleetButton")
@@ -1731,8 +1854,8 @@ func _test_menu_button_layout() -> void:
 			"the Menu button %s differs from Fleet %s / Next Ship %s" % [menu_button.size, fleet_button.size, next_ship_button.size])
 	var menu_rect := menu_button.get_global_rect()
 	var vp_size: Vector2 = menu_button.get_viewport().get_visible_rect().size
-	_check(menu_rect.position.y == 20.0 and menu_rect.position.x == vp_size.x - 260.0,
-			"the Menu button is at %s, expected the top-right corner (x %s, y 20) on a %s wide viewport" % [menu_rect.position, vp_size.x - 260.0, vp_size.x])
+	_check(menu_rect.position.y == 84.0 and menu_rect.position.x == vp_size.x - 260.0,
+			"the Menu button is at %s, expected 20px below the status bar (x %s, y 84) on a %s wide viewport" % [menu_rect.position, vp_size.x - 260.0, vp_size.x])
 
 	# Open the system panel on a hex in sight: it must clear the button.
 	var edge := HexCoords.axial_to_tile(HexCoords.tile_to_axial(world.current_hex) + Vector2i(0, 3))
@@ -1918,7 +2041,7 @@ func _test_save_at_end_of_turn() -> void:
 		world.queue_free()
 		await process_frame
 		return
-	_check(int(parsed["version"]) == 1, "save version is %s, expected 1" % [parsed.get("version")])
+	_check(int(parsed["version"]) == 2, "save version is %s, expected 2" % [parsed.get("version")])
 	_check(int(parsed["galaxy_seed"]) == 42 and int(parsed["galaxy_count"]) == 2,
 			"saved galaxy seed/count %s/%s, expected 42/2" % [parsed.get("galaxy_seed"), parsed.get("galaxy_count")])
 	_check(parsed["galaxies"].has("0") and parsed["galaxies"].has("1"), "both galaxies should be saved")
@@ -2059,30 +2182,41 @@ func _test_save_wait_round_trip() -> void:
 	await process_frame
 
 
-## A harvested fuel deposit survives the round trip: the galaxies regenerate
+## Harvested resource deposits survive the round trip: the galaxies regenerate
 ## from the seed with their full generated amounts, so the save carries every
-## system's remaining deposit and the loaded world harvests from the drained
-## amount, not the generated one.
-func _test_save_fuel_deposit_round_trip() -> void:
+## system's remaining deposits and the fleet's global stores, and the loaded
+## world harvests from the drained amounts, not the generated ones.
+func _test_save_resource_deposits_round_trip() -> void:
 	var savegame: Variant = _savegame()
 	var world: Node = await _make_world()
 	var gm = world.get_node("GalaxyManager")
 	var fuel_tile := _find_fuel_tile(gm.galaxies[0]["systems"])
-	var deposit: Dictionary = _fuel_resource_of(gm.get_system_at(fuel_tile, 0))
-	if not _check(fuel_tile != Vector2i.MIN and not deposit.is_empty(), "fixture: the galaxy should hold a fuel tile with a fuel resource"):
+	if not _check(fuel_tile != Vector2i.MIN, "fixture: the galaxy should hold a fuel tile"):
 		world.queue_free()
 		await process_frame
 		return
-	deposit["amount"] = 12
+	# Pin every deposit the harvester collects on the tile to a known amount.
+	var system: Dictionary = gm.get_system_at(fuel_tile, 0)
+	system.resources = [
+		{"type": "fuel", "amount": 12},
+		{"type": "minerals", "amount": 12},
+		{"type": "radioactives", "amount": 12},
+		{"type": "food", "amount": 12},
+	]
 	var ship1: Ship = world.ships[0]
 	ship1.hex = fuel_tile
 	ship1.fuel = 50
-	# The end of the turn auto-saves: ship 1 collects 10 (deposit 12 → 2) and
-	# the save goes out with the drained deposit.
+	# The end of the turn auto-saves: ship 1 collects 10 of each (deposits
+	# 12 → 2, stores 0 → 10) and the save goes out with the drained deposits
+	# and the stores.
 	world._on_end_turn_pressed()
 	await process_frame
 	_check(ship1.fuel == 60, "the harvest should fill to 60: %d" % ship1.fuel)
-	_check(int(deposit["amount"]) == 2, "the deposit should drain to 2: %s" % str(deposit["amount"]))
+	for type in ["fuel", "minerals", "radioactives", "food"]:
+		var deposit: Dictionary = _resource_of(system, type)
+		_check(int(deposit.get("amount", -1)) == 2, "the %s deposit should drain to 2: %s" % [type, str(deposit.get("amount"))])
+	_check(world.store_minerals == 10 and world.store_radioactives == 10 and world.store_food == 10,
+			"the stores should be 10/10/10 after one harvest: %d/%d/%d" % [world.store_minerals, world.store_radioactives, world.store_food])
 	world.queue_free()
 	await process_frame
 
@@ -2094,13 +2228,23 @@ func _test_save_fuel_deposit_round_trip() -> void:
 		await process_frame
 		return
 	_check(world2.ships[0].fuel == 60, "the loaded fuel should be 60: %d" % world2.ships[0].fuel)
-	var deposit2: Dictionary = _fuel_resource_of(gm2.get_system_at(fuel_tile, 0))
-	_check(int(deposit2["amount"]) == 2, "the loaded deposit should be the drained 2, not the generated amount: %s" % str(deposit2["amount"]))
-	# Harvesting again takes only what is left: +2, deposit empty.
+	_check(world2.store_minerals == 10 and world2.store_radioactives == 10 and world2.store_food == 10,
+			"the loaded stores should be 10/10/10: %d/%d/%d" % [world2.store_minerals, world2.store_radioactives, world2.store_food])
+	var system2: Dictionary = gm2.get_system_at(fuel_tile, 0)
+	for type in ["fuel", "minerals", "radioactives", "food"]:
+		var deposit2: Dictionary = _resource_of(system2, type)
+		_check(int(deposit2.get("amount", -1)) == 2,
+				"the loaded %s deposit should be the drained 2, not the generated amount: %s" % [type, str(deposit2.get("amount"))])
+	# Harvesting again takes only what is left: +2 fuel, +2 to each store,
+	# every deposit empty.
 	world2._on_end_turn_pressed()
 	await process_frame
 	_check(world2.ships[0].fuel == 62, "the loaded harvest should take only the 2 left: %d, expected 62" % world2.ships[0].fuel)
-	_check(int(deposit2["amount"]) == 0, "the deposit should be empty: %s" % str(deposit2["amount"]))
+	_check(world2.store_minerals == 12 and world2.store_radioactives == 12 and world2.store_food == 12,
+			"the loaded stores should take only the 2 left each: %d/%d/%d, expected 12/12/12" % [world2.store_minerals, world2.store_radioactives, world2.store_food])
+	for type in ["fuel", "minerals", "radioactives", "food"]:
+		var deposit3: Dictionary = _resource_of(system2, type)
+		_check(int(deposit3.get("amount", -1)) == 0, "the %s deposit should be empty: %s" % [type, str(deposit3.get("amount"))])
 	world2.queue_free()
 	await process_frame
 
@@ -2265,7 +2409,7 @@ const STAR_SYSTEM_FIXTURE := {
 		{"size": GalaxyGenerator.PlanetSize.MEDIUM, "type": GalaxyGenerator.PlanetType.OCEAN},
 		{"size": GalaxyGenerator.PlanetSize.HUGE, "type": GalaxyGenerator.PlanetType.GAS},
 	],
-	"resources": [{"type": "fuel", "amount": 7}],
+	"resources": [{"type": "fuel", "amount": 7}, {"type": "minerals", "amount": 55}, {"type": "radioactives", "amount": 30}, {"type": "food", "amount": 80}],
 	"danger_level": 3,
 	"explored": false,
 	"visited": false,
@@ -2289,7 +2433,7 @@ func _test_panel_star_and_non_star() -> void:
 	_check(panel.details.visible, "details hidden for a star system")
 	_check(panel.planet_label.text == "Planets: 2", "planet '%s'" % panel.planet_label.text)
 	_check(panel.danger_label.text == "Danger: 3 / 5", "danger '%s'" % panel.danger_label.text)
-	_check(panel.resources_label.text == "Resources: Fuel 7", "resources '%s'" % panel.resources_label.text)
+	_check(panel.resources_label.text == "Resources: Fuel 7, Minerals 55, Radioactives 30, Food 80", "resources '%s'" % panel.resources_label.text)
 	_check(panel.status_label.text == "Unexplored, not visited", "status '%s'" % panel.status_label.text)
 	_check(panel.format_resources([]) == "None", "empty resources should read None")
 	# A drained deposit still shows, at 0 — the panel reports what exists.
@@ -2313,13 +2457,15 @@ func _test_panel_star_and_non_star() -> void:
 	_check(panel.status_label.text == "Explored, not visited", "status '%s'" % panel.status_label.text)
 	_check(panel.system == nebula, "panel.system not updated")
 
-	# An asteroid field carries no resources and shows neither line.
+	# An asteroid field carries its deposits and shows the resources line,
+	# but neither the planet nor the danger line.
 	var asteroid := {"position": Vector2i(2, 2), "type": GalaxyGenerator.SystemType.ASTEROID_FIELD, "name": "",
-		"planets": [], "resources": [], "danger_level": 0,
-		"explored": false, "visited": false}
+		"planets": [], "resources": [{"type": "minerals", "amount": 150}, {"type": "radioactives", "amount": 90}],
+		"danger_level": 0, "explored": false, "visited": false}
 	panel.show_system(asteroid)
-	_check(not panel.details.visible and not panel.resources_label.visible,
-		"an asteroid field should hide the details and resources lines")
+	_check(not panel.details.visible, "an asteroid field should hide the details line")
+	_check(panel.resources_label.visible, "an asteroid field's deposits should show")
+	_check(panel.resources_label.text == "Resources: Minerals 150, Radioactives 90", "asteroid resources '%s'" % panel.resources_label.text)
 	panel.queue_free()
 	await process_frame
 
@@ -2481,73 +2627,112 @@ func _test_fuel_costs_are_fixed() -> void:
 	_check(a == other, "seeds %d and %d gave different fuel: %s vs %s" % [GALAXY_SEED, GALAXY_SEED + 1, a, other])
 
 
-## The fuel harvester: a ship fitted with one and standing on a tile whose
-## system holds a fuel deposit collects min(FUEL_PER_TURN (10), the deposit,
-## the tank's free space) at the end of every turn, and the system loses
-## exactly what was collected — a deposit at 0 yields nothing. A ship
-## without a harvester collects nothing on the same tile.
-func _test_fuel_harvester() -> void:
+## The harvester: a ship fitted with one and standing on a tile whose system
+## holds resources collects up to its HARVEST_PER_TURN (10) of each resource
+## type present at the end of every turn — fuel into its tank, clamped by the
+## tank's free space; minerals, radioactives and food into the fleet's global
+## stores, uncapped — and the system loses exactly what was collected: a
+## partial deposit yields a partial take, a full tank collects no more fuel,
+## and a deposit at 0 yields nothing. A ship without a harvester collects
+## nothing on the same tile.
+func _test_harvester() -> void:
 	Catalog.reset_cache()
 	var world: Node = await _make_world()
 	var gm = world.get_node("GalaxyManager")
-	# The shipped loadouts: ship 1 carries a fuel harvester, ship 2 does not.
-	_check(world.ships[0].fuel_harvest_per_turn() == 10, "ship 1 should harvest 10/turn, got %d" % world.ships[0].fuel_harvest_per_turn())
-	_check(world.ships[1].fuel_harvest_per_turn() == 0, "ship 2 should harvest nothing, got %d" % world.ships[1].fuel_harvest_per_turn())
+	# The shipped loadouts: ship 1 carries a harvester, ship 2 does not.
+	_check(world.ships[0].harvest_per_turn() == 10, "ship 1 should harvest 10/turn, got %d" % world.ships[0].harvest_per_turn())
+	_check(world.ships[1].harvest_per_turn() == 0, "ship 2 should harvest nothing, got %d" % world.ships[1].harvest_per_turn())
+	# The global stores start at 0.
+	_check(world.store_minerals == 0 and world.store_radioactives == 0 and world.store_food == 0,
+			"the stores should start at 0: %d/%d/%d" % [world.store_minerals, world.store_radioactives, world.store_food])
 
-	# A fuel-bearing tile in the home galaxy (seed 42 — a star system or a
-	# nebula, both hold deposits), looked up rather than pinned so a
-	# regenerated galaxy cannot break the fixture; its deposit is pinned to a
+	# A tile in the home galaxy (seed 42 — a star system or a nebula, both
+	# hold a fuel deposit), looked up rather than pinned so a regenerated
+	# galaxy cannot break the fixture; every deposit it carries is pinned to a
 	# known amount so the depletion arithmetic is exact.
 	var fuel_tile_0 := _find_fuel_tile(gm.galaxies[0]["systems"])
-	var deposit: Dictionary = _fuel_resource_of(gm.get_system_at(fuel_tile_0, 0))
-	if not _check(fuel_tile_0 != Vector2i.MIN and not deposit.is_empty(), "fixture: the galaxy should hold a fuel tile with a fuel resource"):
+	if not _check(fuel_tile_0 != Vector2i.MIN, "fixture: the galaxy should hold a fuel tile"):
 		world.queue_free()
 		await process_frame
 		return
-	deposit["amount"] = 100
+	var system: Dictionary = gm.get_system_at(fuel_tile_0, 0)
+	system.resources = [
+		{"type": "fuel", "amount": 100},
+		{"type": "minerals", "amount": 100},
+		{"type": "radioactives", "amount": 100},
+		{"type": "food", "amount": 100},
+	]
+	var bar_minerals: Label = world.get_node("hud_CanvasLayer/ResourceStatusBar/Margin/Row/MineralsLabel")
+	var bar_radioactives: Label = world.get_node("hud_CanvasLayer/ResourceStatusBar/Margin/Row/RadioactivesLabel")
+	var bar_food: Label = world.get_node("hud_CanvasLayer/ResourceStatusBar/Margin/Row/FoodLabel")
 
-	# Ship 1 (harvester x1) stands on the galaxy-0 fuel tile with a damaged
-	# tank: two ended turns collect 10 each — the harvest is per turn, at the
-	# ship's hex, with no order involved — and the deposit loses what was
-	# collected: 100 → 90 → 80.
+	# Ship 1 (harvester x1) stands on the tile with a damaged tank: two ended
+	# turns collect 10 of each resource — the harvest is per turn, at the
+	# ship's hex, with no order involved — and the deposits lose what was
+	# collected: 100 → 90 → 80, while the stores climb 10 → 20.
 	var ship1: Ship = world.ships[0]
 	ship1.hex = fuel_tile_0
 	ship1.fuel = 100
 	world._on_end_turn_pressed()
 	await process_frame
-	_check(ship1.fuel == 110, "after one turn on a fuel tile: %d, expected 110" % ship1.fuel)
-	_check(int(deposit["amount"]) == 90, "the deposit should drop to 90 after one harvest: %s" % str(deposit["amount"]))
+	_check(ship1.fuel == 110, "after one turn on a resource tile: %d, expected 110" % ship1.fuel)
+	for type in ["fuel", "minerals", "radioactives", "food"]:
+		_check(int(_resource_of(system, type).get("amount", -1)) == 90,
+				"the %s deposit should drop to 90 after one harvest: %s" % [type, str(_resource_of(system, type).get("amount"))])
+	_check(world.store_minerals == 10 and world.store_radioactives == 10 and world.store_food == 10,
+			"the stores should be 10/10/10 after one harvest: %d/%d/%d" % [world.store_minerals, world.store_radioactives, world.store_food])
 	world._on_end_turn_pressed()
 	await process_frame
-	_check(ship1.fuel == 120, "after two turns on a fuel tile: %d, expected 120" % ship1.fuel)
-	_check(int(deposit["amount"]) == 80, "the deposit should drop to 80 after two harvests: %s" % str(deposit["amount"]))
+	_check(ship1.fuel == 120, "after two turns on a resource tile: %d, expected 120" % ship1.fuel)
+	for type in ["fuel", "minerals", "radioactives", "food"]:
+		_check(int(_resource_of(system, type).get("amount", -1)) == 80,
+				"the %s deposit should drop to 80 after two harvests: %s" % [type, str(_resource_of(system, type).get("amount"))])
+	_check(world.store_minerals == 20 and world.store_radioactives == 20 and world.store_food == 20,
+			"the stores should be 20/20/20 after two harvests: %d/%d/%d" % [world.store_minerals, world.store_radioactives, world.store_food])
+	# The status bar follows the harvest.
+	_check(bar_minerals.text == "Minerals: 20" and bar_radioactives.text == "Radioactives: 20" and bar_food.text == "Food: 20",
+			"the status bar should follow the stores: '%s' / '%s' / '%s'" % [bar_minerals.text, bar_radioactives.text, bar_food.text])
 
 	# The tank clamps at its capacity: 195 + 10 fills to 200, never past, and
-	# only the 5 actually collected leave the deposit.
+	# only the 5 actually collected leave the fuel deposit — the uncapped
+	# stores still take their full 10.
 	ship1.fuel = 195
 	world._on_end_turn_pressed()
 	await process_frame
 	_check(ship1.fuel == 200, "the harvest should clamp to capacity: %d, expected 200" % ship1.fuel)
-	_check(int(deposit["amount"]) == 75, "the deposit should drop by the 5 collected: %s" % str(deposit["amount"]))
+	_check(int(_resource_of(system, "fuel").get("amount", -1)) == 75,
+			"the fuel deposit should drop by the 5 collected: %s" % str(_resource_of(system, "fuel").get("amount")))
+	_check(world.store_minerals == 30 and world.store_radioactives == 30 and world.store_food == 30,
+			"the uncapped stores should keep filling: %d/%d/%d, expected 30/30/30" % [world.store_minerals, world.store_radioactives, world.store_food])
 
-	# A full tank collects nothing, so the deposit stays untouched.
-	deposit["amount"] = 50
+	# A full tank collects no more fuel, so the fuel deposit stays untouched —
+	# but the uncapped stores keep filling.
 	world._on_end_turn_pressed()
 	await process_frame
-	_check(int(deposit["amount"]) == 50, "a full tank should not drain the deposit: %s" % str(deposit["amount"]))
+	_check(int(_resource_of(system, "fuel").get("amount", -1)) == 75,
+			"a full tank should not drain the fuel deposit: %s" % str(_resource_of(system, "fuel").get("amount")))
+	_check(world.store_minerals == 40 and world.store_radioactives == 40 and world.store_food == 40,
+			"the stores should keep filling: %d/%d/%d, expected 40/40/40" % [world.store_minerals, world.store_radioactives, world.store_food])
 
-	# A deposit smaller than the rate yields a partial fill: 3 left of 10.
-	deposit["amount"] = 3
-	ship1.fuel = 100
+	# A deposit smaller than the rate yields a partial take: 3 left of food.
+	# The other deposits are emptied so this isolates the partial take.
+	var fuel_dep: Dictionary = _resource_of(system, "fuel")
+	fuel_dep["amount"] = 0
+	var minerals_dep: Dictionary = _resource_of(system, "minerals")
+	minerals_dep["amount"] = 0
+	var radioactives_dep: Dictionary = _resource_of(system, "radioactives")
+	radioactives_dep["amount"] = 0
+	var food_dep: Dictionary = _resource_of(system, "food")
+	food_dep["amount"] = 3
 	world._on_end_turn_pressed()
 	await process_frame
-	_check(ship1.fuel == 103, "a partial deposit should yield a partial fill: %d, expected 103" % ship1.fuel)
-	_check(int(deposit["amount"]) == 0, "the deposit should be empty: %s" % str(deposit["amount"]))
+	_check(world.store_food == 43, "a partial deposit should yield a partial fill: %d, expected 43" % world.store_food)
+	_check(int(_resource_of(system, "food").get("amount", -1)) == 0, "the food deposit should be empty")
 	# At 0 nothing more is collected, turn after turn.
 	world._on_end_turn_pressed()
 	await process_frame
-	_check(ship1.fuel == 103, "a depleted deposit should yield nothing: %d, expected 103" % ship1.fuel)
-	_check(int(deposit["amount"]) == 0, "the deposit should stay empty: %s" % str(deposit["amount"]))
+	_check(world.store_food == 43, "a depleted deposit should yield nothing: %d, expected 43" % world.store_food)
+	_check(int(_resource_of(system, "food").get("amount", -1)) == 0, "the deposit should stay empty")
 
 	# Ship 2 (no harvester) stands on the depleted tile with a damaged tank:
 	# nothing is collected.
@@ -2557,17 +2742,69 @@ func _test_fuel_harvester() -> void:
 	world._on_end_turn_pressed()
 	await process_frame
 	_check(ship2.fuel == 10, "a ship without a harvester should not harvest: %d, expected 10" % ship2.fuel)
+	_check(world.store_minerals == 40 and world.store_radioactives == 40 and world.store_food == 43,
+			"a ship without a harvester should not fill the stores: %d/%d/%d" % [world.store_minerals, world.store_radioactives, world.store_food])
 
-	# Ship 1 stripped of its harvester collects nothing on a fresh deposit
+	# Ship 1 stripped of its harvester collects nothing on fresh deposits
 	# either: the component, not the tile, does the harvesting.
-	deposit["amount"] = 40
+	system.resources = [
+		{"type": "fuel", "amount": 40},
+		{"type": "minerals", "amount": 40},
+		{"type": "radioactives", "amount": 40},
+		{"type": "food", "amount": 40},
+	]
 	ship1.fuel = 100
 	ship1.components = {}
 	world._on_end_turn_pressed()
 	await process_frame
 	_check(ship1.fuel == 100, "a ship without a harvester should not harvest: %d, expected 100" % ship1.fuel)
-	_check(int(deposit["amount"]) == 40, "no harvester should not drain the deposit: %s" % str(deposit["amount"]))
+	for type in ["fuel", "minerals", "radioactives", "food"]:
+		_check(int(_resource_of(system, type).get("amount", -1)) == 40,
+				"no harvester should not drain the %s deposit: %s" % [type, str(_resource_of(system, type).get("amount"))])
 
+	world.queue_free()
+	await process_frame
+
+
+## The resource status bar: a strip across the very top of the screen showing
+## the fleet's global stores (Minerals, Radioactives, Food). The stores start
+## at 0 and the bar shows it; the bar follows the stores after a harvest, and
+## the top-anchored HUD (ship info panel, Menu button, system info panel)
+## sits below the bar.
+func _test_resource_status_bar() -> void:
+	var world: Node = await _make_world()
+	var bar: Control = world.get_node("hud_CanvasLayer/ResourceStatusBar")
+	if not _check(bar != null, "the world lost its ResourceStatusBar"):
+		world.queue_free()
+		await process_frame
+		return
+	var minerals_label: Label = bar.get_node("Margin/Row/MineralsLabel")
+	var radioactives_label: Label = bar.get_node("Margin/Row/RadioactivesLabel")
+	var food_label: Label = bar.get_node("Margin/Row/FoodLabel")
+	# The stores start at 0 and the bar shows it.
+	_check(world.store_minerals == 0 and world.store_radioactives == 0 and world.store_food == 0,
+			"the stores should start at 0: %d/%d/%d" % [world.store_minerals, world.store_radioactives, world.store_food])
+	_check(minerals_label.text == "Minerals: 0" and radioactives_label.text == "Radioactives: 0" and food_label.text == "Food: 0",
+			"the bar should read the empty stores: '%s' / '%s' / '%s'" % [minerals_label.text, radioactives_label.text, food_label.text])
+	# The bar spans the viewport's full width across the very top, and the
+	# top-anchored HUD sits below it.
+	var bar_rect := bar.get_global_rect()
+	var vp_size: Vector2 = bar.get_viewport().get_visible_rect().size
+	_check(bar_rect.position == Vector2.ZERO and bar_rect.size.x == vp_size.x,
+			"the bar is at %s with size %s, expected the full width across the top of a %s wide viewport" % [bar_rect.position, bar_rect.size, vp_size])
+	for name in ["ShipInfoPanel", "MenuButton", "SystemInfoPanel"]:
+		var control: Control = world.get_node("hud_CanvasLayer/" + name)
+		_check(control.get_global_rect().position.y >= bar_rect.end.y,
+				"%s at y %s overlaps the status bar (bottom %s)" % [name, control.get_global_rect().position.y, bar_rect.end.y])
+	# The bar follows the stores (the world pushes them after every harvest
+	# and after a load).
+	world.store_minerals = 120
+	world.store_radioactives = 45
+	world.store_food = 7
+	world._update_resource_bar()
+	await process_frame
+	_check(minerals_label.text == "Minerals: 120" and radioactives_label.text == "Radioactives: 45" and food_label.text == "Food: 7",
+			"the bar should follow the stores: '%s' / '%s' / '%s'" % [minerals_label.text, radioactives_label.text, food_label.text])
 	world.queue_free()
 	await process_frame
 
@@ -2583,13 +2820,13 @@ func _find_fuel_tile(systems: Dictionary) -> Vector2i:
 	return Vector2i.MIN
 
 
-## The system's fuel resource (its deposit), by reference, or an empty
-## Dictionary when the system is null or carries no fuel resource.
-func _fuel_resource_of(system) -> Dictionary:
+## The system's deposit of one resource type, by reference, or an empty
+## Dictionary when the system is null or carries no such resource.
+func _resource_of(system, type: String) -> Dictionary:
 	if system == null:
 		return {}
 	for res in system.get("resources", []):
-		if res is Dictionary and res.get("type", "") == "fuel":
+		if res is Dictionary and res.get("type", "") == type:
 			return res
 	return {}
 
@@ -3637,14 +3874,14 @@ func _test_ship_components() -> void:
 	var tank_scout := Ship.new(9, "TankScout", Vector2i(10, 5), 0, &"scout", 0, {"scout_fuel_tank": 1})
 	_check(tank_scout.fuel_capacity() == 30, "scout_fuel_tank capacity should be 30, got %d" % tank_scout.fuel_capacity())
 
-	# Fuel harvesters: fuel_harvester harvests FUEL_PER_TURN 10 per turn on a
-	# fuel tile; the rate sums across fitted harvesters, and a ship without
-	# one harvests nothing.
-	var harvester := Ship.new(10, "Harvester", Vector2i(10, 5), 0, &"cruiser", 0, {"fuel_harvester": 1})
-	_check(harvester.fuel_harvest_per_turn() == 10, "fuel_harvester x1 should harvest 10/turn, got %d" % harvester.fuel_harvest_per_turn())
-	var twin := Ship.new(11, "Twin", Vector2i(10, 5), 0, &"cruiser", 0, {"fuel_harvester": 2})
-	_check(twin.fuel_harvest_per_turn() == 20, "fuel_harvester x2 should harvest 20/turn, got %d" % twin.fuel_harvest_per_turn())
-	_check(capital.fuel_harvest_per_turn() == 0, "a ship without a harvester should harvest 0, got %d" % capital.fuel_harvest_per_turn())
+	# Harvesters: harvester harvests HARVEST_PER_TURN 10 per resource type on
+	# a resource tile; the rate sums across fitted harvesters, and a ship
+	# without one harvests nothing.
+	var harvester := Ship.new(10, "Harvester", Vector2i(10, 5), 0, &"cruiser", 0, {"harvester": 1})
+	_check(harvester.harvest_per_turn() == 10, "harvester x1 should harvest 10/turn, got %d" % harvester.harvest_per_turn())
+	var twin := Ship.new(11, "Twin", Vector2i(10, 5), 0, &"cruiser", 0, {"harvester": 2})
+	_check(twin.harvest_per_turn() == 20, "harvester x2 should harvest 20/turn, got %d" % twin.harvest_per_turn())
+	_check(capital.harvest_per_turn() == 0, "a ship without a harvester should harvest 0, got %d" % capital.harvest_per_turn())
 
 	# Types the catalog does not know contribute nothing; neither does a stat
 	# they do not carry, and a count that is not a positive integer.
@@ -3655,16 +3892,16 @@ func _test_ship_components() -> void:
 
 ## fleet.json wiring: _load_fleet reads each entry's optional "components"
 ## loadout. The shipped roster gives ship 1 a sensor, a cruiser engine, a
-## warp drive, a capital fuel tank and a fuel harvester; ship 2 a scout engine
+## warp drive, a capital fuel tank and a harvester; ship 2 a scout engine
 ## and a scout fuel tank; a malformed loadout rejects the whole roster, while
 ## an unknown component type is logged by name and skipped, keeping the ship.
 func _test_load_fleet_components() -> void:
 	Catalog.reset_cache()
 	var world: Node = await _make_world()
 	# The shipped fleet.json: ship 1 carries a sensor, a cruiser engine, a
-	# warp drive, a capital fuel tank and a fuel harvester; ship 2 a scout
+	# warp drive, a capital fuel tank and a harvester; ship 2 a scout
 	# engine and a scout fuel tank. Ships start full at their tank capacity.
-	_check(world.ships[0].components == {&"sensor": 1, &"cruiser_engine": 1, &"warp_drive": 1, &"capital_ship_fuel_tank": 1, &"fuel_harvester": 1}, "ship 1 loadout should be {sensor: 1, cruiser_engine: 1, warp_drive: 1, capital_ship_fuel_tank: 1, fuel_harvester: 1}, got %s" % [world.ships[0].components])
+	_check(world.ships[0].components == {&"sensor": 1, &"cruiser_engine": 1, &"warp_drive": 1, &"capital_ship_fuel_tank": 1, &"harvester": 1}, "ship 1 loadout should be {sensor: 1, cruiser_engine: 1, warp_drive: 1, capital_ship_fuel_tank: 1, harvester: 1}, got %s" % [world.ships[0].components])
 	_check(world.ships[1].components == {&"scout_engine": 1, &"scout_fuel_tank": 1}, "ship 2 loadout should be {scout_engine: 1, scout_fuel_tank: 1}, got %s" % [world.ships[1].components])
 	_check(world.ships[0].fuel == 200, "ship 1 should start full at 200, got %d" % world.ships[0].fuel)
 	_check(world.ships[1].fuel == 30, "ship 2 should start full at 30, got %d" % world.ships[1].fuel)
@@ -3793,7 +4030,7 @@ func _test_components_panel() -> void:
 	_check(not panel.visible, "the components panel should start hidden")
 
 	# Ship 1 (the default selection) is fitted: sensor, cruiser_engine,
-	# warp_drive, capital_ship_fuel_tank, fuel_harvester — one row each, with
+	# warp_drive, capital_ship_fuel_tank, harvester — one row each, with
 	# the display name, the count and the catalog's stats (sorted by stat
 	# name).
 	components_button.pressed.emit()
@@ -3805,7 +4042,7 @@ func _test_components_panel() -> void:
 	_check(texts[1] == "Cruiser Engine ×1  FUEL_PER_TILE 10, SPEED 1", "row 2: '%s'" % texts[1])
 	_check(texts[2] == "Warp Drive ×1  WARP 1", "row 3: '%s'" % texts[2])
 	_check(texts[3] == "Capital Ship Fuel Tank ×1  FUEL_CAPACITY 200", "row 4: '%s'" % texts[3])
-	_check(texts[4] == "Fuel Harvester ×1  FUEL_PER_TURN 10", "row 5: '%s'" % texts[4])
+	_check(texts[4] == "Harvester ×1  HARVEST_PER_TURN 10", "row 5: '%s'" % texts[4])
 
 	# A component stored at zero counts nothing and gets no row.
 	world.ships[0].components["sensor"] = 0
@@ -3819,7 +4056,7 @@ func _test_components_panel() -> void:
 	world.show_components_panel()
 	texts = _row_texts(rows)
 	_check(texts.size() == 1 and texts[0] == "None installed", "empty loadout: %s" % texts)
-	world.ships[0].components = {"sensor": 1, "cruiser_engine": 1, "warp_drive": 1, "capital_ship_fuel_tank": 1, "fuel_harvester": 1}
+	world.ships[0].components = {"sensor": 1, "cruiser_engine": 1, "warp_drive": 1, "capital_ship_fuel_tank": 1, "harvester": 1}
 
 	# A galaxy switch closes the panel (like the system info panel): both ships
 	# start in galaxy 0, so move ship 2 to galaxy 1 (its old split start) and

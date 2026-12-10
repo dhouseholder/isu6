@@ -13,6 +13,9 @@ const TYPE_NAMES := {
 
 const RESOURCE_NAMES := {
 	"fuel": "Fuel",
+	"minerals": "Minerals",
+	"radioactives": "Radioactives",
+	"food": "Food",
 }
 
 ## The system currently shown (empty while hidden or before the first click).
@@ -44,6 +47,7 @@ func show_system(new_system: Dictionary) -> void:
 	var type_name: String = TYPE_NAMES.get(system.get("type"), "Unknown")
 	var is_star: bool = system.get("type") == GalaxyGenerator.SystemType.STAR_SYSTEM
 	var is_nebula: bool = system.get("type") == GalaxyGenerator.SystemType.NEBULA
+	var is_asteroid: bool = system.get("type") == GalaxyGenerator.SystemType.ASTEROID_FIELD
 	var system_name: String = system.get("name", "")
 
 	# Star systems are titled by name with the type underneath; anything else
@@ -56,9 +60,11 @@ func show_system(new_system: Dictionary) -> void:
 	if is_star:
 		planet_label.text = "Planets: %d" % int((system.get("planets", []) as Array).size())
 		danger_label.text = "Danger: %d / 5" % int(system.get("danger_level", 0))
-	# Nebulae always hold a fuel deposit, so their panel shows it too; the
-	# resources line lives outside Details so a nebula can show it alone.
-	if is_star or is_nebula:
+	# Nebulae always hold a fuel deposit and asteroid fields minerals (and
+	# sometimes radioactives), so their panels show the resources line too;
+	# the line lives outside Details so a nebula or asteroid can show it
+	# alone.
+	if is_star or is_nebula or is_asteroid:
 		resources_label.visible = true
 		resources_label.text = "Resources: %s" % format_resources(system.get("resources", []))
 	else:
