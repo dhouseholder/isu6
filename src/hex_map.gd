@@ -26,13 +26,13 @@ const PATH_COLOR := Color(0.25, 0.55, 1.0, 0.45)
 ## The selected ship's own hex: a green tint under the ship, so the tile the
 ## player is ordering around is easy to find.
 const SHIP_COLOR := Color(0.2, 0.9, 0.4, 0.5)
-## The selected ship's hex when it carries a star system: instead of a fill
-## that would hide the star graphic, a dark purple ring drawn over the tile's
-## red grid outline.
-const SHIP_SYSTEM_COLOR := Color(0.3, 0.05, 0.45)
-## Width of that ring, in px; wider than the grid's 1.0 px red outline so it
-## fully covers it at any zoom.
-const SHIP_OUTLINE_WIDTH := 2.0
+## Every star system hex carries a dark purple outline of the tile, drawn
+## over its red grid outline — whatever the ship situation: it marks the
+## system's hex for as long as the hex is known.
+const STAR_OUTLINE_COLOR := Color(0.3, 0.05, 0.45)
+## Width of that outline, in px; wider than the grid's 1.0 px red outline so
+## it fully covers it at any zoom.
+const STAR_OUTLINE_WIDTH := 2.0
 ## How far (window px) a finger may travel between press and release and still
 ## count as a tap; beyond it the gesture belongs to the camera (pan/pinch).
 const TAP_SLOP := 30.0
@@ -47,7 +47,8 @@ var _order_target: Vector2i = Vector2i(-1, -1)
 ## its own hex up to (but excluding) the destination, which keeps the yellow
 ## highlight. Empty when there is no route to show.
 var _order_path: Array[Vector2i] = []
-## The selected ship's current hex, highlighted green; (-1, -1) when nothing
+## The selected ship's current hex, highlighted green (star system hexes keep
+## their always-on dark purple outline instead); (-1, -1) when nothing
 ## is selected.
 var _ship_tile: Vector2i = Vector2i(-1, -1)
 
@@ -261,24 +262,31 @@ func set_order_path(tiles) -> void:
 
 ## Show the highlight over the selected ship's hex, or clear it with null.
 ## The highlight follows the ship as it moves and the selection changes: a
-## green fill, or a dark purple ring over the red outline when the tile
-## carries a star system (see ship_tile_color).
+## green fill, except on star system tiles, where the always-on dark purple
+## outline (see star_outline_color) is the highlight.
 func set_ship_tile(tile) -> void:
 	_ship_tile = tile if tile != null else Vector2i(-1, -1)
 	_overlay.queue_redraw()
-
-
-## The highlight colour for `tile` while it holds the selected ship: dark
-## purple when the tile carries a star system (drawn as an outline over the
-## red grid outline), green otherwise (drawn as a fill under the ship).
-func ship_tile_color(tile: Vector2i) -> Color:
-	return SHIP_SYSTEM_COLOR if is_star_tile(tile) else SHIP_COLOR
 
 
 ## True if `tile` carries a star system in the active galaxy.
 func is_star_tile(tile: Vector2i) -> bool:
 	var system = _gm.get_system_at(tile)
 	return system != null and system.type == GalaxyGenerator.SystemType.STAR_SYSTEM
+
+
+## The dark purple outline colour for `tile`'s hex at `fog_state`, or a
+## transparent colour when no outline should be drawn: only star system hexes
+## carry one, and only while the hex is known — an unseen hex keeps its faint
+## red outline, so the fog never leaks where a star system is. Seen hexes get
+## the colour at half alpha, matching their dimmed system graphics.
+func star_outline_color(tile: Vector2i, fog_state: int) -> Color:
+	if fog_state == _gm.Fog.UNSEEN or not is_star_tile(tile):
+		return Color(0, 0, 0, 0)
+	var c := STAR_OUTLINE_COLOR
+	if fog_state == _gm.Fog.SEEN:
+		c.a = 0.5
+	return c
 
 
 # The fog faces and outlines: one hex per cell, tinted by fog state.
@@ -307,11 +315,19 @@ class GridLayer extends Node2D:
 			if fog[i] == map._gm.Fog.UNSEEN:
 				oc = map.UNSEEN_COLOR.lerp(map.OUTLINE_COLOR, map.UNSEEN_OUTLINE_STRENGTH)
 			draw_polyline(pts, oc, 1.0)
+			# Star system hexes carry the dark purple outline over the red
+			# one whenever the hex is known (full strength visible, half
+			# alpha seen); unseen hexes are skipped so the fog never leaks
+			# where a system is.
+			var soc: Color = map.star_outline_color(tiles[i], fog[i])
+			if soc.a > 0.0:
+				draw_polyline(pts, soc, map.STAR_OUTLINE_WIDTH)
 
 
-# The selected-ship hex (a green fill, or a dark purple ring on a star
-# system), the hover hex, the yellow order destination and the blue ordered
-# route, on top of the system graphics.
+# The selected-ship hex (a green fill; star system tiles keep their
+# always-on purple outline from the grid layer), the hover hex, the yellow
+# order destination and the blue ordered route, on top of the system
+# graphics.
 class OverlayLayer extends Node2D:
 	var map: Node2D
 
@@ -321,19 +337,15 @@ class OverlayLayer extends Node2D:
 		# (with its marker) stay on top of the blue tiles.
 		for tile in map._order_path:
 			draw_colored_polygon(HexCoords.hex_points(HexCoords.tile_center(tile, size), size), map.PATH_COLOR)
-		# The selected ship's own hex: a green fill, or — when the tile
-		# carries a star system — a dark purple ring drawn over the red grid
-		# outline instead of a fill, so the star graphic stays visible. Both
-		# sit under the hover tint and the yellow destination (an order to
-		# the ship's own hex keeps its yellow).
+		# The selected ship's own hex: a green fill under the ship. Star
+		# system tiles are skipped — their always-on dark purple outline
+		# (drawn by the grid layer) is the highlight there, and a fill would
+		# hide the star graphic. The highlight sits under the hover tint and
+		# the yellow destination (an order to the ship's own hex keeps its
+		# yellow).
 		var ship_tile: Vector2i = map._ship_tile
-		if ship_tile != Vector2i(-1, -1):
-			var pts := HexCoords.hex_points(HexCoords.tile_center(ship_tile, size), size)
-			if map.is_star_tile(ship_tile):
-				pts.append(pts[0])
-				draw_polyline(pts, map.SHIP_SYSTEM_COLOR, map.SHIP_OUTLINE_WIDTH)
-			else:
-				draw_colored_polygon(pts, map.SHIP_COLOR)
+		if ship_tile != Vector2i(-1, -1) and not map.is_star_tile(ship_tile):
+			draw_colored_polygon(HexCoords.hex_points(HexCoords.tile_center(ship_tile, size), size), map.SHIP_COLOR)
 		var hovered: Vector2i = map._hovered
 		if hovered != Vector2i(-1, -1):
 			draw_colored_polygon(HexCoords.hex_points(HexCoords.tile_center(hovered, size), size), map.HOVER_COLOR)
