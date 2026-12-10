@@ -32,7 +32,7 @@ const SHIP_COLOR := Color(0.2, 0.9, 0.4, 0.5)
 const STAR_OUTLINE_COLOR := Color(0.3, 0.05, 0.45)
 ## Width of that outline, in px; wider than the grid's 1.0 px red outline so
 ## it fully covers it at any zoom.
-const STAR_OUTLINE_WIDTH := 2.0
+const STAR_OUTLINE_WIDTH := 3.0
 ## How far (window px) a finger may travel between press and release and still
 ## count as a tap; beyond it the gesture belongs to the camera (pan/pinch).
 const TAP_SLOP := 30.0
@@ -409,16 +409,16 @@ class SystemGraphic extends Node2D:
 				var n := _rng.randi_range(4, 6)
 				for i in n:
 					_nebula_puffs.append([
-						Vector2(_rng.randf_range(-7.0, 7.0), _rng.randf_range(-6.0, 6.0)),
-						_rng.randf_range(6.0, 10.0),
+						Vector2(_rng.randf_range(-10.5, 10.5), _rng.randf_range(-9.0, 9.0)),
+						_rng.randf_range(9.0, 15.0),
 						_rng.randf_range(0.25, 0.4),
 					])
 			GalaxyGenerator.SystemType.ASTEROID_FIELD:
 				var n := _rng.randi_range(4, 6)
 				for i in n:
-					var pos := Vector2(_rng.randf_range(-9.0, 9.0), _rng.randf_range(-8.0, 8.0))
+					var pos := Vector2(_rng.randf_range(-13.5, 13.5), _rng.randf_range(-12.0, 12.0))
 					var verts := _rng.randi_range(3, 5)
-					var base := _rng.randf_range(3.0, 7.0)
+					var base := _rng.randf_range(4.5, 10.5)
 					var pts := HexMap.asteroid_chunk(_rng, pos, verts, base)
 					var grey := _rng.randf_range(0.42, 0.58)
 					_asteroids.append([pts, Color(grey, grey, grey + 0.03, 0.9)])
