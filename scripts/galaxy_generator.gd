@@ -7,7 +7,9 @@
 # danger_level, explored, visited, galaxy_id, and (star systems only)
 # star_class. Each planet is {"size": PlanetSize, "type": PlanetType}; star
 # systems carry 0-5 planets depending on their star class (roll_planet_count()),
-# everything else an empty array.
+# everything else an empty array. Resources: star systems roll a 5-20 fuel
+# deposit half the time (generate_resources()); nebulae always hold one rolled
+# between 20 and 100 (generate_nebula_resources()); asteroid fields have none.
 # The seed passed to generate_galaxy() is the galaxy's own seed; the seed
 # derivation from the one game seed lives in seed_for_galaxy() and is applied
 # by the caller (GalaxyManager).
@@ -44,6 +46,11 @@ const SMALL_PLANET_TYPES: Array[PlanetType] = [PlanetType.ROCK, PlanetType.OCEAN
 		PlanetType.ICE, PlanetType.TOXIC, PlanetType.INFERNO]
 const LARGE_PLANET_TYPES: Array[PlanetType] = [PlanetType.ROCK, PlanetType.OCEAN,
 		PlanetType.ICE, PlanetType.TOXIC, PlanetType.INFERNO, PlanetType.GAS]
+
+## The fuel deposit every nebula holds, rolled uniformly between the two bounds
+## (generate_nebula_resources()).
+const NEBULA_FUEL_MIN := 20
+const NEBULA_FUEL_MAX := 100
 
 var rng := RandomNumberGenerator.new()
 var noise := FastNoiseLite.new()
@@ -100,6 +107,9 @@ func generate_system(pos: Vector2i) -> Dictionary:
 		system.planets = generate_planets(system.star_class)
 		system.resources = generate_resources()
 		system.danger_level = rng.randi_range(0, 5)
+	elif system_type == SystemType.NEBULA:
+		# Nebulae are fuel reservoirs: they always hold a deposit.
+		system.resources = generate_nebula_resources()
 
 	# Stamped after the rolls: it consumes no RNG, so the generated galaxy is
 	# unchanged by it. Bracket assignment keeps the key a String like the rest
@@ -200,3 +210,10 @@ func generate_resources() -> Array:
 		resources.append({"type": "fuel", "amount": rng.randi_range(5, 20)})
 
 	return resources
+
+
+## The fuel deposit of a nebula: always exactly one, rolled uniformly between
+## NEBULA_FUEL_MIN and NEBULA_FUEL_MAX. One roll, so it consumes the RNG stream
+## like any other per-hex roll.
+func generate_nebula_resources() -> Array:
+	return [{"type": "fuel", "amount": rng.randi_range(NEBULA_FUEL_MIN, NEBULA_FUEL_MAX)}]

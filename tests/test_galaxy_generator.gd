@@ -99,7 +99,8 @@ func _tests(update_golden: bool) -> Array:
 		["cells_in_radius order and count", _test_cells_in_radius],
 		["galaxy shape", _test_galaxy_shape],
 		["system schema", _test_system_schema],
-		["non-star systems are blank", _test_non_star_systems],
+		["non-star systems: nebula fuel, asteroid fields blank", _test_non_star_systems],
+		["nebulae: always exactly one fuel deposit, 20-100", _test_nebula_fuel],
 		["star system contents", _test_star_systems],
 		["planets: counts by star class, sizes uniform, types by size", _test_planet_distribution],
 		["star classes: 50% dwarfs, 25% yellow/orange, 25% giants", _test_star_class_distribution],
@@ -312,10 +313,50 @@ func _test_non_star_systems() -> void:
 		var s: Dictionary = systems[pos]
 		if s.type == Gen.SystemType.STAR_SYSTEM:
 			continue
-		var ok: bool = s.name == "" and s.planets.is_empty() \
-			and s.resources.is_empty() and s.danger_level == 0
+		var ok: bool = s.name == "" and s.planets.is_empty() and s.danger_level == 0
+		if s.type == Gen.SystemType.NEBULA:
+			# Nebulae always hold exactly one fuel deposit, 20-100.
+			ok = ok and s.resources.size() == 1 \
+				and s.resources[0].keys().size() == 2 and s.resources[0].type == "fuel" \
+				and s.resources[0].amount >= Gen.NEBULA_FUEL_MIN \
+				and s.resources[0].amount <= Gen.NEBULA_FUEL_MAX
+		else:
+			ok = ok and s.resources.is_empty()
 		if not _check(ok, "%s non-star system has content: %s" % [pos, s]):
 			return
+
+
+## Nebulae are fuel reservoirs: over many seeds every nebula holds exactly one
+## fuel deposit rolled uniformly between 20 and 100 (both ends of the range
+## show up across enough nebulae), and asteroid fields stay resource-free.
+func _test_nebula_fuel() -> void:
+	var nebulae := 0
+	var min_amount := 10000
+	var max_amount := -1
+	var seeds := 40
+	for i in seeds:
+		var systems: Dictionary = _make_galaxy(100 + i)["systems"]
+		for pos in systems:
+			var s: Dictionary = systems[pos]
+			if s.type == Gen.SystemType.NEBULA:
+				nebulae += 1
+				if not _check(s.resources.size() == 1 and s.resources[0].keys().size() == 2 \
+						and s.resources[0].type == "fuel",
+						"%s: nebula resources %s, expected exactly one fuel deposit" % [pos, s.resources]):
+					return
+				var amount: int = s.resources[0].amount
+				if not _check(amount >= Gen.NEBULA_FUEL_MIN and amount <= Gen.NEBULA_FUEL_MAX,
+						"%s: nebula fuel %d outside %d..%d" % [pos, amount, Gen.NEBULA_FUEL_MIN, Gen.NEBULA_FUEL_MAX]):
+					return
+				min_amount = mini(min_amount, amount)
+				max_amount = maxi(max_amount, amount)
+			elif s.type == Gen.SystemType.ASTEROID_FIELD:
+				if not _check(s.resources.is_empty(), "%s: asteroid field carries resources %s" % [pos, s.resources]):
+					return
+	_check(nebulae > 0, "no nebulae generated at all")
+	_check(min_amount <= Gen.NEBULA_FUEL_MIN + 5 and max_amount >= Gen.NEBULA_FUEL_MAX - 5,
+		"%d nebulae span %d..%d, expected the range to reach both ends of %d..%d" % [
+			nebulae, min_amount, max_amount, Gen.NEBULA_FUEL_MIN, Gen.NEBULA_FUEL_MAX])
 
 
 func _test_star_systems() -> void:
@@ -2258,16 +2299,27 @@ func _test_panel_star_and_non_star() -> void:
 	panel.show_system(drained)
 	_check(panel.resources_label.text == "Resources: Fuel 0", "depleted resources '%s'" % panel.resources_label.text)
 
-	# A non-star system on the same panel: nothing may linger from the star.
+	# A nebula on the same panel: no planet/danger lines, but its fuel deposit
+	# shows — nebulae always hold one.
 	var nebula := {"position": Vector2i(0, 1), "type": GalaxyGenerator.SystemType.NEBULA, "name": "",
-		"planets": [], "resources": [], "danger_level": 0,
+		"planets": [], "resources": [{"type": "fuel", "amount": 42}], "danger_level": 0,
 		"explored": true, "visited": false}
 	panel.show_system(nebula)
 	_check(panel.title_label.text == "Nebula", "title '%s'" % panel.title_label.text)
 	_check(not panel.type_label.visible, "type line should be hidden when the title is the type")
-	_check(not panel.details.visible, "details should be hidden for a non-star system")
+	_check(not panel.details.visible, "details should be hidden for a nebula")
+	_check(panel.resources_label.visible, "a nebula's fuel deposit should show")
+	_check(panel.resources_label.text == "Resources: Fuel 42", "nebula resources '%s'" % panel.resources_label.text)
 	_check(panel.status_label.text == "Explored, not visited", "status '%s'" % panel.status_label.text)
 	_check(panel.system == nebula, "panel.system not updated")
+
+	# An asteroid field carries no resources and shows neither line.
+	var asteroid := {"position": Vector2i(2, 2), "type": GalaxyGenerator.SystemType.ASTEROID_FIELD, "name": "",
+		"planets": [], "resources": [], "danger_level": 0,
+		"explored": false, "visited": false}
+	panel.show_system(asteroid)
+	_check(not panel.details.visible and not panel.resources_label.visible,
+		"an asteroid field should hide the details and resources lines")
 	panel.queue_free()
 	await process_frame
 
@@ -2442,9 +2494,10 @@ func _test_fuel_harvester() -> void:
 	_check(world.ships[0].fuel_harvest_per_turn() == 10, "ship 1 should harvest 10/turn, got %d" % world.ships[0].fuel_harvest_per_turn())
 	_check(world.ships[1].fuel_harvest_per_turn() == 0, "ship 2 should harvest nothing, got %d" % world.ships[1].fuel_harvest_per_turn())
 
-	# A fuel-bearing star system in the home galaxy (seed 42), looked up rather
-	# than pinned so a regenerated galaxy cannot break the fixture; its deposit
-	# is pinned to a known amount so the depletion arithmetic is exact.
+	# A fuel-bearing tile in the home galaxy (seed 42 — a star system or a
+	# nebula, both hold deposits), looked up rather than pinned so a
+	# regenerated galaxy cannot break the fixture; its deposit is pinned to a
+	# known amount so the depletion arithmetic is exact.
 	var fuel_tile_0 := _find_fuel_tile(gm.galaxies[0]["systems"])
 	var deposit: Dictionary = _fuel_resource_of(gm.get_system_at(fuel_tile_0, 0))
 	if not _check(fuel_tile_0 != Vector2i.MIN and not deposit.is_empty(), "fixture: the galaxy should hold a fuel tile with a fuel resource"):
@@ -2519,9 +2572,9 @@ func _test_fuel_harvester() -> void:
 	await process_frame
 
 
-## The tile of the first star system carrying a fuel resource, in cells_in_radius
-## order so it is stable for a fixed seed; Vector2i.MIN when the galaxy has
-## none (the caller checks).
+## The tile of the first system carrying a fuel resource (a star system or a
+## nebula — both hold deposits), in cells_in_radius order so it is stable for
+## a fixed seed; Vector2i.MIN when the galaxy has none (the caller checks).
 func _find_fuel_tile(systems: Dictionary) -> Vector2i:
 	for pos in HexCoords.cells_in_radius(GalaxyGenerator.HEX_RADIUS):
 		for res in systems[pos].get("resources", []):
