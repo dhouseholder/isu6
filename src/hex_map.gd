@@ -390,7 +390,10 @@ class SystemGraphic extends Node2D:
 
 	var _rng := RandomNumberGenerator.new()
 	var _nebula_puffs: Array = []  # [Vector2 pos, float radius, float alpha]
-	var _asteroids: Array = []     # [PackedVector2Array chunk, Color]
+	## Asteroid chunks: [{verts, color, center, spin, angle}] — verts are
+	## relative to center, spin the rotation rate in rad/s (either direction),
+	## angle the current rotation (advanced in _process, see _draw_asteroids).
+	var _asteroids: Array = []
 	var _star_radius := 12.0
 	var _star_jitter := 0.0
 	var _star_core := Color("#FCBF49")
@@ -399,6 +402,16 @@ class SystemGraphic extends Node2D:
 	func _ready() -> void:
 		_rng.seed = hash("%d:%d:%d" % [seed_value, system.position.x, system.position.y])
 		_build()
+		# Only asteroid fields animate; stars and nebulae never redraw.
+		set_process(system.type == GalaxyGenerator.SystemType.ASTEROID_FIELD)
+		queue_redraw()
+
+	# The asteroid field's slow rotation: every chunk turns around its own
+	# center at its own seeded rate (spin). Purely visual — no RNG, no
+	# gameplay state, determinism unaffected.
+	func _process(delta: float) -> void:
+		for chunk in _asteroids:
+			chunk.angle += chunk.spin * delta
 		queue_redraw()
 
 	func _build() -> void:
@@ -421,7 +434,18 @@ class SystemGraphic extends Node2D:
 					var base := _rng.randf_range(4.5, 10.5)
 					var pts := HexMap.asteroid_chunk(_rng, pos, verts, base)
 					var grey := _rng.randf_range(0.42, 0.58)
-					_asteroids.append([pts, Color(grey, grey, grey + 0.03, 0.9)])
+					# Each chunk spins slowly around its own center at its own
+					# rate (spin, rad/s, either direction); verts are stored
+					# relative to the center so _draw can rotate the chunk.
+					# The spin rolls come last so the chunk shapes keep their
+					# established seed → shape mapping.
+					var spin := _rng.randf_range(0.08, 0.25)
+					if _rng.randf() < 0.5:
+						spin = -spin
+					var rel := PackedVector2Array()
+					for p in pts:
+						rel.append(p - pos)
+					_asteroids.append({"verts": rel, "color": Color(grey, grey, grey + 0.03, 0.9), "center": pos, "spin": spin, "angle": 0.0})
 
 	# The star's size and colours follow its class: yellow and orange dwarfs
 	# keep the original 10-12 px radius, red and white dwarfs are half that,
@@ -487,7 +511,11 @@ class SystemGraphic extends Node2D:
 		for puff in _nebula_puffs:
 			draw_circle(puff[0], puff[1], Color(0.5, 0.32, 0.78, puff[2]))
 
-	# Several small irregular grey chunks.
+	# Several small irregular grey chunks, each slowly rotating around its
+	# own center (angle advanced in _process). The chunk transform is set per
+	# chunk and reset at the end so nothing else inherits it.
 	func _draw_asteroids() -> void:
 		for chunk in _asteroids:
-			draw_colored_polygon(chunk[0], chunk[1])
+			draw_set_transform(chunk.center, chunk.angle)
+			draw_colored_polygon(chunk.verts, chunk.color)
+		draw_set_transform(Vector2.ZERO, 0.0)
