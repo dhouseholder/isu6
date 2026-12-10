@@ -32,6 +32,13 @@ const EXPECTED_HEX_COUNT := 1951  # 3*R*(R+1)+1 for R = 25
 ## The End Turn button's scene background while it reads "Next Idle Ship" (the
 ## amber StyleBoxFlat in src/world.tscn); green while it reads "End Turn".
 const END_TURN_AMBER := Color(0.721569, 0.52549, 0.0431373, 1)
+## The two-ship roster the test worlds build from. The shipped
+## data/fleet.json no longer starts Ship 2 (a new game starts with Ship 1
+## only), but the fleet tests still exercise the two-ship seed-42 fixture
+## fleet, so every test world points at this fixture instead. The one test
+## that pins the shipped roster (_test_new_game_starts_with_ship_one_only)
+## builds its world from data/fleet.json directly.
+const TEST_FLEET_PATH := "res://tests/fixtures/fleet.json"
 
 # Every test must finish within DEFAULT_TEST_TIMEOUT seconds; the per-test
 # watchdog (tools/run_tests.ps1, and this file in single-process runs) kills
@@ -170,6 +177,7 @@ func _tests(update_golden: bool) -> Array:
 		["sight: panel closes when its system leaves sight", _test_sight_closes_panel],
 		["sight: map shader gets the fog state", _test_sight_fog_on_map],
 		["fleet: two ships start on distinct passable hexes", _test_fleet_roster_starts],
+		["fleet: a new game starts with Ship 1 only", _test_new_game_starts_with_ship_one_only],
 		["fleet: menu opens, lists the ships, closes on selection and Esc", _test_fleet_menu],
 		["fleet: orders and their display follow the selected ship", _test_fleet_orders_and_display_follow_selection],
 		["fleet: fuel gauge keeps the last selected ship's tank", _test_fleet_fuel_gauge],
@@ -1268,6 +1276,7 @@ func _test_world_click_selects_and_opens_panel() -> void:
 	# through the GUI (background TextureRect, HUD) to hex_map -> world. A click
 	# selects the system (signals fire) and opens the info panel on it.
 	var world: Node = load("res://src/world.tscn").instantiate()
+	world.fleet_data_path = TEST_FLEET_PATH
 	root.add_child(world)
 	await process_frame
 	await process_frame
@@ -1582,6 +1591,7 @@ func _test_standing_order_travels_distant_hex() -> void:
 	# shortest path until it arrives. In seed 42 the corridor from the start to
 	# tile (10, -5) is clear, so the trip takes exactly 5 turns.
 	var world: Node = load("res://src/world.tscn").instantiate()
+	world.fleet_data_path = TEST_FLEET_PATH
 	root.add_child(world)
 	await process_frame
 	world.select_ship(world.ships[0])  # orders are per selected ship
@@ -1617,6 +1627,7 @@ func _test_order_rejected_on_asteroid_field() -> void:
 	# Asteroid fields are impassable: ordering to one is rejected at order
 	# time and the ship never moves.
 	var world: Node = load("res://src/world.tscn").instantiate()
+	world.fleet_data_path = TEST_FLEET_PATH
 	root.add_child(world)
 	await process_frame
 	world.select_ship(world.ships[0])  # orders are per selected ship
@@ -1644,6 +1655,7 @@ func _test_order_rejected_when_no_route() -> void:
 	# The galaxy is static, so "no route" is permanent and rejected at order
 	# time. Enclose the destination in asteroid fields to make it unreachable.
 	var world: Node = load("res://src/world.tscn").instantiate()
+	world.fleet_data_path = TEST_FLEET_PATH
 	root.add_child(world)
 	await process_frame
 	world.select_ship(world.ships[0])  # orders are per selected ship
@@ -1674,6 +1686,7 @@ func _test_cancel_orders_clears_order() -> void:
 	# standing order and its destination highlight, so the ship then moves
 	# nowhere.
 	var world: Node = load("res://src/world.tscn").instantiate()
+	world.fleet_data_path = TEST_FLEET_PATH
 	root.add_child(world)
 	await process_frame
 	world.select_ship(world.ships[0])  # the panel shows the focus ship
@@ -1712,6 +1725,7 @@ func _test_order_path_highlight() -> void:
 	# the ship moves, follows the selection, and clears when the order is
 	# cancelled or fulfilled.
 	var world: Node = load("res://src/world.tscn").instantiate()
+	world.fleet_data_path = TEST_FLEET_PATH
 	root.add_child(world)
 	await process_frame
 	world.select_ship(world.ships[0])  # orders are per selected ship
@@ -1781,6 +1795,7 @@ func _test_selected_ship_hex_highlight() -> void:
 	# (ship 1 is selected by default), following the selection and tracking
 	# the ship as it moves.
 	var world: Node = load("res://src/world.tscn").instantiate()
+	world.fleet_data_path = TEST_FLEET_PATH
 	root.add_child(world)
 	await process_frame
 	var map: HexMap = world.get_node("hex_map")
@@ -1834,6 +1849,7 @@ func _test_world_cells_match_galaxy() -> void:
 	# no stray hand-painted tiles the player could walk onto outside the
 	# galaxy, and no galaxy hex missing from the map.
 	var world: Node = load("res://src/world.tscn").instantiate()
+	world.fleet_data_path = TEST_FLEET_PATH
 	root.add_child(world)
 	await process_frame
 	var map: HexMap = world.get_node("hex_map")
@@ -1861,6 +1877,7 @@ func _test_background_clip_synced() -> void:
 	# match the hex grid and generator, or the clip drifts off the hexes.
 	# (Headless runs can't execute the shader itself; it is checked by rendering.)
 	var world: Node = load("res://src/world.tscn").instantiate()
+	world.fleet_data_path = TEST_FLEET_PATH
 	root.add_child(world)
 	await process_frame
 	var gm = world.get_node("GalaxyManager")
@@ -2711,6 +2728,7 @@ func _test_mark_visited() -> void:
 
 func _test_world_marks_visited() -> void:
 	var world: Node = load("res://src/world.tscn").instantiate()
+	world.fleet_data_path = TEST_FLEET_PATH
 	root.add_child(world)
 	await process_frame
 	var gm = world.get_node("GalaxyManager")
@@ -2732,6 +2750,7 @@ func _test_world_marks_visited() -> void:
 
 func _test_panel_updates_on_visit() -> void:
 	var world: Node = load("res://src/world.tscn").instantiate()
+	world.fleet_data_path = TEST_FLEET_PATH
 	root.add_child(world)
 	await process_frame
 	var panel: Control = world.get_node("hud_CanvasLayer/SystemInfoPanel")
@@ -2755,6 +2774,7 @@ const FUEL_MOVES := ["move_north", "move_north", "move_northeast", "move_southea
 ## Returns the fuel left after placement and after each move.
 func _fuel_history(galaxy_seed: int) -> Array:
 	var world: Node = load("res://src/world.tscn").instantiate()
+	world.fleet_data_path = TEST_FLEET_PATH
 	world.get_node("GalaxyManager").galaxy_seed = galaxy_seed
 	root.add_child(world)
 	await process_frame
@@ -3153,6 +3173,7 @@ func _resource_of(system, type: String) -> Dictionary:
 
 func _make_world() -> Node:
 	var world: Node = load("res://src/world.tscn").instantiate()
+	world.fleet_data_path = TEST_FLEET_PATH
 	root.add_child(world)
 	await process_frame
 	return world
@@ -3438,6 +3459,8 @@ func _test_move_one_galaxy_leaves_the_other() -> void:
 # ---------------------------------------------------------------- fleet
 # Both ships start in galaxy 0, two hexes apart: orders, fuel and sight are
 # per ship, and the player selects which ship to order in the fleet menu.
+# The worlds here build from the two-ship test roster (tests/fixtures/fleet.json
+# — TEST_FLEET_PATH; the shipped data/fleet.json starts Ship 1 only).
 # Seed 42 fixtures: ship 1 at tile (10, 5) (axial (10, 0)), ship 2 at tile
 # (12, 6) (axial (12, 0)).
 
@@ -3475,6 +3498,7 @@ func _find_asteroid_axial(systems: Dictionary) -> Vector2i:
 
 func _test_fleet_roster_starts() -> void:
 	var world: Node = load("res://src/world.tscn").instantiate()
+	world.fleet_data_path = TEST_FLEET_PATH
 	root.add_child(world)
 	await process_frame
 	var gm = world.get_node("GalaxyManager")
@@ -3500,8 +3524,36 @@ func _test_fleet_roster_starts() -> void:
 	await process_frame
 
 
+## The shipped data/fleet.json: a new game starts with Ship 1 only — Ship 2
+## was removed from the new-game roster (the fleet tests above keep the old
+## two-ship fleet via the TEST_FLEET_PATH fixture).
+func _test_new_game_starts_with_ship_one_only() -> void:
+	var world: Node = load("res://src/world.tscn").instantiate()
+	world.fleet_data_path = "res://data/fleet.json"  # the shipped roster, explicitly
+	root.add_child(world)
+	await process_frame
+	var gm = world.get_node("GalaxyManager")
+	if not _check(world.ships.size() == 1, "new game has %d ships, expected 1 (Ship 1 only)" % world.ships.size()):
+		world.queue_free()
+		await process_frame
+		return
+	var ship: Ship = world.ships[0]
+	_check(ship.name == "Ship 1", "the only ship is '%s', expected 'Ship 1'" % ship.name)
+	_check(ship.hex == Vector2i(10, 5), "Ship 1 at %s, expected (10, 5)" % [ship.hex])
+	_check(ship.galaxy_id == 0, "Ship 1 in galaxy %d, expected 0" % ship.galaxy_id)
+	_check(ship.components == {&"sensor": 1, &"cruiser_engine": 1, &"capital_ship_fuel_tank": 1, &"harvester": 1, &"science_lab": 1},
+			"Ship 1 loadout should be {sensor: 1, cruiser_engine: 1, capital_ship_fuel_tank: 1, harvester: 1, science_lab: 1}, got %s" % [ship.components])
+	_check(ship.fuel == 200, "Ship 1 should start full at 200, got %d" % ship.fuel)
+	_check(world.ship_nodes.size() == 1, "fleet has %d scene nodes, expected 1" % world.ship_nodes.size())
+	_check(world.selected_ship == ship and world.focus_ship == ship, "Ship 1 not selected and focused by default")
+	_check(gm.get_system_at(ship.hex, 0).visited, "Ship 1's start hex not visited")
+	world.queue_free()
+	await process_frame
+
+
 func _test_fleet_menu() -> void:
 	var world: Node = load("res://src/world.tscn").instantiate()
+	world.fleet_data_path = TEST_FLEET_PATH
 	root.add_child(world)
 	await process_frame
 	var menu: Control = world.get_node("hud_CanvasLayer/FleetMenu")
@@ -3540,6 +3592,7 @@ func _test_fleet_orders_and_display_follow_selection() -> void:
 	# (the map's yellow destination highlight and the ship info panel's order
 	# line) follow the selected ship.
 	var world: Node = load("res://src/world.tscn").instantiate()
+	world.fleet_data_path = TEST_FLEET_PATH
 	root.add_child(world)
 	await process_frame
 	await process_frame
@@ -3583,6 +3636,7 @@ func _test_fleet_orders_and_display_follow_selection() -> void:
 
 func _test_fleet_fuel_gauge() -> void:
 	var world: Node = load("res://src/world.tscn").instantiate()
+	world.fleet_data_path = TEST_FLEET_PATH
 	root.add_child(world)
 	await process_frame
 	await process_frame
@@ -3619,6 +3673,7 @@ func _test_fleet_order_to_occupied_hex_rejected() -> void:
 	# start in galaxy 0, so ship 1's order to ship 2's hex is rejected from the
 	# start, exactly as with the single galaxy.
 	var world: Node = load("res://src/world.tscn").instantiate()
+	world.fleet_data_path = TEST_FLEET_PATH
 	root.add_child(world)
 	await process_frame
 	world.select_ship(world.ships[0])
@@ -3637,6 +3692,7 @@ func _test_fleet_order_to_occupied_hex_rejected() -> void:
 
 func _test_fleet_passability() -> void:
 	var world: Node = load("res://src/world.tscn").instantiate()
+	world.fleet_data_path = TEST_FLEET_PATH
 	root.add_child(world)
 	await process_frame
 	var a1 := HexCoords.tile_to_axial(world.ships[0].hex)
@@ -3668,6 +3724,7 @@ func _test_fleet_ship2_trip() -> void:
 	# two-hex order in a single turn while ship 1, with no order, stays put
 	# and spends no fuel.
 	var world: Node = load("res://src/world.tscn").instantiate()
+	world.fleet_data_path = TEST_FLEET_PATH
 	root.add_child(world)
 	await process_frame
 	world.select_ship(world.ships[1])
@@ -3692,6 +3749,7 @@ func _test_fleet_ship2_trip() -> void:
 
 func _test_fleet_click_keeps_selection() -> void:
 	var world: Node = load("res://src/world.tscn").instantiate()
+	world.fleet_data_path = TEST_FLEET_PATH
 	root.add_child(world)
 	await process_frame
 	var gm = world.get_node("GalaxyManager")
@@ -3713,6 +3771,7 @@ func _test_fleet_click_keeps_selection() -> void:
 
 func _test_next_ship_button() -> void:
 	var world: Node = load("res://src/world.tscn").instantiate()
+	world.fleet_data_path = TEST_FLEET_PATH
 	root.add_child(world)
 	await process_frame
 	await process_frame
@@ -4364,16 +4423,16 @@ func _test_ship_components() -> void:
 
 
 ## fleet.json wiring: _load_fleet reads each entry's optional "components"
-## loadout. The shipped roster gives ship 1 a sensor, a cruiser engine, a
-## warp drive, a capital fuel tank, a harvester and a science lab; ship 2 a
-## scout engine and a scout fuel tank; a malformed loadout rejects the whole
-## roster, while an unknown component type is logged by name and skipped,
-## keeping the ship.
+## loadout. The test roster (tests/fixtures/fleet.json, the old shipped two-
+## ship fleet) gives ship 1 a sensor, a cruiser engine, a capital fuel tank,
+## a harvester and a science lab; ship 2 a scout engine and a scout fuel tank;
+## a malformed loadout rejects the whole roster, while an unknown component
+## type is logged by name and skipped, keeping the ship.
 func _test_load_fleet_components() -> void:
 	Catalog.reset_cache()
 	var world: Node = await _make_world()
-	# The shipped fleet.json: ship 1 carries a sensor, a cruiser engine, a
-	# capital fuel tank, a harvester and a science lab (the warp drive is now
+	# The test roster: ship 1 carries a sensor, a cruiser engine, a capital
+	# fuel tank, a harvester and a science lab (the warp drive is now
 	# researched, not fitted); ship 2 a scout engine and a scout fuel tank.
 	# Ships start full at their tank capacity.
 	_check(world.ships[0].components == {&"sensor": 1, &"cruiser_engine": 1, &"capital_ship_fuel_tank": 1, &"harvester": 1, &"science_lab": 1}, "ship 1 loadout should be {sensor: 1, cruiser_engine: 1, capital_ship_fuel_tank: 1, harvester: 1, science_lab: 1}, got %s" % [world.ships[0].components])
