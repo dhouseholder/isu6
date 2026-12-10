@@ -1,7 +1,7 @@
-[gd_scene load_steps=3 format=3 uid="uid://cwk1bioiq1c3c"]
+[gd_scene load_steps=3 format=3]
 
 [ext_resource type="Script" path="res://src/ships/ship_shadow.gd" id="1_shadow"]
-[ext_resource type="Script" path="res://src/ships/cruiser_mesh.gd" id="2_hull"]
+[ext_resource type="Script" path="res://src/ships/ship_mesh.gd" id="2_hull"]
 
 [node name="Ship" type="CharacterBody2D"]
 
