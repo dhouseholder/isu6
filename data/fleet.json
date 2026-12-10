@@ -3,7 +3,7 @@
     {
       "name": "Ship 1",
       "hex": [10, 5],
-      "components": { "sensor": 1, "cruiser_engine": 1, "warp_drive": 1, "capital_ship_fuel_tank": 1, "harvester": 1 }
+      "components": { "sensor": 1, "cruiser_engine": 1, "warp_drive": 1, "capital_ship_fuel_tank": 1, "harvester": 1, "science_lab": 1 }
     },
     {
       "name": "Ship 2",

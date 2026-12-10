@@ -15,7 +15,7 @@ seed=42
 -25,13|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 -25,14|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 -25,15|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
--25,16|t=1|sc=BLUE_GIANT|n=Epsilon Major|p=0|pl=|d=2|e=false|v=false|r=
+-25,16|t=1|sc=BLUE_GIANT|n=Epsilon Major|p=0|pl=|d=2|e=false|v=false|r=science:0
 -25,17|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 -25,18|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 -25,19|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
@@ -64,7 +64,7 @@ seed=42
 -23,7|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 -23,8|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 -23,9|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
--23,10|t=1|sc=WHITE_DWARF|n=Eta Major|p=0|pl=|d=4|e=false|v=false|r=fuel:17,minerals:100
+-23,10|t=1|sc=WHITE_DWARF|n=Eta Major|p=0|pl=|d=4|e=false|v=false|r=fuel:17,minerals:100,science:0
 -23,11|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 -23,12|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 -23,13|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
@@ -100,7 +100,7 @@ seed=42
 -22,14|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 -22,15|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 -22,16|t=3|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=minerals:164,radioactives:56
--22,17|t=1|sc=YELLOW_DWARF|n=Theta Prime|p=5|pl=LARGE:ROCK,SMALL:OCEAN,TINY:ROCK,HUGE:GAS,TINY:OCEAN|d=0|e=false|v=false|r=minerals:66
+-22,17|t=1|sc=YELLOW_DWARF|n=Theta Prime|p=5|pl=LARGE:ROCK,SMALL:OCEAN,TINY:ROCK,HUGE:GAS,TINY:OCEAN|d=0|e=false|v=false|r=minerals:66,science:50
 -22,18|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 -22,19|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 -22,20|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
@@ -128,7 +128,7 @@ seed=42
 -21,12|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 -21,13|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 -21,14|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
--21,15|t=1|sc=YELLOW_DWARF|n=Theta Tertius|p=5|pl=SMALL:OCEAN,TINY:INFERNO,LARGE:OCEAN,SMALL:INFERNO,MEDIUM:OCEAN|d=0|e=false|v=false|r=minerals:57,radioactives:27
+-21,15|t=1|sc=YELLOW_DWARF|n=Theta Tertius|p=5|pl=SMALL:OCEAN,TINY:INFERNO,LARGE:OCEAN,SMALL:INFERNO,MEDIUM:OCEAN|d=0|e=false|v=false|r=minerals:57,radioactives:27,science:50
 -21,16|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 -21,17|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 -21,18|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
@@ -150,7 +150,7 @@ seed=42
 -20,3|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 -20,4|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 -20,5|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
--20,6|t=1|sc=WHITE_DWARF|n=Iota Prime|p=2|pl=LARGE:ICE,HUGE:GAS|d=0|e=false|v=false|r=fuel:18
+-20,6|t=1|sc=WHITE_DWARF|n=Iota Prime|p=2|pl=LARGE:ICE,HUGE:GAS|d=0|e=false|v=false|r=fuel:18,science:20
 -20,7|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 -20,8|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 -20,9|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
@@ -161,7 +161,7 @@ seed=42
 -20,14|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 -20,15|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 -20,16|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
--20,17|t=1|sc=BLUE_GIANT|n=Iota Tertius|p=3|pl=TINY:ICE,LARGE:ROCK,MEDIUM:INFERNO|d=2|e=false|v=false|r=fuel:15,minerals:88,food:96
+-20,17|t=1|sc=BLUE_GIANT|n=Iota Tertius|p=3|pl=TINY:ICE,LARGE:ROCK,MEDIUM:INFERNO|d=2|e=false|v=false|r=fuel:15,minerals:88,food:96,science:30
 -20,18|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 -20,19|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 -20,20|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
@@ -202,7 +202,7 @@ seed=42
 -19,23|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 -19,24|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 -19,25|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
--18,-7|t=1|sc=ORANGE_DWARF|n=Theta Prime|p=2|pl=HUGE:GAS,MEDIUM:TOXIC|d=1|e=false|v=false|r=minerals:69
+-18,-7|t=1|sc=ORANGE_DWARF|n=Theta Prime|p=2|pl=HUGE:GAS,MEDIUM:TOXIC|d=1|e=false|v=false|r=minerals:69,science:20
 -18,-6|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 -18,-5|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 -18,-4|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
@@ -210,7 +210,7 @@ seed=42
 -18,-2|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 -18,-1|t=2|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=fuel:78
 -18,0|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
--18,1|t=1|sc=WHITE_DWARF|n=Gamma Secundus|p=2|pl=HUGE:GAS,TINY:OCEAN|d=2|e=false|v=false|r=food:36
+-18,1|t=1|sc=WHITE_DWARF|n=Gamma Secundus|p=2|pl=HUGE:GAS,TINY:OCEAN|d=2|e=false|v=false|r=food:36,science:20
 -18,2|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 -18,3|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 -18,4|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
@@ -258,7 +258,7 @@ seed=42
 -17,12|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 -17,13|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 -17,14|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
--17,15|t=1|sc=WHITE_GIANT|n=Iota Minor|p=0|pl=|d=3|e=false|v=false|r=fuel:13
+-17,15|t=1|sc=WHITE_GIANT|n=Iota Minor|p=0|pl=|d=3|e=false|v=false|r=fuel:13,science:0
 -17,16|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 -17,17|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 -17,18|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
@@ -282,7 +282,7 @@ seed=42
 -16,1|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 -16,2|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 -16,3|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
--16,4|t=1|sc=WHITE_GIANT|n=Zeta V|p=1|pl=SMALL:TOXIC|d=4|e=false|v=false|r=fuel:13,radioactives:99
+-16,4|t=1|sc=WHITE_GIANT|n=Zeta V|p=1|pl=SMALL:TOXIC|d=4|e=false|v=false|r=fuel:13,radioactives:99,science:10
 -16,5|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 -16,6|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 -16,7|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
@@ -315,12 +315,12 @@ seed=42
 -15,-2|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 -15,-1|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 -15,0|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
--15,1|t=1|sc=BLUE_GIANT|n=Alpha VI|p=2|pl=LARGE:TOXIC,TINY:OCEAN|d=2|e=false|v=false|r=fuel:14,minerals:52
+-15,1|t=1|sc=BLUE_GIANT|n=Alpha VI|p=2|pl=LARGE:TOXIC,TINY:OCEAN|d=2|e=false|v=false|r=fuel:14,minerals:52,science:20
 -15,2|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 -15,3|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 -15,4|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 -15,5|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
--15,6|t=1|sc=RED_DWARF|n=Alpha IV|p=2|pl=HUGE:GAS,TINY:ICE|d=0|e=false|v=false|r=fuel:7,food:33
+-15,6|t=1|sc=RED_DWARF|n=Alpha IV|p=2|pl=HUGE:GAS,TINY:ICE|d=0|e=false|v=false|r=fuel:7,food:33,science:20
 -15,7|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 -15,8|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 -15,9|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
@@ -351,7 +351,7 @@ seed=42
 -14,-3|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 -14,-2|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 -14,-1|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
--14,0|t=1|sc=WHITE_GIANT|n=Epsilon VI|p=2|pl=HUGE:GAS,TINY:ROCK|d=0|e=false|v=false|r=radioactives:32,food:68
+-14,0|t=1|sc=WHITE_GIANT|n=Epsilon VI|p=2|pl=HUGE:GAS,TINY:ROCK|d=0|e=false|v=false|r=radioactives:32,food:68,science:20
 -14,1|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 -14,2|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 -14,3|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
@@ -402,7 +402,7 @@ seed=42
 -13,10|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 -13,11|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 -13,12|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
--13,13|t=1|sc=WHITE_DWARF|n=Zeta V|p=1|pl=SMALL:TOXIC|d=5|e=false|v=false|r=fuel:14,minerals:44,radioactives:92
+-13,13|t=1|sc=WHITE_DWARF|n=Zeta V|p=1|pl=SMALL:TOXIC|d=5|e=false|v=false|r=fuel:14,minerals:44,radioactives:92,science:10
 -13,14|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 -13,15|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 -13,16|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
@@ -513,7 +513,7 @@ seed=42
 -10,1|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 -10,2|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 -10,3|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
--10,4|t=1|sc=WHITE_DWARF|n=Kappa IV|p=0|pl=|d=2|e=false|v=false|r=food:42
+-10,4|t=1|sc=WHITE_DWARF|n=Kappa IV|p=0|pl=|d=2|e=false|v=false|r=food:42,science:0
 -10,5|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 -10,6|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 -10,7|t=2|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=fuel:47
@@ -524,7 +524,7 @@ seed=42
 -10,12|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 -10,13|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 -10,14|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
--10,15|t=1|sc=WHITE_DWARF|n=Gamma V|p=0|pl=|d=4|e=false|v=false|r=food:29
+-10,15|t=1|sc=WHITE_DWARF|n=Gamma V|p=0|pl=|d=4|e=false|v=false|r=food:29,science:0
 -10,16|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 -10,17|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 -10,18|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
@@ -566,7 +566,7 @@ seed=42
 -9,12|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 -9,13|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 -9,14|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
--9,15|t=1|sc=WHITE_DWARF|n=Zeta Minor|p=1|pl=SMALL:ROCK|d=1|e=false|v=false|r=minerals:83,food:37
+-9,15|t=1|sc=WHITE_DWARF|n=Zeta Minor|p=1|pl=SMALL:ROCK|d=1|e=false|v=false|r=minerals:83,food:37,science:10
 -9,16|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 -9,17|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 -9,18|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
@@ -589,7 +589,7 @@ seed=42
 -8,-8|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 -8,-7|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 -8,-6|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
--8,-5|t=1|sc=BLUE_GIANT|n=Gamma Tertius|p=1|pl=TINY:TOXIC|d=1|e=false|v=false|r=minerals:30,radioactives:35
+-8,-5|t=1|sc=BLUE_GIANT|n=Gamma Tertius|p=1|pl=TINY:TOXIC|d=1|e=false|v=false|r=minerals:30,radioactives:35,science:10
 -8,-4|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 -8,-3|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 -8,-2|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
@@ -599,7 +599,7 @@ seed=42
 -8,2|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 -8,3|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 -8,4|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
--8,5|t=1|sc=BLUE_GIANT|n=Eta V|p=1|pl=LARGE:ICE|d=5|e=false|v=false|r=fuel:7,minerals:100
+-8,5|t=1|sc=BLUE_GIANT|n=Eta V|p=1|pl=LARGE:ICE|d=5|e=false|v=false|r=fuel:7,minerals:100,science:10
 -8,6|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 -8,7|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 -8,8|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
@@ -674,7 +674,7 @@ seed=42
 -6,-12|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 -6,-11|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 -6,-10|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
--6,-9|t=1|sc=RED_DWARF|n=Iota IV|p=1|pl=MEDIUM:OCEAN|d=4|e=false|v=false|r=minerals:78
+-6,-9|t=1|sc=RED_DWARF|n=Iota IV|p=1|pl=MEDIUM:OCEAN|d=4|e=false|v=false|r=minerals:78,science:10
 -6,-8|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 -6,-7|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 -6,-6|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
@@ -722,7 +722,7 @@ seed=42
 -5,-10|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 -5,-9|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 -5,-8|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
--5,-7|t=1|sc=RED_GIANT|n=Zeta Major|p=2|pl=TINY:ROCK,SMALL:ROCK|d=1|e=false|v=false|r=minerals:25
+-5,-7|t=1|sc=RED_GIANT|n=Zeta Major|p=2|pl=TINY:ROCK,SMALL:ROCK|d=1|e=false|v=false|r=minerals:25,science:20
 -5,-6|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 -5,-5|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 -5,-4|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
@@ -786,7 +786,7 @@ seed=42
 -4,7|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 -4,8|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 -4,9|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
--4,10|t=1|sc=WHITE_GIANT|n=Alpha Minor|p=2|pl=SMALL:OCEAN,HUGE:GAS|d=4|e=false|v=false|r=fuel:18,food:87
+-4,10|t=1|sc=WHITE_GIANT|n=Alpha Minor|p=2|pl=SMALL:OCEAN,HUGE:GAS|d=4|e=false|v=false|r=fuel:18,food:87,science:20
 -4,11|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 -4,12|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 -4,13|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
@@ -820,7 +820,7 @@ seed=42
 -3,-7|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 -3,-6|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 -3,-5|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
--3,-4|t=1|sc=RED_DWARF|n=Gamma Secundus|p=1|pl=MEDIUM:INFERNO|d=3|e=false|v=false|r=radioactives:71,food:20
+-3,-4|t=1|sc=RED_DWARF|n=Gamma Secundus|p=1|pl=MEDIUM:INFERNO|d=3|e=false|v=false|r=radioactives:71,food:20,science:10
 -3,-3|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 -3,-2|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 -3,-1|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
@@ -871,7 +871,7 @@ seed=42
 -2,-5|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 -2,-4|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 -2,-3|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
--2,-2|t=1|sc=RED_DWARF|n=Theta Tertius|p=1|pl=HUGE:GAS|d=4|e=false|v=false|r=fuel:9,minerals:54
+-2,-2|t=1|sc=RED_DWARF|n=Theta Tertius|p=1|pl=HUGE:GAS|d=4|e=false|v=false|r=fuel:9,minerals:54,science:10
 -2,-1|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 -2,0|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 -2,1|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
@@ -886,7 +886,7 @@ seed=42
 -2,10|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 -2,11|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 -2,12|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
--2,13|t=1|sc=RED_DWARF|n=Iota Secundus|p=1|pl=TINY:ICE|d=0|e=false|v=false|r=food:38
+-2,13|t=1|sc=RED_DWARF|n=Iota Secundus|p=1|pl=TINY:ICE|d=0|e=false|v=false|r=food:38,science:10
 -2,14|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 -2,15|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 -2,16|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
@@ -961,8 +961,8 @@ seed=42
 0,-16|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 0,-15|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 0,-14|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
-0,-13|t=1|sc=WHITE_DWARF|n=Beta Tertius|p=1|pl=LARGE:INFERNO|d=1|e=false|v=false|r=minerals:63,food:86
-0,-12|t=1|sc=YELLOW_DWARF|n=Delta Major|p=2|pl=HUGE:GAS,HUGE:GAS|d=1|e=false|v=false|r=fuel:11,minerals:77
+0,-13|t=1|sc=WHITE_DWARF|n=Beta Tertius|p=1|pl=LARGE:INFERNO|d=1|e=false|v=false|r=minerals:63,food:86,science:10
+0,-12|t=1|sc=YELLOW_DWARF|n=Delta Major|p=2|pl=HUGE:GAS,HUGE:GAS|d=1|e=false|v=false|r=fuel:11,minerals:77,science:20
 0,-11|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 0,-10|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 0,-9|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
@@ -971,11 +971,11 @@ seed=42
 0,-6|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 0,-5|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 0,-4|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
-0,-3|t=1|sc=BLUE_GIANT|n=Theta Tertius|p=3|pl=SMALL:ROCK,LARGE:OCEAN,SMALL:INFERNO|d=3|e=false|v=false|r=fuel:6,minerals:72,radioactives:88
+0,-3|t=1|sc=BLUE_GIANT|n=Theta Tertius|p=3|pl=SMALL:ROCK,LARGE:OCEAN,SMALL:INFERNO|d=3|e=false|v=false|r=fuel:6,minerals:72,radioactives:88,science:30
 0,-2|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 0,-1|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 0,0|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
-0,1|t=1|sc=RED_DWARF|n=Delta VI|p=0|pl=|d=2|e=false|v=false|r=fuel:14,radioactives:67
+0,1|t=1|sc=RED_DWARF|n=Delta VI|p=0|pl=|d=2|e=false|v=false|r=fuel:14,radioactives:67,science:0
 0,2|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 0,3|t=3|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=minerals:180
 0,4|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
@@ -1082,7 +1082,7 @@ seed=42
 2,4|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 2,5|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 2,6|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
-2,7|t=1|sc=RED_DWARF|n=Zeta Minor|p=1|pl=TINY:INFERNO|d=3|e=false|v=false|r=fuel:16,minerals:64
+2,7|t=1|sc=RED_DWARF|n=Zeta Minor|p=1|pl=TINY:INFERNO|d=3|e=false|v=false|r=fuel:16,minerals:64,science:10
 2,8|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 2,9|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 2,10|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
@@ -1091,7 +1091,7 @@ seed=42
 2,13|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 2,14|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 2,15|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
-2,16|t=1|sc=WHITE_DWARF|n=Iota Minor|p=2|pl=MEDIUM:ICE,MEDIUM:ICE|d=5|e=false|v=false|r=fuel:17,minerals:46,food:68
+2,16|t=1|sc=WHITE_DWARF|n=Iota Minor|p=2|pl=MEDIUM:ICE,MEDIUM:ICE|d=5|e=false|v=false|r=fuel:17,minerals:46,food:68,science:20
 2,17|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 2,18|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 2,19|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
@@ -1114,11 +1114,11 @@ seed=42
 3,-13|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 3,-12|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 3,-11|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
-3,-10|t=1|sc=YELLOW_DWARF|n=Iota Secundus|p=4|pl=HUGE:GAS,LARGE:GAS,HUGE:GAS,SMALL:ROCK|d=1|e=false|v=false|r=minerals:33,radioactives:35,food:69
+3,-10|t=1|sc=YELLOW_DWARF|n=Iota Secundus|p=4|pl=HUGE:GAS,LARGE:GAS,HUGE:GAS,SMALL:ROCK|d=1|e=false|v=false|r=minerals:33,radioactives:35,food:69,science:40
 3,-9|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 3,-8|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 3,-7|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
-3,-6|t=1|sc=YELLOW_DWARF|n=Eta Minor|p=5|pl=TINY:TOXIC,SMALL:OCEAN,SMALL:ROCK,SMALL:ICE,HUGE:GAS|d=2|e=false|v=false|r=fuel:20,radioactives:38,food:21
+3,-6|t=1|sc=YELLOW_DWARF|n=Eta Minor|p=5|pl=TINY:TOXIC,SMALL:OCEAN,SMALL:ROCK,SMALL:ICE,HUGE:GAS|d=2|e=false|v=false|r=fuel:20,radioactives:38,food:21,science:50
 3,-5|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 3,-4|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 3,-3|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
@@ -1128,7 +1128,7 @@ seed=42
 3,1|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 3,2|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 3,3|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
-3,4|t=1|sc=YELLOW_DWARF|n=Zeta Secundus|p=0|pl=|d=1|e=false|v=false|r=fuel:9
+3,4|t=1|sc=YELLOW_DWARF|n=Zeta Secundus|p=0|pl=|d=1|e=false|v=false|r=fuel:9,science:0
 3,5|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 3,6|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 3,7|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
@@ -1208,7 +1208,7 @@ seed=42
 5,-14|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 5,-13|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 5,-12|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
-5,-11|t=1|sc=ORANGE_DWARF|n=Gamma V|p=5|pl=MEDIUM:TOXIC,TINY:ROCK,HUGE:GAS,TINY:TOXIC,TINY:ROCK|d=4|e=false|v=false|r=fuel:19,radioactives:99
+5,-11|t=1|sc=ORANGE_DWARF|n=Gamma V|p=5|pl=MEDIUM:TOXIC,TINY:ROCK,HUGE:GAS,TINY:TOXIC,TINY:ROCK|d=4|e=false|v=false|r=fuel:19,radioactives:99,science:50
 5,-10|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 5,-9|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 5,-8|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
@@ -1306,7 +1306,7 @@ seed=42
 7,-7|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 7,-6|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 7,-5|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
-7,-4|t=1|sc=ORANGE_DWARF|n=Kappa Minor|p=4|pl=TINY:ICE,HUGE:GAS,MEDIUM:INFERNO,LARGE:INFERNO|d=4|e=false|v=false|r=fuel:19
+7,-4|t=1|sc=ORANGE_DWARF|n=Kappa Minor|p=4|pl=TINY:ICE,HUGE:GAS,MEDIUM:INFERNO,LARGE:INFERNO|d=4|e=false|v=false|r=fuel:19,science:40
 7,-3|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 7,-2|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 7,-1|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
@@ -1317,7 +1317,7 @@ seed=42
 7,4|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 7,5|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 7,6|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
-7,7|t=1|sc=WHITE_GIANT|n=Theta VI|p=3|pl=TINY:ROCK,SMALL:ICE,SMALL:TOXIC|d=4|e=false|v=false|r=fuel:14,food:87
+7,7|t=1|sc=WHITE_GIANT|n=Theta VI|p=3|pl=TINY:ROCK,SMALL:ICE,SMALL:TOXIC|d=4|e=false|v=false|r=fuel:14,food:87,science:30
 7,8|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 7,9|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 7,10|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
@@ -1383,7 +1383,7 @@ seed=42
 9,-17|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 9,-16|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 9,-15|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
-9,-14|t=1|sc=RED_DWARF|n=Zeta Minor|p=1|pl=SMALL:OCEAN|d=2|e=false|v=false|r=fuel:18,minerals:30,radioactives:89,food:22
+9,-14|t=1|sc=RED_DWARF|n=Zeta Minor|p=1|pl=SMALL:OCEAN|d=2|e=false|v=false|r=fuel:18,minerals:30,radioactives:89,food:22,science:10
 9,-13|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 9,-12|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 9,-11|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
@@ -1411,7 +1411,7 @@ seed=42
 9,11|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 9,12|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 9,13|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
-9,14|t=1|sc=BLUE_GIANT|n=Beta Prime|p=3|pl=TINY:INFERNO,LARGE:INFERNO,SMALL:ICE|d=5|e=false|v=false|r=fuel:6,minerals:58,food:30
+9,14|t=1|sc=BLUE_GIANT|n=Beta Prime|p=3|pl=TINY:INFERNO,LARGE:INFERNO,SMALL:ICE|d=5|e=false|v=false|r=fuel:6,minerals:58,food:30,science:30
 9,15|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 9,16|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 10,-25|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
@@ -1459,7 +1459,7 @@ seed=42
 11,-24|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 11,-23|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 11,-22|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
-11,-21|t=1|sc=WHITE_GIANT|n=Zeta Major|p=2|pl=SMALL:INFERNO,HUGE:GAS|d=5|e=false|v=false|r=radioactives:34,food:35
+11,-21|t=1|sc=WHITE_GIANT|n=Zeta Major|p=2|pl=SMALL:INFERNO,HUGE:GAS|d=5|e=false|v=false|r=radioactives:34,food:35,science:20
 11,-20|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 11,-19|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 11,-18|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
@@ -1479,7 +1479,7 @@ seed=42
 11,-4|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 11,-3|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 11,-2|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
-11,-1|t=1|sc=WHITE_DWARF|n=Beta IV|p=2|pl=LARGE:OCEAN,MEDIUM:ICE|d=0|e=false|v=false|r=fuel:17,radioactives:65,food:22
+11,-1|t=1|sc=WHITE_DWARF|n=Beta IV|p=2|pl=LARGE:OCEAN,MEDIUM:ICE|d=0|e=false|v=false|r=fuel:17,radioactives:65,food:22,science:20
 11,0|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 11,1|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 11,2|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
@@ -1550,7 +1550,7 @@ seed=42
 13,-12|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 13,-11|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 13,-10|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
-13,-9|t=1|sc=YELLOW_DWARF|n=Eta Major|p=1|pl=TINY:TOXIC|d=5|e=false|v=false|r=
+13,-9|t=1|sc=YELLOW_DWARF|n=Eta Major|p=1|pl=TINY:TOXIC|d=5|e=false|v=false|r=science:10
 13,-8|t=2|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=fuel:98
 13,-7|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 13,-6|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
@@ -1572,7 +1572,7 @@ seed=42
 13,10|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 13,11|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 13,12|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
-14,-25|t=1|sc=RED_DWARF|n=Delta Major|p=2|pl=HUGE:GAS,HUGE:GAS|d=4|e=false|v=false|r=minerals:79,food:23
+14,-25|t=1|sc=RED_DWARF|n=Delta Major|p=2|pl=HUGE:GAS,HUGE:GAS|d=4|e=false|v=false|r=minerals:79,food:23,science:20
 14,-24|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 14,-23|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 14,-22|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
@@ -1633,7 +1633,7 @@ seed=42
 15,-4|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 15,-3|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 15,-2|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
-15,-1|t=1|sc=RED_GIANT|n=Iota Tertius|p=0|pl=|d=3|e=false|v=false|r=radioactives:64
+15,-1|t=1|sc=RED_GIANT|n=Iota Tertius|p=0|pl=|d=3|e=false|v=false|r=radioactives:64,science:0
 15,0|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 15,1|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 15,2|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
@@ -1736,7 +1736,7 @@ seed=42
 18,-6|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 18,-5|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 18,-4|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
-18,-3|t=1|sc=BLUE_GIANT|n=Eta Major|p=0|pl=|d=0|e=false|v=false|r=fuel:8
+18,-3|t=1|sc=BLUE_GIANT|n=Eta Major|p=0|pl=|d=0|e=false|v=false|r=fuel:8,science:0
 18,-2|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 18,-1|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 18,0|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
@@ -1764,7 +1764,7 @@ seed=42
 19,-11|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 19,-10|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 19,-9|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
-19,-8|t=1|sc=BLUE_GIANT|n=Delta Major|p=3|pl=LARGE:ROCK,HUGE:GAS,MEDIUM:INFERNO|d=4|e=false|v=false|r=radioactives:100,food:26
+19,-8|t=1|sc=BLUE_GIANT|n=Delta Major|p=3|pl=LARGE:ROCK,HUGE:GAS,MEDIUM:INFERNO|d=4|e=false|v=false|r=radioactives:100,food:26,science:30
 19,-7|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 19,-6|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 19,-5|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
@@ -1795,14 +1795,14 @@ seed=42
 20,-12|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 20,-11|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 20,-10|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
-20,-9|t=1|sc=WHITE_DWARF|n=Delta VI|p=2|pl=MEDIUM:TOXIC,HUGE:GAS|d=5|e=false|v=false|r=fuel:5
+20,-9|t=1|sc=WHITE_DWARF|n=Delta VI|p=2|pl=MEDIUM:TOXIC,HUGE:GAS|d=5|e=false|v=false|r=fuel:5,science:20
 20,-8|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
-20,-7|t=1|sc=WHITE_DWARF|n=Alpha IV|p=0|pl=|d=2|e=false|v=false|r=
+20,-7|t=1|sc=WHITE_DWARF|n=Alpha IV|p=0|pl=|d=2|e=false|v=false|r=science:0
 20,-6|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 20,-5|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 20,-4|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 20,-3|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
-20,-2|t=1|sc=ORANGE_DWARF|n=Iota Tertius|p=2|pl=MEDIUM:TOXIC,LARGE:GAS|d=0|e=false|v=false|r=fuel:14,minerals:71,food:89
+20,-2|t=1|sc=ORANGE_DWARF|n=Iota Tertius|p=2|pl=MEDIUM:TOXIC,LARGE:GAS|d=0|e=false|v=false|r=fuel:14,minerals:71,food:89,science:20
 20,-1|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 20,0|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=
 20,1|t=0|sc=-|n=|p=0|pl=|d=0|e=false|v=false|r=

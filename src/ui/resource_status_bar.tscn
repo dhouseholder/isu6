@@ -41,3 +41,8 @@ text = "Radioactives: 0"
 unique_name_in_owner = true
 layout_mode = 2
 text = "Food: 0"
+
+[node name="ScienceLabel" type="Label" parent="Margin/Row"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "Science: 0"
