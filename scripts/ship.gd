@@ -89,7 +89,7 @@ func speed() -> int:
 
 
 ## Fuel burned per tile moved: the FUEL_PER_TILE sum of the fitted engines
-## (cruiser_engine 10, scout_engine 1). A ship with no engines burns no fuel.
+## (cruiser_engine 5, scout_engine 1). A ship with no engines burns no fuel.
 func fuel_per_tile() -> int:
 	return stat("FUEL_PER_TILE")
 
