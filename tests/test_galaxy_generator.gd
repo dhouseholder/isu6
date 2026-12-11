@@ -1621,7 +1621,7 @@ func _test_standing_order_travels_distant_hex() -> void:
 	_check(world.current_hex == target, "ship at %s, expected %s" % [world.current_hex, target])
 	_check(world.standing_order == null, "order not cleared on arrival")
 	_check(map._order_target == Vector2i(-1, -1), "highlight not cleared on arrival")
-	_check(world.fuel == fuel_before - 100, "fuel is %d, expected the full trip cost of 100" % world.fuel)
+	_check(world.fuel == fuel_before - 50, "fuel is %d, expected the full trip cost of 50" % world.fuel)
 	world.queue_free()
 	await process_frame
 
@@ -2807,10 +2807,10 @@ func _test_fuel_costs_are_fixed() -> void:
 	var b: Array = await _fuel_history(GALAXY_SEED)
 	_check(a == b, "same seed, different fuel: %s vs %s" % [a, b])
 	# Placement is free; each move burns the engines' fixed FUEL_PER_TILE
-	# (10) per tile, and every _press_move step is exactly one tile.
+	# (5) per tile, and every _press_move step is exactly one tile.
 	_check(a[0] == 200, "fuel after placement is %d, expected the full 200" % a[0])
 	for i in range(1, a.size()):
-		if not _check(a[i] == a[i - 1] - 10, "fuel step %d in %s is not a fixed 10" % [i, a]):
+		if not _check(a[i] == a[i - 1] - 5, "fuel step %d in %s is not a fixed 5" % [i, a]):
 			break
 	# Costs are data, not RNG: a different galaxy seed changes the map layout
 	# but never the fuel history.
@@ -4521,7 +4521,7 @@ func _test_ship_components() -> void:
 	var cruiser := Ship.new(5, "Cruiser", Vector2i(10, 5), 200, &"cruiser", 0, {"cruiser_engine": 1})
 	_check(cruiser.stat("SPEED") == 1, "cruiser_engine should give SPEED 1, got %d" % cruiser.stat("SPEED"))
 	_check(cruiser.speed() == 2, "cruiser_engine ship speed should be 2, got %d" % cruiser.speed())
-	_check(cruiser.fuel_per_tile() == 10, "cruiser_engine fuel_per_tile should be 10, got %d" % cruiser.fuel_per_tile())
+	_check(cruiser.fuel_per_tile() == 5, "cruiser_engine fuel_per_tile should be 5, got %d" % cruiser.fuel_per_tile())
 	var scout := Ship.new(6, "Scout", Vector2i(10, 5), 200, &"scout", 0, {"scout_engine": 1})
 	_check(scout.stat("SPEED") == 2, "scout_engine should give SPEED 2, got %d" % scout.stat("SPEED"))
 	_check(scout.speed() == 3, "scout_engine ship speed should be 3, got %d" % scout.speed())
@@ -4717,7 +4717,7 @@ func _test_components_panel() -> void:
 	var texts := _row_texts(rows)
 	_check(texts.size() == 5, "expected 5 rows, got %d: %s" % [texts.size(), texts])
 	_check(texts[0] == "Sensor ×1  MASS 10, SENSOR 2", "row 1: '%s'" % texts[0])
-	_check(texts[1] == "Cruiser Engine ×1  FUEL_PER_TILE 10, SPEED 1", "row 2: '%s'" % texts[1])
+	_check(texts[1] == "Cruiser Engine ×1  FUEL_PER_TILE 5, SPEED 1", "row 2: '%s'" % texts[1])
 	_check(texts[2] == "Capital Ship Fuel Tank ×1  FUEL_CAPACITY 200", "row 3: '%s'" % texts[2])
 	_check(texts[3] == "Harvester ×1  HARVEST_PER_TURN 10", "row 4: '%s'" % texts[3])
 	_check(texts[4] == "Science Lab ×1  SCIENCE_PER_TURN 5", "row 5: '%s'" % texts[4])

@@ -1156,7 +1156,7 @@ func _make_trail_texture() -> ImageTexture:
 	return ImageTexture.create_from_image(img)
 
 
-## Each tile a ship moves burns its engines' FUEL_PER_TILE (cruiser_engine 10,
+## Each tile a ship moves burns its engines' FUEL_PER_TILE (cruiser_engine 5,
 ## scout_engine 1); the tank never drops below 0. A ship with no engines burns
 ## no fuel. Placing the fleet at its starts is free.
 func _spend_move_fuel(ship: Ship, tiles: int) -> void:
